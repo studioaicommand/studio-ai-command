@@ -22,13 +22,14 @@ assert(/class="sec fnd"/.test(html) && /Only 2 left/.test(html) && /Join waitlis
 assert(/data-qt/.test(html) && /How many kids\?/.test(html) && /type="range"/.test(html), "Quote builder with sliders");
 assert(/class="sec fdr"/.test(html) && /Coach Luke/.test(html) && /fdr-av/.test(html), "Founder section (initial, never an AI face, when there's no photo)");
 assert(/More of our work/.test(html) && /katiatrotsenko\.com/.test(html) && /purelifeforce\.com\.au/.test(html) && /\/demo\/img\/work\/katia\.jpg/.test(html), "Every demo shows our real work: Katia Trotsenko and Pure Life Force");
+assert(/leakstop\.com\.au/.test(html) && /\/demo\/img\/work\/leakstop\.jpg/.test(html) && /a few we've built recently/.test(html), "...and Leak Stop (v155)");
 assert(/<span class="rc-av"><img src="https:\/\/studioflowandsystems\.app\/demo\/img\/p\/b{40}\/[0-9a-f]{8}"/.test(html), "The demo receptionist shows their logo (loaded through Command)");
 const wj = await (await get(`/w/demo-${T1}.js?preview=1`)).text();
 assert(/demo\/img\/p\/b{40}\/[0-9a-f]{8}/.test(wj), "The live chat widget on the demo wears their logo too");
 let r = await get("/demo/img/work/katia.jpg");
 assert(r.status === 200 && r.headers.get("content-type") === "image/jpeg", "Work screenshots are served (and refreshed weekly)");
 r = await get("/demo/img/work/../../etc.jpg");
-assert(r.status === 404, "Only our two showcase sites");
+assert(r.status === 404, "Only our showcase sites");
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 assert(/var WSD_DIRECTOR = WSD_STANDARD \+ `/.test(src) && /var WSD_CRIT_SYSTEM = WSD_STANDARD_CRIT \+ `/.test(src) && /THE STANDARD \(our benchmark demo: Playball Sunny Coast/.test(src), "The design team and critique panel both work to the Playball standard");
 // delete
@@ -43,3 +44,10 @@ r = await get(`/demo/${T1}/site?preview=1`);
 assert(r.status === 404 || !/Playball/.test(await r.text()), "Its link stops working");
 assert(/data-wd-del=/.test(src) && /Delete the demo for /.test(src), "Each demo in the list has a delete button (with a confirm)");
 console.log("v59 designer OK");
+// v155 when Cloudflare's screenshot tool fails, a backup service makes the showcase picture; the last good one is kept
+{
+  const s2 = (await import("node:fs")).readFileSync(W, "utf8");
+  const ok = /async function wsdWorkShotBackup\(url\)/.test(s2) && /api\.microlink\.io/.test(s2) && /if \(!shot\) \{ const m = await wsdWorkShotBackup/.test(s2) && /WSD_WORK\.some\(\(w\) => parts\[3\] === w\.slug \+ "\.jpg"\)/.test(s2);
+  if (!ok) { console.error("FAIL: showcase screenshots have a backup service"); process.exit(1); }
+  console.log("✓ Showcase screenshots fall back to a backup service and keep the last good picture (v155)");
+}

@@ -2807,7 +2807,7 @@ async function wsdImgRoute(request, env, url, ctx, parts) {
       if (got) res = new Response(got.buf, { headers: { "Content-Type": got.type, ...H } });
       else res = new Response(null, { status: 404, headers: { "Cache-Control": "public, max-age=3600" } });
     }
-  } else if (parts[2] === "work" && /^(katia|plf)\.jpg$/.test(parts[3] || "")) {
+  } else if (parts[2] === "work" && WSD_WORK.some((w) => parts[3] === w.slug + ".jpg")) {
     res = await wsdWorkShot(env, parts[3].split(".")[0]).catch(() => null);
   } else if (/^[0-9a-f]{16}\.(webp|png|jpe?g)$/.test(parts[2] || "")) {
     const v = await secGet(env, "wsdimg:" + parts[2].split(".")[0]).catch(() => null);
@@ -2896,6 +2896,15 @@ async function wsdDelete(env, t) {
   if (it?.lead_id) await wsdLeadSet(env, it.lead_id, { token: null }).catch(() => {});
   return { ok: true, deleted: t, images: imgs.length };
 }
+// Backup screenshot service (Microlink, free tier, no key) for our own showcase sites only
+async function wsdWorkShotBackup(url) {
+  const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(url) + "&screenshot=true&meta=false&viewport.width=1280&viewport.height=800&waitForTimeout=3000&embed=screenshot.url", { signal: AbortSignal.timeout(45e3) });
+  const type = (r.headers.get("content-type") || "").split(";")[0];
+  if (!r.ok || !/^image\/(png|jpeg|webp)$/.test(type)) return null;
+  const buf = await r.arrayBuffer();
+  if (buf.byteLength < 5000 || buf.byteLength > 3e6) return null;
+  return { mime: type, b64: b64of(buf) };
+}
 // Live screenshots of our real work for the "more of our work" section (refreshed weekly)
 async function wsdWorkShot(env, slug) {
   const w = WSD_WORK.find((x) => x.slug === slug);
@@ -2903,8 +2912,10 @@ async function wsdWorkShot(env, slug) {
   const key = "wsdimg:work-" + slug;
   let v = await secGet(env, key).catch(() => null);
   if (!v?.b64 || Date.now() - Date.parse(v.at || 0) > 7 * 864e5) {
-    const b64 = await screenshot(env, w.url).catch(() => null);
-    if (b64) { v = { mime: "image/jpeg", b64, at: new Date().toISOString() }; await secPut(env, key, v).catch(() => {}); }
+    // v155: Cloudflare's screenshot tool first, then a backup screenshot service; the last good picture is always kept
+    let shot = await screenshot(env, w.url).catch(() => null), mime = "image/jpeg";
+    if (!shot) { const m = await wsdWorkShotBackup(w.url).catch(() => null); if (m) { shot = m.b64; mime = m.mime; } }
+    if (shot) { v = { mime, b64: shot, at: new Date().toISOString() }; await secPut(env, key, v).catch(() => {}); }
   }
   if (!v?.b64) return null;
   return new Response(Uint8Array.from(atob(v.b64), (c) => c.charCodeAt(0)), { headers: { "Content-Type": v.mime || "image/jpeg", "Cache-Control": "public, max-age=86400", "X-Robots-Tag": "noindex" } });

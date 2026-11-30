@@ -349,10 +349,11 @@ WSD_VARIANTS.founder = ["portrait"];
 // "Not capped at this design": real sites we've built, on every demo
 var WSD_WORK = [
   { slug: "katia", name: "Katia Trotsenko", url: "https://www.katiatrotsenko.com", line: "Coaching brand: story-led homepage, funnels and booking." },
-  { slug: "plf", name: "Pure Life Force", url: "https://www.purelifeforce.com.au", line: "Wellness clinic: online booking, automations and local SEO." }
+  { slug: "plf", name: "Pure Life Force", url: "https://www.purelifeforce.com.au", line: "Wellness clinic: online booking, automations and local SEO." },
+  { slug: "leakstop", name: "Leak Stop", url: "https://www.leakstop.com.au", line: "Shower repair business: new website, local SEO and Google Business Profile." }
 ];
 function WSD_SHOWCASE(opt) {
-  return `<section class="sec wk" id="our-work"><div class="wrap"><div class="sec-head"><p class="kick">More of our work</p><h2 class="h2">This is one direction. <em class="hl">You're not capped at it.</em></h2><p class="lead">Every Studio Flow site is designed from scratch. Here are two we've built recently. Yours can look like these, like this concept, or something new entirely.</p></div><div class="wk-grid">${WSD_WORK.map((w) => `<a class="wk-c" href="${w.url}" target="_blank" rel="noopener"><div class="wk-im"><img src="/demo/img/work/${w.slug}.jpg" alt="${wsdE(w.name)} website" loading="lazy" onerror="this.parentNode.classList.add('nx')"><span class="wk-url">${wsdE(w.url.replace(/^https:\/\/(www\.)?/, ""))}</span></div><div class="wk-b"><b>${wsdE(w.name)}</b><span>${wsdE(w.line)}</span><i>Visit the live site ↗</i></div></a>`).join("")}</div></div></section>`;
+  return `<section class="sec wk" id="our-work"><div class="wrap"><div class="sec-head"><p class="kick">More of our work</p><h2 class="h2">This is one direction. <em class="hl">You're not capped at it.</em></h2><p class="lead">Every Studio Flow site is designed from scratch. Here are a few we've built recently. Yours can look like these, like this concept, or something new entirely.</p></div><div class="wk-grid">${WSD_WORK.map((w) => `<a class="wk-c" href="${w.url}" target="_blank" rel="noopener"><div class="wk-im"><img src="/demo/img/work/${w.slug}.jpg" alt="${wsdE(w.name)} website" loading="lazy" onerror="this.parentNode.classList.add('nx')"><span class="wk-url">${wsdE(w.url.replace(/^https:\/\/(www\.)?/, ""))}</span></div><div class="wk-b"><b>${wsdE(w.name)}</b><span>${wsdE(w.line)}</span><i>Visit the live site ↗</i></div></a>`).join("")}</div></div></section>`;
 }
 function WSD_CSS3() {
   return `
@@ -369,7 +370,7 @@ function WSD_CSS3() {
 .fdr-q{font:italic var(--dw) clamp(20px,2.2vw,28px)/1.35 var(--fd);margin:18px 0 0;padding-left:18px;border-left:3px solid var(--a)}.fdr-sig{margin-top:14px;font-weight:700}.fdr-sig span{font-weight:400;color:var(--mu)}
 @media(max-width:820px){.fdr-grid{grid-template-columns:1fr}.fdr-im{aspect-ratio:16/12}}
 .wk{background:color-mix(in srgb,#0b111c 90%,var(--p));color:#fff}.wk .lead{color:rgba(255,255,255,.78)}.wk .h2{color:#fff}.wk .hl{color:var(--a)}
-.wk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}.wk-c{display:block;border-radius:var(--r);overflow:hidden;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#fff;text-decoration:none;transition:transform .4s,border-color .4s}.wk-c:hover{transform:translateY(-6px);border-color:var(--a)}
+.wk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}.wk-c{display:block;border-radius:var(--r);overflow:hidden;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#fff;text-decoration:none;transition:transform .4s,border-color .4s}.wk-c:hover{transform:translateY(-6px);border-color:var(--a)}
 .wk-im{position:relative;aspect-ratio:16/10;overflow:hidden;background:linear-gradient(135deg,var(--p),var(--a))}.wk-im img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform 1.2s}.wk-c:hover .wk-im img{transform:scale(1.04)}.wk-im.nx img{display:none}
 .wk-url{position:absolute;left:12px;top:12px;padding:6px 10px;border-radius:999px;background:rgba(0,0,0,.6);font-size:12px}.wk-b{display:grid;gap:4px;padding:16px 18px}.wk-b span{color:rgba(255,255,255,.75);font-size:15px}.wk-b i{font-style:normal;color:var(--a);font-weight:600;margin-top:4px}`;
 }
