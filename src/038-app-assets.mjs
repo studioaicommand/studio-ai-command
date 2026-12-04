@@ -2031,6 +2031,13 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     const head = t.status === 'ended' ? 'Free trial <b class="bad">finished ' + esc(end) + '</b><br><span class="mu xs">Background AI paused. Chat, inbox and phone keep running.</span>' : 'Free trial: <b class="' + (t.days_left <= 2 ? 'bad' : t.days_left <= 7 ? 'warn' : 'good') + '">' + esc(t.days_left) + ' day' + (t.days_left === 1 ? '' : 's') + ' left</b> (ends ' + esc(end) + ')';
     return '<div class="fl-margin"><span class="sm">' + head + (offer ? '<br><span class="mu xs">Then ' + esc(offer) + (t.convert_url ? ' · payment link set' : ' · <b>no payment link yet</b>') + '</span>' : '') + '</span><span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm pri" data-fl-trial="convert">Mark paid</button><button class="btn sm ghost" data-fl-trial="extend">Extend</button><button class="btn sm ghost" data-fl-trial="link">Payment link</button>' + (t.status === 'active' ? '<button class="btn sm ghost" data-fl-trial="end">End now</button>' : '') + '</span></div>';
   }
+  // v156 health for the 24-hour fix promise: failing hourly jobs, when the hourly run last ran, recent server errors.
+  function flHealth(x) {
+    const h = x.live && x.live.health; if (!h) return '';
+    const stale = h.last_run_at && Date.now() - Date.parse(h.last_run_at) > 3 * 36e5, bad = (h.failing || []).length;
+    const head = bad || stale ? '<b class="bad">Needs a fix</b>' : '<b class="good">Healthy</b>';
+    return '<div class="fl-margin"><span class="sm">Health: ' + head + ' · hourly run ' + esc(h.last_run_at ? flWhen(h.last_run_at) : 'not yet') + (h.api_errors_24h ? ' · ' + esc(h.api_errors_24h) + ' server error' + (h.api_errors_24h === 1 ? '' : 's') + ' today' : '') + ((h.failing_detail || []).length ? '<br><span class="mu xs">' + h.failing_detail.map(esc).join('<br>') + '</span>' : '') + '</span></div>';
+  }
   async function flTrialAct(id, act, x, redraw) {
     let body = { action: act };
     if (act === 'start') {
@@ -2074,7 +2081,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         (x.live ? (function () { const cap = x.live.fair_use_aud, sp = x.live.ai_spend_month_aud || 0, pc = cap ? Math.round(sp / cap * 100) : null; return '<div class="fl-margin"><span class="sm">' + (cap ? 'Fair-use AI cap <b>$' + esc(cap) + '/mo</b> · used <b class="' + (pc >= 100 ? 'bad' : pc >= 80 ? 'warn' : 'good') + '">' + esc(pc) + '%</b>' + (pc >= 100 ? '<br><span class="mu xs">Their background AI work is paused until the 1st. Chat, inbox and phone keep running.</span>' : '') : '<span class="mu">No fair-use AI cap. Set one so a heavy month can’t cost more than they pay.</span>') + '</span><button class="btn sm ghost" data-fl-fair>' + (cap ? 'Edit cap' : 'Set cap') + '</button></div>'; })() : '') +
         (x.live && x.live.value && (x.live.value.total || x.live.value.hours) ? '<div class="fl-margin"><span class="sm">Worth to them in ' + esc(x.live.value.month) + ': <b class="good">$' + esc(Math.round(x.live.value.total).toLocaleString('en-AU')) + '</b>' + (x.live.value.roi ? ' · <b>' + esc(x.live.value.roi) + 'x</b> their plan' : '') + ' · ' + esc(x.live.value.bookings) + ' bookings, ' + esc(x.live.value.hours) + ' hours saved</span></div>' : '') +
         (x.live && x.live.setup ? '<div class="fl-margin"><span class="sm">Set up <b class="' + (x.live.setup.done >= x.live.setup.total ? 'good' : 'warn') + '">' + esc(x.live.setup.done) + ' of ' + esc(x.live.setup.total) + '</b>' + (x.live.setup.done < x.live.setup.total && x.live.setup.next ? ' · next: ' + esc(x.live.setup.next) : ' · all connected') + '</span></div>' : '') +
-        flTrial(x) +
+        flTrial(x) + flHealth(x) +
         '<div class="fl-acts">' + support + (sp === 'approved' ? '<button class="btn pri sm" data-fl-open>Open with support access</button>' : sp === 'pending' ? '' : '<button class="btn sm" data-fl-ask>Ask for support access</button>') + '<button class="btn sm ghost" data-fl-rm>Disconnect</button></div></article>';
     };
     const up = d.items.filter((x) => x.live).length, behind = d.items.filter((x) => x.live && !x.up_to_date).length;

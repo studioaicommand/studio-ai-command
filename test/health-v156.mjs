@@ -71,5 +71,8 @@ DBS["sb-client.test"].team_settings.push({ key: "api_errors", value: { recent: [
 x = await callS("/api/v1/team/fleet");
 assert(x.j.items[0].live.health.api_errors_24h === 1 && x.j.items[0].live.health.last_api_error.path === "/api/v1/team/chat", "Recent server errors show on the console (no customer data)");
 
+const app = await (await studio.fetch(new Request("https://studioflowandsystems.app/app/app.js"), envS, ctx)).text();
+assert(/function flHealth/.test(app) && /Needs a fix/.test(app), "Each client's card shows Healthy or Needs a fix");
+new Function(app);
 console.log("v156 client health alerts: all passed");
 process.exit(0);

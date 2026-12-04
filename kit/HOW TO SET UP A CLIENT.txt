@@ -43,6 +43,16 @@ Each new client:
      They open the link in Safari, set up Face ID, then Share > Add to Home Screen.
   5. The private details are saved in "Client setups". Put them in Apple Passwords, then delete the file.
 
+Free trial (v156): on their card in Clients > Client Commands, tap "Start free trial" (30 days, the offer they move onto,
+and the payment link for the "Keep Command" button). Reminders go to them and to you at 7 days and 2 days left. If it ends
+unpaid, only their background AI work pauses: chat, inbox and phone keep answering their customers and nothing is deleted.
+Tap "Mark paid" once their first payment lands.
+
+Health (v156): each card shows Healthy or Needs a fix. You get a Telegram message when a client's hourly job keeps failing,
+their hourly run stops, or their Command isn't answering: that's your 24-hour fix promise.
+
+See also: "LAUNCH A CLIENT IN AN HOUR (SOP).md" (step by step) and "CLIENT GUIDE - your Command.md" (send it to the owner).
+
 Later changes for that client: open their Command > Settings > Brand & features.
 
 See all clients in your Studio console:

@@ -1,0 +1,48 @@
+# Your Command: the one-page guide
+
+Your Command is your own AI team. It works in your name, in your colours and on your own systems. It never sends anything to a customer without your OK, unless you've told it that a certain kind of message can go on its own.
+
+## Getting in
+- Open the sign-in link Studio Flow sent you, in Safari (iPhone) or Chrome.
+- Set up Face ID or your fingerprint. That's your login from now on: there's no password to remember.
+- On your phone, tap Share, then **Add to Home Screen**. Command then opens like an app.
+
+## Your first week
+1. **Get set up** (it opens on its own). Follow each step. Each one is checked live, so you'll know it worked.
+2. **Telegram:** connect it. This is where your AI team asks for your OK, and where your morning brief arrives at 7am.
+3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, and drafts replies for you to approve.
+4. **Ideal clients** (in the Sales menu): describe who you'd love to work with, or tap **Suggest it for me**, then press **Find more**.
+
+## Every day
+- **Morning brief (Telegram, 7am):** what happened, what's waiting for you and what's next.
+- **Approvals:** every draft shows the exact words. Tap **Approve**, **Change it**, or **Reply in my words**. Nothing goes out until you say so.
+- **Ask Command anything:** type or talk in the app, for example "who hasn't paid?", "draft a reply to Mia" or "what's on tomorrow?"
+
+## Ideal clients
+- Command researches real people and organisations who fit your ideal client. For each one it shows how well they fit and why, the page it saw, and a short personal hello.
+- **Social messages** (LinkedIn, Instagram, Facebook): tap **Copy & open**, send it yourself, then tap **I sent it**.
+- **Email:** tap **Email for my OK**. It only ever goes to an address they published, after you approve it. It's sent from your GoHighLevel and says who it's from, with an easy way for them to say no.
+- Mark people **They replied**, **Skip** or **Don't contact**. Command learns from the hellos that get replies and from your edits, and never suggests a "don't contact" person again.
+- If you turn it on, a fresh batch arrives every Monday morning.
+
+## Sounds like you
+Command learns how you and your team write from messages you typed yourselves (never automations). Every draft follows that style. You can read and edit it in **Settings › Brand & features › How you write**.
+
+## Your team
+- **Settings › Security** makes a sign-in link for each staff member.
+- **Staff** can use the AI and help customers. They never see money, prices or plan details.
+- **Managers** can approve messages. Only you can change settings or see money.
+
+## Your free trial
+- The banner at the top shows the days left. Everything is switched on during the trial.
+- Reminders come 7 days and 2 days before the end.
+- To keep Command, tap **Keep Command** in the banner.
+- If a trial ends without being continued, your website chat, inbox and phone keep answering your customers and nothing is deleted. Only the AI team's background work pauses.
+
+## Your data
+- **Settings › Privacy & data:** download everything Command holds, any time.
+- Your database is your own (it isn't shared with anyone) and it's backed up daily.
+- Studio Flow can't see your customers or messages. If we ever need to look, we ask first. You approve it on Telegram, it lasts 24 hours, it's logged, and we can't send, pay or delete anything during it.
+
+## If something's not right
+Message Studio Flow on 0495 105 377. If something breaks, Studio Flow is alerted automatically and it's fixed within 24 hours. Your customers keep getting answered in the meantime.
