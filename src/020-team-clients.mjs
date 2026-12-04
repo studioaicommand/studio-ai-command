@@ -427,7 +427,7 @@ async function moneyRoute(env, m, seg, body) {
 
 // ===== v38: Team brain. The AI team learns from Ty, checks each other's work and shares context. =====
 var BRAIN_CACHE = { at: 0, rules: null };
-var QA_TYPES = new Set(['ghl_reply', 'ghl_followup', 'campaign_enrol', 'ghl_invoice', 'ghl_email', 'send_email', 'ghl_sms', 'stripe_draft_invoice']);
+var QA_TYPES = new Set(['finder_email', 'ghl_reply', 'ghl_followup', 'campaign_enrol', 'ghl_invoice', 'ghl_email', 'send_email', 'ghl_sms', 'stripe_draft_invoice']);
 async function brainGet(env, key) { return (await select(env, 'team_settings', 'key=eq.' + key + '&select=value&limit=1').catch(() => []))?.[0]?.value || null; }
 async function brainPut(env, key, value) { await upsert(env, 'team_settings', [{ key, value, updated_at: new Date().toISOString() }], 'key'); if (key === 'team_rules') BRAIN_CACHE = { at: 0, rules: null }; }
 async function brainRules(env) {

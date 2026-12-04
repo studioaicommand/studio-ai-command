@@ -55,6 +55,12 @@ async function telegramStatus(env) {
   const s = await getSettings(env);
   return { ok: true, token: !!env.TELEGRAM_BOT_TOKEN, linked: !!s.telegram?.chat_id, bot: s.telegram?.bot || null, username: s.telegram?.username || null, linked_at: s.telegram?.linked_at || null };
 }
+// v156 Telegram reads as plain text: markdown the AI sometimes writes (**bold**, *stars*, # headings, `code`) becomes
+// clean text, with **bold** shown as real bold. Already-formatted HTML is left alone.
+function tgPlain(t) {
+  return String(t).replace(/\*\*([^*\n][^*]{0,200}?)\*\*/g, "<b>$1</b>").replace(/__([^_\n]{1,200}?)__/g, "$1")
+    .replace(/(^|[\s(])\*([^*\s][^*\n]{0,200}?)\*(?=[\s).,!?:;]|$)/gm, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^(\s*)\*\s+/gm, "$1• ").replace(/`([^`\n]{1,200})`/g, "$1");
+}
 async function notify(env, text, { buttons = null, urgent = false, settings = null } = {}) {
   settings = settings || await getSettings(env).catch(() => null);
   if (!telegramReady(env, settings)) return { sent: false, reason: "telegram not linked" };
@@ -62,7 +68,7 @@ async function notify(env, text, { buttons = null, urgent = false, settings = nu
   if (!urgent && (h >= 21 || h < 7)) return { sent: false, reason: "quiet hours" };
   if (!urgent && await awayHold(env, text).catch(() => false)) return { sent: false, reason: "away: held for Ty's return" };
   try {
-    const msg = await tg(env, "sendMessage", { chat_id: settings.telegram.chat_id, text: String(text).slice(0, 3900), parse_mode: "HTML", disable_web_page_preview: true, ...buttons ? { reply_markup: { inline_keyboard: buttons } } : {} });
+    const msg = await tg(env, "sendMessage", { chat_id: settings.telegram.chat_id, text: tgPlain(String(text)).slice(0, 3900), parse_mode: "HTML", disable_web_page_preview: true, ...buttons ? { reply_markup: { inline_keyboard: buttons } } : {} });
     return { sent: true, message_id: msg.message_id };
   } catch (e) {
     console.error("telegram:", e.message);
@@ -305,6 +311,8 @@ async function sendApprovals(env, chatId) {
     await tg(env, "sendMessage", { chat_id: chatId, text: "Nothing is waiting for your yes. \u2705" });
     return;
   }
-  for (const a of A) await tg(env, "sendMessage", { chat_id: chatId, text: `${a.title}${a.reason ? "\n\n" + a.reason.slice(0, 400) : ""}`, reply_markup: { inline_keyboard: approvalButtons(a.id) }, disable_web_page_preview: true });
+  // v156 show the words that would be sent, so a yes on Telegram is never a blind yes (plain text, no formatting marks)
+  const words156 = (p) => { const x = p || {}; const t = String(x.body || x.message || x.text || "").replace(/<[^>]+>/g, " ").replace(/[*_`]+/g, "").replace(/[ \t]+/g, " ").trim(); return t ? "\n\n" + (x.subject ? "Subject: " + String(x.subject).slice(0, 140) + "\n" : "") + t.slice(0, 900) + (t.length > 900 ? "…" : "") : ""; };
+  for (const a of A) await tg(env, "sendMessage", { chat_id: chatId, text: `${a.title}${a.reason ? "\n\n" + a.reason.slice(0, 400) : ""}${words156(a.params)}`.slice(0, 3900), reply_markup: { inline_keyboard: approvalButtons(a.id) }, disable_web_page_preview: true });
 }
 

@@ -51,7 +51,8 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "nosite") { const rr = await noSiteRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   // v156 only reachable from Studio's sealed fleet link (the client copy forwards it with its own fleet key)
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
-  if (seg[0] === "export") { const rr = await exportRoute(p, m, body, env, request); if (rr) return rr; }
+  if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
+  if (seg[0] === "finder") { const rr = await finderRoute(p, m, body, env, request); if (rr) return rr; }
   if (seg[0] === "trial") { const rr = await trialRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "trust") { const rr = await trustRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   if (seg[0] === "value") { const rr = await valueRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }

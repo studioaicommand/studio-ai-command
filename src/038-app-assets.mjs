@@ -166,7 +166,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   // v139 simpler menu: 5 menus. Performance sits inside Team, Reports and History open from links (Studio can still use them).
   const HUBS = [
     ["today", "Today", "home", [["today", "Today"], ["approvals", "Waiting for you"], ["calls", "Phone calls"], ["value", "Value"]]],
-    ["growth", "Sales", "growth", [["outreach", "Outreach today"], ["copilot", "Outreach chat"], ["dms", "DM Desk"], ["growth", "Pipeline"], ["demos", "Website demos"]]],
+    ["growth", "Sales", "growth", [["outreach", "Outreach today"], ["finder", "Ideal clients"], ["copilot", "Outreach chat"], ["dms", "DM Desk"], ["growth", "Pipeline"], ["demos", "Website demos"]]],
     ["clients", "Clients", "shop", [["clients", "Clients"], ["rankings", "Google rankings"], ["fleet", "Client Commands"], ["money", "Money"]]],
     ["studio", "Studio AI", "studio", [["studio", "Talk to Studio"], ["chrome", "Do it for me"], ["team", "Team"], ["knowledge", "Knowledge"]]],
     ["settings", "Settings", "sliders", [["setup", "Get set up"], ["connections", "Connections"], ["autopilot", "Autopilot"], ["offers", "Products & prices"], ["brand", "Brand & features"], ["security", "Security"], ["trust", "Privacy & data"]]],
@@ -204,6 +204,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     calls: ["Phone calls", "Every call your AI receptionist answers, and the phone script builder"],
     copilot: ["Outreach chat", "Work outreach together: Command finds people and writes each message, you approve every one, Command Chrome sends it"],
     rankings: ["Google rankings", "Where your clients and prospects show up on Google and Google Maps, week by week"],
+    finder: ["Ideal clients", "Real people who fit your ideal client, why they fit, and a personal hello for each. Nothing is sent without you"],
     fleet: ["Client Commands", "Every client\u2019s own Command: health, version, AI cost and support access"],
     brand: ["Brand & features", "Whose Command this is: name, logo, colours, industry and features"],
     security: ["Security", "Two-step login: your key plus a code to your phone"],
@@ -264,7 +265,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   // White-label (v43): this copy's brand and switched-on features. Studio Flow's own Command has no profile and is unchanged.
   let INST = null, INST_HOME = 'today';
   const INST_OFF = new Set();
-  const INST_VIEWS = { outreach: ['today', 'growth', 'demos', 'business', 'outreach'], social_outreach: ['dms', 'copilot'], receptionist_product: ['clients'], offers_page: ['offers'] };
+  const INST_VIEWS = { finder: ['finder'], outreach: ['today', 'growth', 'demos', 'business', 'outreach'], social_outreach: ['dms', 'copilot'], receptionist_product: ['clients'], offers_page: ['offers'] };
   function instWalk(root) {
     if (!INST || !INST.custom || !root) return;
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1011,7 +1012,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
 
   // \u2500\u2500 Approvals \u2500\u2500
   const FIELDS = { ghl_reply: [["message", "textarea"]], ghl_followup: [["subject", "input"], ["message", "textarea"]], ghl_email: [["subject", "input"], ["body", "textarea"]], ghl_sms: [["message", "textarea"]], ghl_note: [["note", "textarea"]], ghl_task: [["title", "input"], ["details", "textarea"]], owner_task: [["title", "input"], ["details", "textarea"]], outreach_email: [["subject", "input"], ["body", "textarea"]], campaign_enrol: [["subject", "input"], ["body", "textarea"], ["follow_up_1", "textarea"], ["follow_up_2", "textarea"]] };
-  const TYPE_NAMES = { ghl_invoice: "Invoice (GHL)", ghl_reply: "Message reply", ghl_followup: "Follow-up", ghl_sms: "SMS", ghl_email: "Email", ghl_note: "CRM note", ghl_task: "CRM task", ghl_tags: "CRM tags", ghl_opportunity_status: "Pipeline update", owner_task: "Your task", campaign_enrol: "Outreach", outreach_email: "Outreach email", stripe_draft_invoice: "Invoice" };
+  const TYPE_NAMES = { finder_email: "Email (ideal client)", ghl_invoice: "Invoice (GHL)", ghl_reply: "Message reply", ghl_followup: "Follow-up", ghl_sms: "SMS", ghl_email: "Email", ghl_note: "CRM note", ghl_task: "CRM task", ghl_tags: "CRM tags", ghl_opportunity_status: "Pipeline update", owner_task: "Your task", campaign_enrol: "Outreach", outreach_email: "Outreach email", stripe_draft_invoice: "Invoice" };
   const LABEL = { message: "What Command will send (edit before approving)", follow_up_1: "email 02 (follow-up)", follow_up_2: "email 03 (final)", body: "body", subject: "subject" };
   const PREVIEW = { ghl_email: false, outreach_email: true };
   const KIND = (t) => (t === "campaign_enrol" || t === "outreach_email" ? "outreach" : /^ghl_(email|sms|reply|followup)/.test(t) ? "messages" : /stripe|invoice/.test(t) ? "money" : /task/.test(t) ? "tasks" : "other");
@@ -1971,8 +1972,13 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   { const pkSecBase = VIEWS.security; VIEWS.security = async (el) => { await pkSecBase(el); if (still('security', el)) await pkSecurityExtras(el); }; }
   { const v72Sec = VIEWS.security; VIEWS.security = async (el) => { await v72Sec(el); if (!still('security', el)) return; let a; try { a = await team('/audit/verify'); } catch (e) { return; } if (!still('security', el)) return; const box = document.createElement('section'); box.className = 'wf-glass v72-audit'; box.innerHTML = '<span class="wf-eyebrow">AUDIT LOG</span><h3 style="margin:4px 0">' + (a.ok ? 'Intact' : 'Changed or missing entries found') + '</h3><p class="mu sm">' + (a.ok ? 'Every entry is linked to the one before it, so nothing can be edited or removed without showing up here. ' + esc(a.checked) + ' entries checked.' : esc(a.problem || '') + ' First problem at ' + esc(a.at || '') + '.') + '</p>'; el.append(box); }; }
 
-  // v156 Download my data: everything Command holds as one file (owner only; keys and logins never included).
-  { const v156Sec = VIEWS.security; VIEWS.security = async (el) => { await v156Sec(el); if (!still('security', el) || (ME && ME.role && ME.role !== 'owner')) return; const box = document.createElement('section'); box.className = 'wf-glass'; box.innerHTML = '<span class="wf-eyebrow">YOUR DATA</span><h3 style="margin:4px 0">Download a copy of everything</h3><p class="mu sm">Leads, conversations, approvals, reports, the team\u2019s memory and the audit log, as one file you keep. Keys, passwords and sign-ins are never included. Your database is also backed up every day automatically.</p><button class="btn sm" id="v156Exp">Download my data</button>'; el.append(box); $('#v156Exp', box).onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = 'Preparing…'; try { const r = await fetch('/api/v1/team/export', { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(120000) }); if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Download failed (HTTP ' + r.status + ')'); } const blob = await r.blob(); const cd = r.headers.get('content-disposition') || ''; const name = (cd.match(/filename="([^"]+)"/) || [])[1] || 'command-data.json'; const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Downloaded', 'ok'); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; b.textContent = 'Download my data'; }; }; }
+
+  // v156 How you write: the style guide Command learned from messages the team typed, used for every draft. Editable.
+  { const v156Brand = () => VIEWS.brand; setTimeout(() => { const base = v156Brand(); if (!base || base.__v156) return; VIEWS.brand = async (el) => { await base(el); if (!still('brand', el)) return; let v; try { v = (await team('/writing-voice')).voice; } catch (e) { return; } if (!still('brand', el)) return; const box = document.createElement('section'); box.className = 'wf-glass'; box.innerHTML = '<span class="wf-eyebrow">HOW YOU WRITE</span><h3 style="margin:4px 0">Drafts that sound like you</h3><p class="mu sm">' + (v.guide ? (v.locked ? 'Your own wording (Command keeps it).' : 'Learned from ' + esc(v.samples) + ' messages you and your team typed in GoHighLevel' + (v.at ? ', ' + esc(new Date(v.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })) : '') + '. Re-learned every Sunday.') : esc(v.note || 'Not learned yet. Command reads messages you and your team typed yourselves (never automations) once you have a few.')) + ' Every inbox reply and ideal-client hello follows it.</p><textarea class="in" id="v156Voice" rows="7" placeholder="For example: starts with Hi and their first name, signs off Cheers, Tom">' + esc(v.guide || '') + '</textarea><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm pri" id="v156VSave">Save my wording</button><button class="btn sm ghost" id="v156VLearn">Learn it again now</button>' + (v.locked ? '<button class="btn sm ghost" id="v156VReset">Go back to the learned version</button>' : '') + '</div>'; el.append(box);
+      $('#v156VSave', box).onclick = async () => { try { await team('/writing-voice', { method: 'POST', body: { guide: $('#v156Voice', box).value } }); toast('Saved', 'ok'); VIEWS.brand(el); } catch (e) { toast(e.message, 'bad'); } };
+      $('#v156VLearn', box).onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = 'Reading your messages…'; try { const r = await team('/writing-voice/learn', { method: 'POST', body: {}, long: true }); toast('Learned from ' + r.samples + ' messages', 'ok'); VIEWS.brand(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Learn it again now'; } };
+      const rs = $('#v156VReset', box); if (rs) rs.onclick = async () => { try { await team('/writing-voice', { method: 'POST', body: { reset: true } }); VIEWS.brand(el); } catch (e) { toast(e.message, 'bad'); } };
+    }; VIEWS.brand.__v156 = true; }, 0); }
 
   VIEWS.brand = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(260) + '</section>';
@@ -2414,6 +2420,54 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     if (live) setTimeout(() => { if (still('chrome', el) && document.activeElement !== g) VIEWS.chrome(el); }, 4000);
   };
   // v81 DM Desk
+  // v156 Ideal-client finder: who to look for, a researched list with the reason and source, and a personal hello for each.
+  VIEWS.finder = async (el) => {
+    el.innerHTML = '<section class="wf-glass">' + sk(200) + '</section>';
+    let d; try { d = await team('/finder'); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
+    if (!still('finder', el)) return;
+    const pr = d.profile || {}, chan = { email: 'Email', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook', phone: 'Phone', website_form: 'Website form' };
+    const stLabel = { new: 'New', needs_edit: 'Needs a tweak', approved: 'Waiting for your OK', contacted: 'Contacted', replied: 'Replied', skipped: 'Skipped' };
+    const linkOf = (x) => ({ linkedin: x.linkedin, instagram: x.instagram, facebook: x.facebook, website_form: x.website, email: x.email_source_url })[x.best_channel] || x.linkedin || x.instagram || x.facebook || x.website || x.evidence_url;
+    const card = (x) => '<article class="wf-glass fd-card" data-id="' + esc(x.id) + '"><div class="row sp" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">' + esc(x.name) + '</h3><span class="mu sm">' + esc([x.role, x.organisation, x.location].filter(Boolean).join(' · ')) + '</span></div><span class="row" style="gap:6px"><span class="chip ' + (x.score >= 75 ? 'ok' : x.score >= 55 ? '' : 'warn') + '">Fit ' + esc(x.score) + '</span><span class="chip">' + esc(stLabel[x.status] || x.status) + '</span></span></div>' +
+      '<p class="sm" style="margin:8px 0">' + esc(x.why) + (x.evidence_url ? ' <a class="mu xs" href="' + esc(x.evidence_url) + '" target="_blank" rel="noopener noreferrer">Where we saw it</a>' : '') + '</p>' +
+      '<div class="mu xs" style="margin-bottom:6px">Best first step: <b>' + esc(chan[x.best_channel] || x.best_channel) + '</b>' + (x.email ? ' · ' + esc(x.email) : '') + (x.phone ? ' · ' + esc(x.phone) : '') + '</div>' +
+      (x.problems && x.problems.length ? '<p class="xs" style="color:#fbbf24;margin:0 0 6px">Tweak before sending: ' + esc(x.problems.join(', ')) + '</p>' : '') +
+      (x.best_channel === 'email' ? '<input class="in fd-subj" value="' + esc(x.subject || '') + '" placeholder="Subject" style="margin-bottom:6px">' : '') +
+      '<textarea class="in fd-hello" rows="4">' + esc(x.hello || '') + '</textarea>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">' +
+      (['contacted', 'replied', 'skipped', 'approved'].includes(x.status) ? '' : (x.email ? '<button class="btn sm pri" data-fd="email">Email for my OK</button>' : '') + '<button class="btn sm' + (x.email ? ' ghost' : ' pri') + '" data-fd="copy">Copy' + (linkOf(x) && x.best_channel !== 'email' ? ' & open' : '') + '</button><button class="btn sm ghost" data-fd="save">Save changes</button><button class="btn sm ghost" data-fd="contacted">I sent it</button>') +
+      (x.status === 'contacted' ? '<button class="btn sm ghost" data-fd="replied">They replied</button>' : '') +
+      (x.status === 'skipped' ? '' : '<button class="btn sm ghost" data-fd="skipped">Skip</button><button class="btn sm ghost" data-fd="dnc">Don’t contact</button>') + '</div></article>';
+    const form = '<section class="wf-glass"><span class="wf-eyebrow">YOUR IDEAL CLIENT</span><h3 style="margin:4px 0 10px">Who would you love to work with?</h3>' +
+      '<label class="lab">Who they are (role, kind of person or organisation, size)<textarea class="in" id="fdWho" rows="2">' + esc(pr.who || '') + '</textarea></label>' +
+      '<label class="lab">Where<input class="in" id="fdWhere" value="' + esc(pr.where || '') + '"></label>' +
+      '<label class="lab">Good signs (what they post, run or publish)<input class="in" id="fdSig" value="' + esc(pr.signals || '') + '"></label>' +
+      '<label class="lab">Who to avoid<input class="in" id="fdAvoid" value="' + esc(pr.avoid || '') + '"></label>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><button class="btn pri" id="fdSave">Save</button><button class="btn ghost" id="fdSuggest">Suggest it for me</button><label class="sm row" style="gap:6px;align-items:center"><input type="checkbox" id="fdWeekly"' + (d.weekly ? ' checked' : '') + '> A fresh batch every Monday</label></div></section>';
+    const counts = d.counts || {};
+    el.innerHTML = '<section class="wf-glass wf-intro"><div><span class="wf-eyebrow">IDEAL CLIENTS</span><h2>Real people who fit, and a hello that’s about them.</h2><p class="mu">Command researches the public web, scores how well each one fits and why, and writes a short personal message. Social messages you send yourself. Emails go only to addresses they published, after you say yes. Nothing is ever sent on its own.</p></div></section>' + form +
+      (pr.who ? '<section class="wf-glass"><div class="row sp" style="gap:10px;flex-wrap:wrap;align-items:center"><span class="sm">' + esc(counts.new || 0) + ' new · ' + esc(counts.contacted || 0) + ' contacted · ' + esc(counts.replied || 0) + ' replied</span><span class="row" style="gap:8px;align-items:center"><select class="in" id="fdN" style="width:auto"><option>5</option><option selected>10</option><option>15</option></select><button class="btn pri" id="fdRun">Find more</button></span></div></section>' : '') +
+      (d.items.length ? d.items.map(card).join('') : (pr.who ? '<section class="wf-glass"><p class="mu">No one yet. Press Find more.</p></section>' : ''));
+    const val = (id) => $('#' + id, el).value.trim();
+    $('#fdSave', el).onclick = async () => { try { await team('/finder/profile', { method: 'POST', body: { who: val('fdWho'), where: val('fdWhere'), signals: val('fdSig'), avoid: val('fdAvoid'), weekly: $('#fdWeekly', el).checked } }); toast('Saved', 'ok'); VIEWS.finder(el); } catch (e) { toast(e.message, 'bad'); } };
+    $('#fdSuggest', el).onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = 'Thinking…'; try { const r = await team('/finder/suggest', { method: 'POST', body: {}, long: true }); const g = r.suggestion || {}; $('#fdWho', el).value = g.who || ''; $('#fdWhere', el).value = g.where || ''; $('#fdSig', el).value = g.signals || ''; $('#fdAvoid', el).value = g.avoid || ''; toast('Check it over, then Save', 'ok'); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; b.textContent = 'Suggest it for me'; };
+    const run = $('#fdRun', el);
+    if (run) run.onclick = async () => { run.disabled = true; run.textContent = 'Researching… (a minute or two)'; try { const r = await team('/finder/run', { method: 'POST', body: { count: +$('#fdN', el).value || 10 }, long: true }); toast(r.added ? r.added + ' new' : 'No new matches this time. Try widening who or where.', r.added ? 'ok' : 'warn'); VIEWS.finder(el); } catch (e) { toast(e.message, 'bad'); run.disabled = false; run.textContent = 'Find more'; } };
+    $$('.fd-card', el).forEach((c) => {
+      const id = c.dataset.id, x = d.items.find((i) => i.id === id) || {};
+      const words = () => ({ hello: $('.fd-hello', c).value.trim(), subject: $('.fd-subj', c) ? $('.fd-subj', c).value.trim() : undefined });
+      $$('[data-fd]', c).forEach((b) => { b.onclick = async () => {
+        const act = b.dataset.fd;
+        try {
+          if (act === 'copy') { const w = words(); try { await navigator.clipboard.writeText(w.hello); toast('Copied', 'ok'); } catch (e) { toast('Select the message and copy it', 'warn'); } const l = linkOf(x); if (l && x.best_channel !== 'email') window.open(l, '_blank', 'noopener'); await team('/finder/' + id + '/edit', { method: 'POST', body: w }).catch(() => {}); return; }
+          if (act === 'save') { const r = await team('/finder/' + id + '/edit', { method: 'POST', body: words() }); toast(r.item.problems && r.item.problems.length ? 'Saved. Still to tweak: ' + r.item.problems.join(', ') : 'Saved', r.item.problems && r.item.problems.length ? 'warn' : 'ok'); VIEWS.finder(el); return; }
+          if (act === 'email') { await team('/finder/' + id + '/email', { method: 'POST', body: words() }); toast('Sent to Approvals for your OK', 'ok'); VIEWS.finder(el); return; }
+          if (act === 'dnc' && !(await modal({ title: 'Never contact them?', text: 'They won’t be suggested again, and no email can go to them from here.', ok: 'Don’t contact' }))) return;
+          await team('/finder/' + id + '/status', { method: 'POST', body: { status: act } }); VIEWS.finder(el);
+        } catch (e) { toast(e.message, 'bad'); }
+      }; });
+    });
+  };
   VIEWS.dms = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(200) + '</section>';
     let d; try { d = await team('/dm-queue'); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
@@ -3432,6 +3486,7 @@ input.in[type=color]{padding:4px;height:44px}
 .ph-ta{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;margin:6px 0 8px}
 .fl-margin{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid rgba(125,190,255,.15);padding-top:12px;margin-top:4px;flex-wrap:wrap}
 .fl-margin b.good{color:#4ade80}.fl-margin b.warn{color:#fbbf24}.fl-margin b.bad{color:#f87171}
+.fd-card textarea{width:100%;font:inherit}.fd-card .chip{white-space:nowrap}
 .trial-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 16px 0;padding:10px 14px;border-radius:12px;border:1px solid rgba(125,190,255,.25);background:rgba(125,190,255,.08);font-size:14px}.trial-bar.end{border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.08)}
 
 /* Studio console (v44) */

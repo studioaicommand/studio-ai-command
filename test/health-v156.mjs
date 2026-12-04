@@ -1,4 +1,4 @@
-// v156: Studio hears when a client copy needs a fix (24-hour fix promise), and an owner can download all their data.
+// v156: Studio hears when a client copy needs a fix (24-hour fix promise).
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] }, "sb-client.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] } };
@@ -71,21 +71,5 @@ DBS["sb-client.test"].team_settings.push({ key: "api_errors", value: { recent: [
 x = await callS("/api/v1/team/fleet");
 assert(x.j.items[0].live.health.api_errors_24h === 1 && x.j.items[0].live.health.last_api_error.path === "/api/v1/team/chat", "Recent server errors show on the console (no customer data)");
 
-// Download my data.
-DBS["sb-client.test"].leads = [{ id: "l1", name: "Jane", email: "jane@example.com", created_at: new Date().toISOString() }];
-DBS["sb-client.test"].team_settings.push({ key: "vault", value: { ghl: "sealed:v1:abc" } }, { key: "members", value: { users: [{ name: "Tom", creds: ["x"] }] } }, { key: "ghl_link", value: { token: "pit-123", location_id: "loc1", note: "sealed:v1:zzz" } });
-const r = await client.fetch(new Request("https://client.test/api/v1/team/export", { headers: { Authorization: "Bearer client-key" } }), envC, ctx);
-const dis = r.headers.get("content-disposition") || "";
-const d = await r.json();
-assert(r.status === 200 && /attachment; filename="zen-academy-data-\d{4}-\d{2}-\d{2}\.json"/.test(dis), "The owner downloads one file named for their business");
-assert(d.tables.leads.length === 1 && d.tables.leads[0].email === "jane@example.com" && d.counts.leads === 1, "It has their customer records");
-const st = JSON.stringify(d.tables.team_settings);
-assert(!/"key":"vault"|"key":"members"|pit-123|sealed:v1/.test(st) && /\[hidden\]/.test(st) && /\[sealed\]/.test(st) && /loc1/.test(st), "Keys, logins and sealed values are never in the file");
-x = await callC("/api/v1/members/admin/log");
-assert(x.j.recent.some((e) => /Downloaded a full copy/.test(e.summary)), "The download is in their security log");
-x = await callS("/api/v1/team/fleet");
-const app = await (await client.fetch(new Request("https://client.test/app/app.js"), envC, ctx)).text();
-assert(/v156Exp/.test(app) && /Download my data/.test(app), "Settings › Security has the Download my data button");
-new Function(app);
-console.log("v156 health + export: all passed");
+console.log("v156 client health alerts: all passed");
 process.exit(0);

@@ -95,7 +95,7 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   const rec = { at: new Date(t0).toISOString(), took_ms: now() - t0, steps: out, streaks, skipped, history: [{ at: new Date(t0).toISOString(), took_ms: now() - t0, failed: Object.keys(out).filter((k) => out[k].s === "fail"), skipped }, ...(prev.history || [])].slice(0, 48) };
   await secPut(e, "cron_health", rec).catch(() => {});
   // v156 on a client's copy the owner gets a calm heads-up (Studio is alerted through the console and fixes it); Studio's own Command gets the details.
-  const custom156 = alerts.length ? !!(await instGet(e).catch(() => ({}))).custom : false;
+  const custom156 = alerts.length && typeof instGet === "function" ? !!(await instGet(e).catch(() => ({}))).custom : false;
   if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.").catch(() => {});
   if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true }).catch(() => {});
   return rec;
@@ -166,6 +166,8 @@ async function teamScheduled(event, env) {
     ["Fix all concept photos (once)", out(() => wsdPhotoFixAll(e)), { ms: 240000 }],
     ["Concept photos", out(ai(() => wsdPhotoSweep(e, 5))), { ms: 240000 }],
     ["Team brain", ai(() => brainTick(e))],
+    ["Ideal-client finder", ai(() => finderWeekly(e)), { ms: 240000 }],
+    ["Writing voice", ai(() => voiceWeekly(e)), { ms: 180000 }],
     // 4. Housekeeping, then the Telegram digest always gets its turn.
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
@@ -495,6 +497,16 @@ const INBOX_CHANNELS = {
 };
 const INBOX_DEFAULT = { sms: 'approve', ig: 'approve', fb: 'approve', chat: 'approve' };
 const INBOX_STYLE = "HOW TO TALK IN MESSAGES (this is what makes people book):\n- Sound like a warm, switched-on person from a small Brisbane studio texting back, not a company or a bot. Australian English, everyday words, contractions. No corporate phrases (\"I understand your frustration\", \"great question\", \"we pride ourselves\", \"solutions\"), no em dashes, at most one emoji and usually none.\n- Space it out like a real message: 2 or 3 short lines, each its own thought, with a blank line between them (use \\n\\n in the JSON). Never one long block.\n- Reflect first. Start by showing you actually heard them: mirror their words or name what sits behind the question (e.g. \"Sounds like enquiries are coming in faster than you can answer them.\" or \"Makes sense, you want the site to bring in clients, not just look nice.\"). Never repeat their whole message back.\n- Then give one useful, specific thing: a straight answer, a relevant example, or one clear range.\n- Then ask ONE easy question that moves them forward. Never two questions in one message.\n- Walk them along, one step per message, reading the conversation so far:\n  1. Cold or just curious (first message, vague, price-only): be friendly and light, answer simply, ask what their business is and what made them reach out.\n  2. Opening up (they've shared their business or a problem): reflect the problem back in their words, show you've seen it before, ask what it's costing them or what they've tried.\n  3. Feels heard (they've told you the pain and what they want): connect it to the one thing we'd do for them, give the honest range, and invite them to a free 30-minute call with Ty to map it out.\n  4. Ready (they say yes, ask how to start, or ask about times): make it easy. Send the booking link on its own line and tell them what happens on the call.\n  Skip ahead whenever they're ready; never drag a keen person back to step 1, and never push the link at someone who's still cold.\n- PRICES: if you don't know their business yet, ask first in a friendly way, then give one range for the thing that fits them. Never list every package.\n- Keep it short: SMS under 300 characters (still 2 short lines); Instagram and Facebook under about 450 characters.\n- Use their first name only now and then, not every message. Sign off with nothing.\n";
+// v156 a client's own inbox talks like the client's business (their offers, their next step), not like Studio's sales funnel.
+function inboxStyleFor(ci) {
+  if (!ci || !ci.custom) return INBOX_STYLE;
+  const biz = ci.business_name || "the business";
+  return INBOX_STYLE.replace("from a small Brisbane studio texting back", "at " + biz + " texting back")
+    .replace("ask what their business is and what made them reach out", "ask what they're looking for")
+    .replace(/connect it to the one thing we'd do for them, give the honest range, and invite them to a free 30-minute call with Ty to map it out\./, "connect it to what " + biz + " offers that fits them, give a price only if it's in your facts, and suggest the next step (booking, or a quick chat with " + (ci.owner_first || "the team") + ").")
+    .replace("and tell them what happens on the call", "and tell them what happens next")
+    .replace(/- PRICES: if you don't know their business yet, ask first in a friendly way, then give one range for the thing that fits them\. Never list every package\./, "- PRICES: only prices that are in your facts. If you're not sure, say you'll check with the team. Never list every package.");
+}
 const INBOX_BOOK = 'https://links.studioflowandsystems.com/widget/booking/tfzrthnax3Ldpncejghq';
 const INBOX_LIMITS = { perContactDay: 6, perDay: 150, humanQuietMins: 120 };
 
@@ -1156,7 +1168,10 @@ async function inboxWrite(env, channel, contact, history, direction = '', opts =
   const cat = await select(env, 'team_settings', 'key=eq.offer_catalog&select=value&limit=1').then((r) => r?.[0]?.value || {}).catch(() => ({}));
   const label = INBOX_CHANNELS[channel].label;
   const ikb = await instKb(env); const base = ikb ? receptionistPrompt(ikb, 'chat', { live: true }) : offer ? siteInstructions(offer, 'chat') : 'You are Studio AI for Studio Flow & Systems, a Brisbane studio building premium websites and AI receptionists.';
-  const system = base + '\n\nTHIS CHANNEL OVERRIDES THE WEBSITE RULES ABOVE: you are answering a ' + label + ' message sent to Studio Flow & Systems' + (contact.firstName ? ' from ' + contact.firstName : '') + '. You have no tools, buttons or cards here: ignore every instruction above about find_times, prepare_booking, prepare_enquiry, suggest_next_step, buttons and links being rendered. To book a free 30-minute call, share this link as plain text: ' + INBOX_BOOK + ' . Plain text only, no markdown, no bullet points.\n' + INBOX_STYLE + inboxVoiceRules(opts) + 'Sign off with nothing.\n' +
+  // v156 a client's copy shares the CLIENT's booking link (never Studio's calendar), and replies follow how the team writes
+  const ci156 = await instGet(env).catch(() => null);
+  const book156 = ci156 && ci156.custom ? (/^https:\/\//.test(String(ci156.booking_link || '')) ? 'To book, share this link as plain text: ' + ci156.booking_link + ' .' : 'If they want to book, offer to find a time that suits them (never share a link you were not given).') : 'To book a free 30-minute call, share this link as plain text: ' + INBOX_BOOK + ' .';
+  const system = base + '\n\nTHIS CHANNEL OVERRIDES THE WEBSITE RULES ABOVE: you are answering a ' + label + ' message sent to Studio Flow & Systems' + (contact.firstName ? ' from ' + contact.firstName : '') + '. You have no tools, buttons or cards here: ignore every instruction above about find_times, prepare_booking, prepare_enquiry, suggest_next_step, buttons and links being rendered. ' + book156 + ' Plain text only, no markdown, no bullet points.\n' + inboxStyleFor(ci156) + inboxVoiceRules(opts) + (await voiceText(env).catch(() => '')) + 'Sign off with nothing.\n' +
     'HAND TO TY (handoff true, reply empty) when: they ask for Ty personally or a phone call now; it is a complaint, refund, billing, contract or legal matter; it is an existing client asking about their own project or account; they are upset; it is personal or not about the business; or you are not sure what they mean after one question.\n' +
     'Answer ONLY with JSON on one line: {"reply": "<message to send, or empty>", "handoff": true|false, "reason": "<short reason when handing off>"}' + (await brainInboxExtras(env, contact).catch(() => '')) + inboxPriceBook(cat) +
     (direction ? '\n\nTY (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow his direction exactly, in the same plain style; do not hand off: ' + String(direction).slice(0, 800) : '');

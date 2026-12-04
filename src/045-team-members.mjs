@@ -136,8 +136,8 @@ function memAllowed(role, p, m) {
   const team = p.startsWith("/api/v1/team") ? p.replace(/^\/api\/v1\/team/, "") : null;
   const write = !["GET", "HEAD", "OPTIONS"].includes(m);
   if (team != null && /^\/(fleet|fleet-info)(\/|$)/.test(team)) return false;
-  // v156 plan, trial and full data export are the owner's alone
-  if (team != null && /^\/(trial|export)(\/|$)/.test(team)) return false;
+  // v156 the plan and free trial are the owner's alone
+  if (team != null && /^\/trial(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust)(\/|$)/.test(team)) return false;
     if (!write) return true;
@@ -482,15 +482,17 @@ var INST_MODULES = {
   social_outreach: { label: "DM Desk (social outreach)", desc: "Scan your own friends and followers, find new people in your industry, and get personal messages written for your approval" },
   receptionist_product: { label: "Sell AI receptionists", desc: "Receptionist clients, website widgets, client book" },
   offers_page: { label: "Public offers page", desc: "A shareable page of your products and prices" },
-  site_assistant: { label: "Website assistant", desc: "The Studio AI chat on your public website" }
+  site_assistant: { label: "Website assistant", desc: "The Studio AI chat on your public website" },
+  finder: { label: "Ideal-client finder", desc: "Command researches real people and organisations who fit your ideal client, scores them and writes a personal hello for each. Nothing is sent without your OK" }
 };
 var INST_CACHE = { at: 0, v: null };
+var INST_LAST = null;
 async function instGet(env, fresh) {
   if (!fresh && INST_CACHE.v && Date.now() - INST_CACHE.at < 30e3) return INST_CACHE.v;
   const raw = await secGet(env, "instance").catch(() => null);
   const custom = !!(raw && raw.business_name && !raw.is_studio);
   const mods = {};
-  for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && raw?.modules?.[k] === true : raw?.modules?.[k] !== false;
+  for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && (k === "finder" ? raw?.modules?.[k] !== false : raw?.modules?.[k] === true) : raw?.modules?.[k] !== false;
   const v = {
     custom,
     business_name: custom ? String(raw.business_name).slice(0, 80) : "Studio Flow & Systems",
@@ -508,6 +510,7 @@ async function instGet(env, fresh) {
     updated: raw?.updated || null
   };
   INST_CACHE = { at: Date.now(), v };
+  INST_LAST = v; // v156 kept even when the cache is cleared, so emails always use the right brand
   return v;
 }
 async function instPublic(env) {

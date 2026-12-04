@@ -1,6 +1,8 @@
 // src/team/actions.js
 async function execute(env, type, p) {
   switch (type) {
+    case "finder_email":
+      return finderSendEmail(env, p);
     case "ghl_email":
       if (p.source === "demo_followup") return sendDemoFollowup(env, p);
       return sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN }));
@@ -196,7 +198,7 @@ FOLLOW-UP (3+ days later, once only): one new, useful thing, never "just bumping
 
 LINKEDIN: connection note = who you are and why connecting makes sense for them, no pitch. After they accept: a short thanks and one specific question about their business. Pitch only if they show interest.
 
-REPLIES (Head of Sales, Reply Coach): answer what they actually said first; match their tone and length; aim for a 15-minute call or permission to send their Growth Pack (pack_url) or the short video. When they say yes to the pack, send pack_url exactly as given. If they say no or stop: thank them and Command marks them do not contact for good. Prices only if they ask directly, as a range from the price guide plus "depends what you need, happy to show you on a quick call".
+REPLIES (Head of Sales, Reply Coach): acknowledge what they actually said first (in a few of their own words) and answer anything they asked, including "how are you?" (say how Ty's going); with people Ty knows, ask how they're going too; match their tone and length; aim for a 15-minute call or permission to send their Growth Pack (pack_url) or the short video. When they say yes to the pack, send pack_url exactly as given. If they say no or stop: thank them and Command marks them do not contact for good. Prices only if they ask directly, as a range from the price guide plus "depends what you need, happy to show you on a quick call".
 
 THE LAW (Australia, Spam Act 2003, not legal advice): business-to-business only, about their work, using contact details they published themselves. Always say who it's from. Always offer an easy way out and respect it forever.
 
@@ -225,7 +227,7 @@ SOUND HUMAN: the way ${i.owner_first} would text another person. Contractions, s
 NEVER: prices, packages, discounts or "free" bait; links in a first message; flattery you can't back up; fake familiarity; health or results claims; pretending to be a customer.
 
 FOLLOW-UP (3+ days later, once only): one new, useful thing, never "just bumping this".
-REPLIES: answer what they said first, match their tone, and suggest a next step only if they show interest (${i.booking_link ? "booking link: " + i.booking_link : "offer a quick call"}).
+REPLIES: acknowledge what they said first (in a few of their own words), answer anything they asked (including "how are you?"), ask how they're going when you know them, match their tone, and suggest a next step only if they show interest (${i.booking_link ? "booking link: " + i.booking_link : "offer a quick call"}).
 PEOPLE ${i.owner_first.toUpperCase()} ALREADY KNOWS: like a text to a friend, no pitch at all.
 THE LAW (Australia, Spam Act, not legal advice): always say who it's from, always give an easy way to say no, and never message anyone who has opted out.
 PROTECT THE ACCOUNTS: stay within the daily limits, leave time between sends, never repeat a message.`;
