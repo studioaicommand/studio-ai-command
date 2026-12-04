@@ -64,7 +64,7 @@ async function finderRun(env, { count = 10, by = "Command" } = {}) {
   const f = await finderLoad(env);
   if (!f.profile || !f.profile.who) throw new Error("Describe your ideal client first.");
   const i = await instGet(env).catch(() => ({}));
-  const brief = await instBrief(env, i).catch(() => "");
+  const brief = (i.custom ? await instBrief(env, i).catch(() => "") : BUSINESS_BRIEF);
   const seen = new Set([...f.items.map(finderKey), ...f.suppressed]);
   const skipNames = f.items.slice(-120).map((x) => x.name + (x.organisation ? " (" + x.organisation + ")" : "")).join("; ").slice(0, 3000);
   const n = Math.max(3, Math.min(15, Math.round(+count || 10)));
@@ -151,7 +151,7 @@ async function finderRoute(p, m, body, env, request) {
     return json({ ok: true, profile: pr });
   }
   if (p === "/finder/suggest" && m === "POST") {
-    const brief = await instBrief(env, i).catch(() => "");
+    const brief = (i.custom ? await instBrief(env, i).catch(() => "") : BUSINESS_BRIEF);
     const u = wsdUsage();
     const TOOL = { name: "save_profile", description: "Save the suggested ideal client.", input_schema: { type: "object", properties: { who: { type: "string" }, where: { type: "string" }, signals: { type: "string" }, avoid: { type: "string" } }, required: ["who", "where", "signals", "avoid"] } };
     const out = await wsdAsk(env, u, "fast", { max_tokens: 800, system: "You help a small business owner describe their ideal client clearly, so research can find real people who fit. Plain words, specific, no jargon.", tools: [TOOL], messages: [{ role: "user", content: "From this business, suggest the ideal client: who they are (role, kind of organisation or person, size), where (region), good signs to look for in public (what they post, run or publish), and who to avoid. One or two sentences each.\n\n" + String(brief).slice(0, 4000) }] }, "save_profile");

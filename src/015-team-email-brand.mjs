@@ -55,7 +55,7 @@ var SF_EMAIL_KINDS = {
 };
 // v156 A client's own Command sends email in the CLIENT's name and colours, never Studio Flow's (no Studio logo, links,
 // booking calendar or socials). Light, simple and readable in every inbox: their name as the header, the message,
-// a sign-off from the owner, their website, an optional button (a link the message is about, or their booking link),
+// a sign-off from the owner, their website, a button only when the message is about a link (e.g. a payment link),
 // and for a first email to a business, who it's from and an easy way to say no.
 function brandedEmailClient(opts, i) {
   const font = "font-family:Arial,Helvetica,sans-serif";
@@ -68,8 +68,8 @@ function brandedEmailClient(opts, i) {
   const lk = (t) => t.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" style="color:' + col + ';text-decoration:underline">$1</a>');
   const paras = text.split(/\n{2,}/).map((x) => `<p style="margin:0 0 16px 0;${font};color:#1f2933;font-size:16px;line-height:1.7">${lk(esc3(x)).replace(/\n/g, "<br>")}</p>`).join("");
   const site = /^https?:\/\//.test(String(i.website || "")) ? String(i.website).replace(/"/g, "%22") : "";
-  const ctaUrl = opts.cta && /^https:\/\//.test(String(opts.cta.url || "")) ? String(opts.cta.url).replace(/"/g, "%22") : (!opts.cold && /^https:\/\//.test(String(i.booking_link || "")) && opts.kind !== "message_plain" ? String(i.booking_link).replace(/"/g, "%22") : "");
-  const ctaLabel = opts.cta && opts.cta.url ? esc3(String(opts.cta.btn || "Open").replace(/&#8594;|→/g, "").trim()) : "Book a time";
+  const ctaUrl = opts.cta && /^https:\/\//.test(String(opts.cta.url || "")) ? String(opts.cta.url).replace(/"/g, "%22") : "";
+  const ctaLabel = esc3(String((opts.cta && opts.cta.btn) || "Open").replace(/&#8594;|→/g, "").trim());
   const btn = ctaUrl ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:6px 0 20px 0"><tr><td style="background:${col};border-radius:8px"><a href="${ctaUrl}" target="_blank" style="display:inline-block;padding:12px 22px;${font};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none">${ctaLabel}</a></td></tr></table>` : "";
   const close = opts.closing === "" ? "" : esc3(opts.closing || "Cheers,");
   const sign = `<p style="margin:4px 0 0 0;${font};color:#1f2933;font-size:16px;line-height:1.6">${close ? close + "<br>" : ""}<b>${esc3(owner || i.business_name || "")}</b>${owner ? "<br>" + biz : ""}${site ? `<br><a href="${site}" target="_blank" style="color:${col};text-decoration:none">${esc3(site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a>` : ""}</p>`;
