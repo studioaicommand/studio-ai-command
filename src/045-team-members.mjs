@@ -136,6 +136,8 @@ function memAllowed(role, p, m) {
   const team = p.startsWith("/api/v1/team") ? p.replace(/^\/api\/v1\/team/, "") : null;
   const write = !["GET", "HEAD", "OPTIONS"].includes(m);
   if (team != null && /^\/(fleet|fleet-info)(\/|$)/.test(team)) return false;
+  // v156 plan, trial and full data export are the owner's alone
+  if (team != null && /^\/(trial|export)(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust)(\/|$)/.test(team)) return false;
     if (!write) return true;
@@ -704,6 +706,12 @@ async function fleetGate(request, env, ctx) {
     const i = await instGet(env);
     const s = await supportState(env);
     return secJson({ ok: true, tier: ((await secGet(env, "plan_tier").catch(() => null)) || {}).tier || (i.custom ? "core" : "company"), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
+  }
+  if (p === "trial" && request.method === "POST") {
+    const b = await request.json().catch(() => ({}));
+    const rr = await teamFetch(new Request(origin + "/api/v1/team/fleet-trial", { method: "POST", headers: { Authorization: "Bearer " + memSecret(env), "Content-Type": "application/json", "X-SF-Fleet": String(env.FLEET_TOKEN || "") }, body: JSON.stringify(b) }), env, ctx);
+    const r = await rr.json().catch(() => ({ ok: false, error: "No answer." }));
+    return secJson(r, r.ok ? 200 : 400);
   }
   if (p === "fair-use" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));

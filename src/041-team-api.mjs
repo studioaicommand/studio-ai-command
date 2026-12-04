@@ -27,8 +27,10 @@ async function teamApi(request, env, url, ctx) {
   if (!env.ANTHROPIC_API_KEY && !/\/(departments|health|summary|actions|reports|memory|settings|mission|prospects|analyse|campaign|calls|costs|imports|hunt|snapshot|audit|system|scan|rescan|telegram|charter|records|jobs)/.test(url.pathname)) {
     return json({ ok: false, error: "The executive team needs ANTHROPIC_API_KEY in Cloudflare (Settings \u2192 Variables and Secrets)." }, 503, c);
   }
-  const res = await route2(request, env, url, ctx).catch((e) => {
+  const res = await route2(request, env, url, ctx).catch(async (e) => {
     console.error("team api:", e.message);
+    // v156 keep the last 20 server errors (path and message only, no data) so Studio's console can see them
+    try { const prev = (await secGet(env, "api_errors").catch(() => null)) || {}; await secPut(env, "api_errors", { recent: [{ at: new Date().toISOString(), path: url.pathname.slice(0, 80), error: String(e && e.message || e).slice(0, 160) }, ...(prev.recent || [])].slice(0, 20) }); } catch {}
     return json({ ok: false, error: e.message }, 500);
   });
   for (const [k, v] of Object.entries(c)) res.headers.set(k, v);
@@ -47,6 +49,10 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "dm-queue") { const dr = await dmRoute(p, m, body, env); if (dr) return dr; }
   if (seg[0] === "outreach-chat") { const rr = await ocRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "nosite") { const rr = await noSiteRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
+  // v156 only reachable from Studio's sealed fleet link (the client copy forwards it with its own fleet key)
+  if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
+  if (seg[0] === "export") { const rr = await exportRoute(p, m, body, env, request); if (rr) return rr; }
+  if (seg[0] === "trial") { const rr = await trialRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "trust") { const rr = await trustRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   if (seg[0] === "value") { const rr = await valueRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   if (seg[0] === "rankings") { const rr = await rankRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }

@@ -883,6 +883,7 @@ async function aiBackgroundPaused(env) {
   if (tp && tp.until && Date.parse(tp.until) > Date.now()) return true;
   const fu = (await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1").catch(() => []))?.[0]?.value;
   if (fu && fu.month === aiMonth() && fu.paused) return true;
+  if (await trialPaused(env).catch(() => false)) return true;
   const { status } = await aiBudgetGet(env);
   if (status.month !== aiMonth()) return false;
   return !!status.paused || (status.capped_at && Date.now() - Date.parse(status.capped_at) < 36e5);

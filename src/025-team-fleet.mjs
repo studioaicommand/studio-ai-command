@@ -10,14 +10,31 @@ async function fleetInfo(env) {
   const fuCap = Number((await secGet(env, "fair_use").catch(() => null) || {}).monthly_aud) || null;
   const setup = await setupProgress(env).catch(() => null);
   const value = await valueSummary(env).catch(() => null);
-  return { ok: true, version: APP.v, setup, value, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
+  const trial = (await instGet(env).catch(() => ({}))).custom ? await trialGet(env).catch(() => null) : null;
+  // v156 health for Studio's 24-hour fix promise: which hourly jobs keep failing, when the hourly run last ran, recent API errors.
+  const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
+  const apiErr = (await secGet(env, "api_errors").catch(() => null)) || {};
+  const day = Date.now() - 864e5;
+  const health = { last_run_at: ch.at || null, failing: Object.entries(ch.streaks || {}).filter(([, n]) => n >= CRON_ALERT_STREAK).map(([k]) => k).slice(0, 10), failing_detail: Object.entries(ch.steps || {}).filter(([k, v]) => v && v.s === "fail" && (ch.streaks || {})[k] >= CRON_ALERT_STREAK).map(([k, v]) => k + ": " + String(v.err || "").slice(0, 140)).slice(0, 5), api_errors_24h: (apiErr.recent || []).filter((x) => Date.parse(x.at) > day).length, last_api_error: (apiErr.recent || [])[0] || null };
+  return { ok: true, version: APP.v, setup, value, health, trial: trial && trial.status !== "none" ? { status: trial.status, end: trial.end, days_left: trial.days_left, offer: trial.offer, convert_url: trial.convert_url, converted_at: trial.converted_at } : null, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
 }
 async function fleetFairUseWatch(env) {
   const seen = await secGet(env, "fleet_fair_use_alerts").catch(() => null) || {};
   if (seen.checked_at && Date.now() - Date.parse(seen.checked_at) < 6 * 36e5) return;
-  const items = await fleetList(env), month = aiMonth(), sent = seen.month === month ? seen.sent || {} : {};
+  const items = await fleetList(env), month = aiMonth(), sent = seen.month === month ? seen.sent || {} : {}, statuses = [];
   for (const it of items) {
     const st = await fleetCall(env, it, "status").catch(() => null);
+    statuses.push(st);
+    // v156 24-hour fix promise: tell Ty when a client's hourly run keeps failing, stops running, or their Command can't be reached.
+    const hk = "health:" + it.id, hday = new Date().toISOString().slice(0, 10), hs = seen.health || {}, nm = String(it.business || "").replace(/[<>&]/g, "");
+    if (!st || !st.ok) {
+      if (hs[hk] !== "down:" + hday) { hs[hk] = "down:" + hday; await notify(env, "🔴 <b>" + nm + "'s Command isn't answering</b>\n" + String((st && st.error) || "No reply from " + it.host).replace(/[<>&]/g, "").slice(0, 160) + "\nCheck it in Cloudflare (24-hour fix promise).", { urgent: true }).catch(() => {}); }
+    } else {
+      const h = st.health || {}, stale = h.last_run_at && Date.now() - Date.parse(h.last_run_at) > 3 * 36e5, sig = (h.failing || []).join(",") + (stale ? "|stale" : "");
+      if (sig && hs[hk] !== sig + ":" + hday) { hs[hk] = sig + ":" + hday; await notify(env, "🛠 <b>" + nm + " needs a fix</b>\n" + (stale ? "Their hourly run hasn't run since " + new Date(h.last_run_at).toLocaleString("en-AU", { timeZone: "Australia/Brisbane" }) + ".\n" : "") + (h.failing_detail || h.failing || []).map((x) => "• " + String(x).replace(/[<>&]/g, "")).join("\n") + "\nThey've been told you'll fix it within 24 hours. Ask for support access in Clients › Client Commands to look.", { urgent: true }).catch(() => {}); }
+      if (!sig && hs[hk]) delete hs[hk];
+    }
+    seen.health = hs;
     // v132 heads-up when a client's set-up has stalled for 2+ days (once a day per client)
     const su = st?.setup, day = new Date().toISOString().slice(0, 10);
     if (su && su.done < su.total && su.started_at && Date.now() - Date.parse(su.started_at) > 2 * 864e5 && (seen.setup || {})[it.id] !== day) {
@@ -31,7 +48,8 @@ async function fleetFairUseWatch(env) {
     sent[it.id] = level;
     await notify(env, (level >= 100 ? "⏸ <b>" + String(it.business || "").replace(/[<>&]/g, "") + " hit their fair-use AI cap</b>\nTheir background AI work is paused until the 1st (chat, inbox and phone keep running)." : "📈 <b>" + String(it.business || "").replace(/[<>&]/g, "") + " is at " + pct + "% of their fair-use AI cap</b>") + "\nAI cost this month $" + spend.toFixed(2) + " of a $" + cap.toFixed(0) + " cap" + (it.plan_aud ? " · they pay $" + it.plan_aud + "/mo" : "") + ". Raise the cap or talk about the next plan up in Clients › Client Commands.").catch(() => {});
   }
-  await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, checked_at: new Date().toISOString() });
+  await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, health: seen.health || {}, checked_at: new Date().toISOString() });
+  await fleetTrialWatch(env, items, statuses).catch(() => {});
 }
 async function fleetList(env) { const x = await secGet(env, "fleet").catch(() => null); return Array.isArray(x?.items) ? x.items : []; }
 async function fleetCall(env, item, path, init = {}) {
@@ -105,6 +123,13 @@ async function fleetRoute(p, m, body, env, url, seg) {
       await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ plan_aud: Math.round(v * 100) / 100 }) }).catch(() => null);
       await secLog(env, { actor: "Ty", action: "fleet_plan_set", summary: `Set ${it.business}'s plan to $${v}/month` });
       return J({ ok: true });
+    }
+    if (seg[2] === "trial" && m === "POST") {
+      const r = await fleetCall(env, it, "trial", { method: "POST", body: JSON.stringify(body || {}) }).catch((e) => ({ ok: false, error: e.message }));
+      if (!r.ok) return J({ ok: false, error: r.error || "Couldn't reach their Command. Update it to the newest version first." }, r.status === 404 ? 502 : 400);
+      const act = String(body.action || "start");
+      await secLog(env, { actor: "Ty", action: "fleet_trial_" + act, summary: `${act === "start" ? "Started a free trial for" : act === "extend" ? "Extended the free trial for" : act === "convert" ? "Marked as paid:" : act === "end" ? "Ended the free trial for" : "Updated the trial for"} ${it.business}` });
+      return J({ ok: true, trial: r.trial || null });
     }
     if (seg[2] === "remove" && m === "POST") {
       await secPut(env, "fleet", { items: items.filter((x) => x.id !== it.id) });

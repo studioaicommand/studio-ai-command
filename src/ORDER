@@ -44,6 +44,7 @@
 050-value-ledger.mjs
 051-trust.mjs
 052-nosite.mjs
+053-trial.mjs
 040-team-site.mjs
 041-team-api.mjs
 042-team-hub-panel.mjs

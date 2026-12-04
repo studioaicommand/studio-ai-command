@@ -94,7 +94,10 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   const skipped = Object.keys(out).filter((k) => out[k].s === "skipped");
   const rec = { at: new Date(t0).toISOString(), took_ms: now() - t0, steps: out, streaks, skipped, history: [{ at: new Date(t0).toISOString(), took_ms: now() - t0, failed: Object.keys(out).filter((k) => out[k].s === "fail"), skipped }, ...(prev.history || [])].slice(0, 48) };
   await secPut(e, "cron_health", rec).catch(() => {});
-  if (alerts.length) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true }).catch(() => {});
+  // v156 on a client's copy the owner gets a calm heads-up (Studio is alerted through the console and fixes it); Studio's own Command gets the details.
+  const custom156 = alerts.length ? !!(await instGet(e).catch(() => ({}))).custom : false;
+  if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.").catch(() => {});
+  if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true }).catch(() => {});
   return rec;
 }
 var CRON_NOT_DUE = Symbol("not due");
@@ -134,6 +137,7 @@ async function teamScheduled(event, env) {
     // 2. Guards and reports.
     ["AI budget", () => aiBudgetCheck(e)],
     ["Fair use", () => fairUseCheck(e)],
+    ["Free trial", () => trialTick(e)],
     ["Agent watch", () => agentWatch(e)],
     ["Setup nudge", () => setupNudge(e)],
     ["Fleet fair use", out(() => fleetFairUseWatch(e))],
