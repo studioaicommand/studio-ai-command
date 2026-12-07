@@ -1,3 +1,7 @@
+// v157 one strict email check for outreach: trims stray quotes, slashes and punctuation that scraping leaves behind
+// (an address once arrived as "...@alhgroup.com.au\\") and only accepts a plain, deliverable-looking address.
+var EMAIL_OK = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+function emailTidy(e) { return String(e || "").trim().toLowerCase().replace(/^mailto:/, "").replace(/^[\\"'<(\[\s]+/, "").replace(/[\\\/"'<>()\[\],;:.\s]+$/, ""); }
 // src/team/hunt.js
 var OUTREACH = {
   allied: { name: "Allied health", label: "allied health clinics (physiotherapy, chiropractic, osteopathy, podiatry, myotherapy, exercise physiology)", tag: "sf-health-allied", target: 40, weekly: 12, health: true, who: "patients", place: "clinic", fit: "3+ practitioners, 2+ locations or 50+ Google reviews", skip: "solo practitioners, franchise head offices, hospitals", angle: "patients who enquire after hours or reach voicemail book somewhere else; reception is buried in calls, rebookings and admin" },
@@ -39,8 +43,8 @@ var domainOf = (u) => {
 function publishedEmail({ email, website, scanEmails = [], sourceUrl }) {
   const site = domainOf(website);
   const found = scanEmails.map((e2) => String(e2).toLowerCase());
-  const e = String(email || "").trim().toLowerCase();
-  if (e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) {
+  const e = emailTidy(email);
+  if (e && EMAIL_OK.test(e)) {
     const d = e.split("@")[1];
     if (found.includes(e)) return { email: e, source: "found on their website", url: website };
     if (site && (d === site || d.endsWith("." + site) || site.endsWith("." + d))) return { email: e, source: "on the clinic's own domain", url: sourceUrl || website };
@@ -592,7 +596,7 @@ async function startGiven(env, { given, vertical, city, pitch, note } = {}) {
     const why = !name ? "needs a business name" : !key ? "needs their website (for a business with no website, use the no-website finder)" : known.has(key) ? "already in prospects" : seen.has(key) ? "duplicate" : "";
     if (why) { job.results.skipped.push({ name: name || String(g?.website || "?").slice(0, 80), why }); continue; }
     seen.add(key);
-    const email = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(String(g.email || "").trim()) ? String(g.email).trim().toLowerCase() : null;
+    const email = EMAIL_OK.test(emailTidy(g.email)) ? emailTidy(g.email) : null;
     job.candidates.push({ business_name: name, website: key, vertical: OUTREACH[g.vertical] ? g.vertical : vertical, phone: clean(g.phone, 40) || null, location: clean(g.location, 80) || job.city, email, email_source_url: email ? clean(g.email_source_url, 300) || "https://" + key : null, note: clean(g.note, 600) || job.note, why_fit: "Ty picked this business himself", state: "pending" });
   }
   job.count = job.candidates.length;

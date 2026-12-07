@@ -820,9 +820,11 @@ var SG_STEPS = [
   { id: "brief", title: "What your business does", why: "Your AI team works from this: services, prices and who you help.", how: "Settings › Brand & features › What the business does. Two or three sentences is plenty.", go: "brand" },
   { id: "faceid", title: "Face ID sign-in", why: "Signing in with your face or fingerprint, no passwords.", how: "Settings › Security › Add Face ID on this device.", go: "security" },
   { id: "team", title: "Your team", why: "Invite the people who'll use it, each with their own sign-in.", how: "Settings › Security › Invite someone. Just you? Tap “It's just me”.", go: "security", manual: "It's just me" },
-  { id: "telegram", title: "Telegram on your phone", why: "Your morning brief, alerts and one-tap approvals.", how: "Paste your Telegram bot token below, then tap the link it gives you.", key: "telegram" },
-  { id: "ghl", title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick contacts, conversations, calendars and opportunities, then copy the token. Your Location ID is in Settings › Business Profile.", key: "ghl" },
-  { id: "stripe", title: "Payments (Stripe)", why: "So it can see what's paid and chase what isn't. Read-only: it can never move money.", how: "In Stripe: Developers › API keys › Create restricted key, set everything to Read, then copy the key (it starts rk_).", key: "stripe" },
+  { id: "telegram", logos: ["telegram"], title: "Telegram on your phone", why: "Your morning brief, alerts and one-tap approvals.", how: "Paste your Telegram bot token below, then tap the link it gives you.", key: "telegram" },
+  { id: "ghl", logos: ["ghl"], title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick contacts, conversations, calendars and opportunities, then copy the token. Your Location ID is in Settings › Business Profile.", key: "ghl" },
+  { id: "email", title: "Your email inbox (Gmail or Outlook)", why: "So your AI team sees and drafts replies to your emails too, in the same inbox as your texts. It never sends without your OK.", how: "In GoHighLevel: Settings › My Profile › Email (2-way sync) › choose Gmail or Outlook › Connect, then accept the permissions. Your email stays in your own Google or Microsoft account.", manual: "It's linked", logos: ["gmail", "outlook"], open: "https://app.gohighlevel.com/" },
+  { id: "google", title: "Google Calendar and Google reviews", why: "Bookings land in your own calendar, and your AI team can ask happy customers for Google reviews.", how: "In GoHighLevel: Settings › My Profile › Calendar connections › Google (or Outlook) › Connect. Then Settings › Integrations › Google Business Profile › Connect, so reviews come in.", manual: "Both linked", logos: ["gcal", "gbp"], open: "https://app.gohighlevel.com/" },
+  { id: "stripe", logos: ["stripe"], title: "Payments (Stripe)", why: "So it can see what's paid and chase what isn't. Read-only: it can never move money.", how: "In Stripe: Developers › API keys › Create restricted key, set everything to Read, then copy the key (it starts rk_).", key: "stripe" },
   { id: "phone", title: "Phone and missed-call text-back", why: "Every missed call gets a text back in seconds.", how: "We switch this on with you on your onboarding call. Tick it once it's working.", manual: "It's working" },
   { id: "website", title: "Chat on your website", why: "Visitors get answers and book at any hour.", how: "We add it to your website with you. Tick it once you've seen it live.", manual: "It's on my website" },
   { id: "goal", title: "Your first goal", why: "Your team plans every week around it.", how: "Today › Goals: set what you want each week (for example 20 new bookings).", go: "goals" },
@@ -858,7 +860,7 @@ async function setupGuideState(env, { live = true } = {}) {
     team: people.length > 1 || (M.invites || []).some((x) => !x.existing) || !!manual.team,
     telegram: !!livec.telegram && !!settings.telegram?.chat_id,
     ghl: !!livec.ghl, stripe: !!livec.stripe,
-    phone: !!manual.phone, website: !!manual.website, goal, test: !!manual.test
+    phone: !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!manual.email, google: !!manual.google
   };
   const steps = SG_STEPS.map((x) => ({ ...x, done: !!check[x.id], connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
   const done = steps.filter((x) => x.done).length;

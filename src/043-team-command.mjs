@@ -653,7 +653,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   messages.push({ role: "user", content: message });
   const used = [], displays = [];
   for (let round2 = 0; round2 < 10; round2++) {
-    const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 1800, system, tools, messages: cmdCacheTail(messages) };
+    const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -674,7 +674,19 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
     if (d.stop_reason === "pause_turn") continue;
     const calls = (d.content || []).filter((c) => c.type === "tool_use");
     if (d.stop_reason !== "tool_use" || !calls.length) {
-      const reply = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+      let reply = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+      // v157 after a lot of lookups the model sometimes stops without writing (or runs out of room mid-answer).
+      // Ask once more, tools off, for the answer from what it already found, instead of "didn't write a result".
+      if (used.length && (!reply || d.stop_reason === "max_tokens")) {
+        const keep = (d.content || []).filter((c) => c.type === "text" && c.text && c.text.trim());
+        messages.pop();
+        if (keep.length) messages.push({ role: "assistant", content: keep });
+        messages.push({ role: "user", content: (keep.length ? "Carry on from where you stopped" : "Now answer my question") + " using only the results you already have. Lead with the answer and the numbers, say plainly what the data doesn't show, and keep it tight. No more tools." });
+        const rb = await send({ ...(globalThis.__sfNoLongCache ? cmdStripLong(reqBody) : reqBody), max_tokens: 4000, tool_choice: { type: "none" }, messages: cmdCacheTail(messages) }).catch(() => null);
+        const dd = rb ? await rb.json().catch(() => ({})) : {};
+        const more = (dd.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+        if (more) reply = keep.length ? reply + "\n" + more : more;
+      }
       const fallback = used.length ? "I ran " + [...new Set(used)].join(", ") + " but didn't write a result. Please check Approvals / AI Jobs before treating it as done." : "I didn't take any action on that. Can you say it another way?";
       const ln = learnNote(await learnP);
       return { reply: (reply || fallback) + (ln ? "\n\n" + ln : ""), tools_used: used, displays, ...(ln ? { learned: ln } : {}) };

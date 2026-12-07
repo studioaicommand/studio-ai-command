@@ -100,8 +100,8 @@ async function enrolInCampaign(env, settings, p) {
   const setup = await campaignSetup(env, settings, { fresh: true });
   const later = (msg) => Object.assign(new Error(msg), { retryable: true });
   if (!setup.ready) throw later("Campaign isn't ready: " + setup.problems.join(" "));
-  const email = String(p.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Invalid email address.");
+  const email = emailTidy(p.email);
+  if (!EMAIL_OK.test(email)) throw new Error("Invalid email address.");
   const gate = await enrolCheck(env, p);
   if (gate) {
     if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { status: /Do Not Contact/.test(gate) ? "do_not_contact" : "needs_research", updated_at: now() }).catch(() => {
