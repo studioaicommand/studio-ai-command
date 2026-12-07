@@ -273,8 +273,14 @@ async function handleUpdate(env, u, deps) {
     await sendApprovals(env, chatId);
     return;
   }
+  if (/^\/support\b/.test(text)) {
+    await tg(env, "sendMessage", { chat_id: chatId, text: "🩺 Looking into it now. I'll send what I find in a minute or two." }).catch(() => {});
+    const err = await sctTelegram(env, text).catch((e) => String(e.message || e));
+    if (err) await tg(env, "sendMessage", { chat_id: chatId, text: err });
+    return;
+  }
   if (/^\/help\b/.test(text)) {
-    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/approvals: what's waiting for your yes" });
+    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/support Client: problem (look into a client's GoHighLevel)\n/approvals: what's waiting for your yes" });
     return;
   }
   await tg(env, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {
