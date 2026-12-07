@@ -2075,6 +2075,21 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     const m = Math.round((plan - cost) / plan * 100), share = cost / plan;
     return '<div class="fl-margin"><span class="sm">Pays <b>$' + esc(plan.toLocaleString('en-AU')) + '/mo</b> \\u00B7 costs <b>$' + esc(cost.toFixed(2)) + '</b> \\u00B7 margin <b class="' + (share > 0.2 ? 'bad' : share > 0.1 ? 'warn' : 'good') + '">' + esc(m) + '%</b>' + (share > 0.2 ? '<br><span class="mu xs">AI cost is over 20% of what they pay. Time to talk about the next plan up.</span>' : '') + '</span><button class="btn sm ghost" data-fl-plan>Edit</button></div>';
   }
+  // v160 Sub-account care: a nightly read-only health check of every client's GoHighLevel sub-account.
+  const v160care = async (el) => {
+    const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'scBox'; box.innerHTML = sk(80);
+    el.appendChild(box);
+    let d; try { d = await team('/subcare'); } catch (e) { box.remove(); return; }
+    const dot = { ok: ['All good', 'ok'], warn: ['Needs a look', 'warn'], bad: ['Problem', 'bad'] };
+    const acc = (a) => { const r = a.result; return '<article class="wf-glass" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b>' + esc(a.name) + '</b><div class="mu xs">' + (r ? 'Checked ' + esc(flWhen(r.at)) + (r.checked && r.checked.length ? ' · ' + esc(r.checked.join(', ')) : '') : 'Not checked yet') + '</div></div><div class="row" style="gap:8px">' + (r ? '<span class="chip ' + dot[r.status][1] + '">' + dot[r.status][0] + '</span>' : '') + '<button class="btn sm" data-sc-run="' + esc(a.id) + '">Check now</button>' + (a.id !== 'self' ? '<button class="btn sm" data-sc-del="' + esc(a.id) + '">Remove</button>' : '') + '</div></div>'
+      + (r && r.issues.length ? '<ul class="sm" style="margin:10px 0 0 18px">' + r.issues.map((i) => '<li><b>' + esc(i.text) + '</b><div class="mu xs">Fix: ' + esc(i.fix) + '</div></li>').join('') + '</ul>' : '') + (r && r.info && r.info.length ? '<p class="mu xs" style="margin-top:6px">' + esc(r.info.join(' ')) + '</p>' : '') + '</article>'; };
+    box.innerHTML = '<span class="wf-eyebrow">SUB-ACCOUNT CARE</span><h3 style="margin:4px 0">Every client’s GoHighLevel, checked every night</h3><p class="mu sm">Read only: Command never changes, sends or deletes anything in a client’s account. It looks for enquiries left waiting, messages that failed, calendars with no free times, no phone number and automations switched off, and tells you on Telegram when something new goes wrong.</p>'
+      + d.accounts.map(acc).join('')
+      + '<details style="margin-top:12px"><summary><b>Add a client’s sub-account</b></summary><p class="mu sm">In their sub-account: Settings › Private Integrations › Create, with these permissions: ' + esc(d.scopes) + '. Paste the token here. It’s sealed and never shown again.</p><div class="row" style="gap:10px;flex-wrap:wrap"><label class="lab" style="flex:1 1 180px">Client name<input class="in" id="scName"></label><label class="lab" style="flex:1 1 200px">Sub-account (location) ID<input class="in" id="scLoc"></label><label class="lab" style="flex:1 1 240px">Private integration token<input class="in" id="scTok" type="password" autocomplete="off"></label></div><button class="btn pri" id="scAdd" style="margin-top:10px">Add and check it</button></details>';
+    $('#scAdd', box).onclick = async (ev) => { ev.currentTarget.disabled = true; try { const r = await team('/subcare/accounts', { method: 'POST', body: { name: $('#scName', box).value, location_id: $('#scLoc', box).value, token: $('#scTok', box).value } }); toast('Added' + (r.result ? ': ' + (r.result.issues.length ? r.result.issues.length + ' thing(s) to look at' : 'all good') : ''), 'ok'); box.remove(); v160care(el); } catch (e) { toast(e.message, 'bad'); ev.currentTarget.disabled = false; } };
+    $$('[data-sc-run]', box).forEach((b) => b.onclick = async () => { b.disabled = true; b.textContent = 'Checking…'; try { await team('/subcare/run', { method: 'POST', body: { id: b.dataset.scRun } }); box.remove(); v160care(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
+    $$('[data-sc-del]', box).forEach((b) => b.onclick = async () => { try { await team('/subcare/accounts/' + encodeURIComponent(b.dataset.scDel), { method: 'DELETE' }); box.remove(); v160care(el); } catch (e) { toast(e.message, 'bad'); } });
+  };
   VIEWS.fleet = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
     const d = await team('/fleet');
@@ -2112,6 +2127,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       if (pl) pl.onclick = async () => { const x = d.items.find((i) => i.id === id) || {}; const v = await modal({ title: 'What do they pay per month?', text: 'Their Studio AI Command plan, in dollars per month (before GST). Used to show your margin.', fields: [{ id: 'plan', label: 'Plan price per month ($)', value: x.plan_aud ? String(x.plan_aud) : '' }], ok: 'Save' }); if (!v) return; const n = Number(String(v.plan || '').replace(/[^0-9.]/g, '')); if (!(n > 0)) return toast('Enter a dollar amount', 'bad'); try { await team('/fleet/' + id + '/plan', { method: 'POST', body: { plan_aud: n } }); toast('Saved', 'ok'); VIEWS.fleet(el); } catch (e) { toast(e.message, 'bad'); } };
       rm.onclick = async () => { if (!(await modal({ title: 'Disconnect this client?', text: 'Their Command keeps running. It just leaves your console. You can reconnect with the connect code.', ok: 'Disconnect', danger: true }))) return; await team('/fleet/' + id + '/remove', { method: 'POST', body: {} }).catch(() => {}); VIEWS.fleet(el); };
     });
+    v160care(el);
   };
   async function pkSupportExtras(host) {
     let s; try { s = await req('/api/v1/members/admin/support'); } catch { return; }

@@ -138,6 +138,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/(fleet|fleet-info)(\/|$)/.test(team)) return false;
   // v156 the plan and free trial are the owner's alone
   if (team != null && /^\/trial(\/|$)/.test(team)) return false;
+  // v160 client sub-account tokens and health: owner only
+  if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust)(\/|$)/.test(team)) return false;
     if (!write) return true;
