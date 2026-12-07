@@ -19,6 +19,10 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
     if (names.includes("save_profile")) return Response.json({ content: [{ type: "tool_use", id: "t2", name: "save_profile", input: { who: "HR and wellbeing leads at mid-size companies", where: "Sydney", signals: "Run staff wellbeing programs", avoid: "Sole traders" } }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
     if (names.includes("qa_check") || names.includes("check_message")) return Response.json({ content: [{ type: "tool_use", id: "t3", name: names[0], input: { ok: true, pass: true, score: 9, problems: [], issues: [] } }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
     return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }); }
+  if (u.startsWith("https://acme.example/contact")) return new Response("<p>Email us: wellbeing&#64;acme.example</p>", { headers: { "content-type": "text/html" } });
+  if (u.startsWith("https://gone.example")) return new Response("Not found", { status: 404 });
+  if (u.startsWith("https://fake.example")) return new Response("<p>Contact form only</p>", { headers: { "content-type": "text/html" } });
+  if (/\.example\//.test(u)) return new Response("<p>About us</p>", { headers: { "content-type": "text/html" } });
   return Response.json({}); };
 const w = (await import(W)).default;
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "client-key", SEAL_KEY: "c".repeat(64), SUPABASE_URL: "https://sb.test", SUPABASE_SECRET_KEY: "s", ANTHROPIC_API_KEY: "a", TELEGRAM_BOT_TOKEN: "t", GHL_TOKEN: "g", GHL_LOCATION_ID: "loc1", PUBLIC_ORIGIN: "https://client.test" };
@@ -29,6 +33,7 @@ let x = await call("/api/v1/team/instance");
 assert(x.j.computed.modules.finder === true && x.j.computed.modules.outreach === false, "A client copy gets the ideal-client finder on, Studio's outreach stays off");
 x = await call("/api/v1/team/finder");
 assert(x.j.ok && x.j.profile === null && x.j.items.length === 0, "The finder starts empty");
+DB.agent_prospects = [{ id: "p1", email: "", website: "known.example" }];
 x = await call("/api/v1/team/finder/run", { count: 5 });
 assert(x.s >= 400 && /ideal client first/.test(x.j.error), "It asks for the ideal client before researching");
 x = await call("/api/v1/team/finder/suggest", {});
@@ -41,15 +46,24 @@ MATCHES = [
   { name: "Mark Chen", organisation: "Bright Co", role: "People Lead", kind: "person", why: "Bright Co is hiring a wellbeing coordinator.", evidence_url: "https://bright.example/jobs", score: 76, linkedin: "https://linkedin.com/in/markchen", best_channel: "email", hello: "Hi Mark, saw Bright Co is hiring a wellbeing coordinator. I'm Tom from Zen Academy, we run meditation for teams. Is staff calm something you're building into that role? No worries if not." },
   { name: "Pushy Pete", organisation: "Spam Ltd", kind: "person", why: "Big company.", evidence_url: "https://spam.example", score: 70, best_channel: "linkedin", linkedin: "https://linkedin.com/in/pete", hello: "Hope this finds you well — our program is only $499 per month, check https://zen.example now!" },
   { name: "No Source", kind: "organisation", why: "Seemed good", evidence_url: "", score: 90, best_channel: "linkedin", hello: "Hi there, I'm Tom from Zen Academy and I'd love to show you what we do for teams. No worries if not." },
+  { name: "Made Up Mail", organisation: "Fake Co", kind: "person", why: "Fake Co runs a staff wellbeing week every spring.", evidence_url: "https://fake.example/wellbeing", website: "https://fake.example", score: 70, email: "boss@fake.example", email_source_url: "https://fake.example/about", best_channel: "email", subject: "Your wellbeing week", hello: "Hi there, I saw Fake Co runs a staff wellbeing week every spring. I'm Tom from Zen Academy. Is stress something your team talks about much? No worries if not." },
+  { name: "Old News", organisation: "Gone Co", kind: "organisation", why: "Gone Co had a wellbeing program page.", evidence_url: "https://gone.example/program", score: 80, best_channel: "linkedin", linkedin: "https://linkedin.com/company/gone", hello: "Hi there, I saw Gone Co had a wellbeing program for staff. I'm Tom from Zen Academy. How did your team find it? No worries if not." },
+  { name: "Known Lead", organisation: "Known Co", kind: "organisation", why: "Known Co is hiring a wellbeing coordinator.", evidence_url: "https://known.example/jobs", website: "https://www.known.example", score: 78, best_channel: "linkedin", linkedin: "https://linkedin.com/company/known", hello: "Hi there, I saw Known Co is hiring a wellbeing coordinator. I'm Tom from Zen Academy. What's prompting the new role? No worries if not." },
   { name: "Weak Fit", kind: "organisation", why: "Maybe", evidence_url: "https://weak.example", score: 20, best_channel: "linkedin", hello: "Hi there, I'm Tom from Zen Academy. Would you like to hear about our programs? No worries if not." }
 ];
 x = await call("/api/v1/team/finder/run", { count: 5 });
-assert(x.j.ok && x.j.added === 3, "Research keeps real, sourced, decent fits and drops the unsourced and weak ones");
+assert(x.j.ok && x.j.added === 4 && x.j.dropped >= 3, "Research keeps real, sourced, decent fits and drops the unsourced and weak ones");
 const sys = JSON.stringify(asks.at(-1).system);
 assert(/Never invent a person/.test(sys) && /Never a personal email/.test(sys) && /No dashes/.test(sys) && /Meditation teacher training/.test(sys) && asks.at(-1).tools.some((t) => t.type === "web_search_20250305"), "The researcher works from the web, from their own business, with the no-made-up-people and tone rules");
 x = await call("/api/v1/team/finder");
 const sarah = x.j.items.find((i) => i.name === "Sarah Lee"), mark = x.j.items.find((i) => i.name === "Mark Chen"), pete = x.j.items.find((i) => i.name === "Pushy Pete");
 assert(x.j.items[0].name === "Sarah Lee" && sarah.status === "new" && sarah.score === 88 && sarah.email === "wellbeing@acme.example", "Best fit first, with the reason, source and published email");
+{ const all = DB.team_settings.find((r) => r.key === "finder").value.items; const fake = all.find((i) => i.name === "Made Up Mail");
+  assert(fake && !fake.email && fake.best_channel !== "email" && /email not found/.test(fake.checks.join(" ")), "v158 An email the AI reported but that isn't on their pages is removed (never emailed)");
+  assert(!all.some((i) => i.name === "Old News"), "v158 A lead whose page is gone (404) is dropped");
+  assert(!all.some((i) => i.name === "Known Lead") && DB.team_settings.find((r) => r.key === "finder").value.runs.at(-1).known === 1, "v158 Someone already in the outreach list isn't suggested again");
+  assert(/email seen on their page/.test(sarah.checks.join(" ")) && sarah.email_source_url === "https://acme.example/contact", "v158 A real published email is confirmed on the page it came from");
+  assert(asks.find((a) => (a.tools || []).some((t) => t.name === "save_matches")).tools[0].max_uses >= 10, "v158 Enough web searches for the batch"); }
 assert(mark.best_channel === "linkedin" && !mark.email, "No published email means no email: it becomes a LinkedIn message to send by hand");
 assert(pete.status === "needs_edit" && /price/.test(pete.problems.join()) && /link/.test(pete.problems.join()) && /dash/.test(pete.problems.join()) && /template/.test(pete.problems.join()), "A pushy, linky, dashed message is flagged to tweak");
 x = await call("/api/v1/team/finder/" + pete.id + "/email", {});

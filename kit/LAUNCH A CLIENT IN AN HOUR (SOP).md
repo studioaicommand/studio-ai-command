@@ -10,6 +10,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
   - [ ] Their booking link.
   - [ ] Their brand colour.
 - [ ] Have your Supabase and Cloudflare tokens open in Apple Passwords.
+- [ ] Paying clients (Tom onwards): Supabase must be on Pro (daily backups, more than 2 databases). Katia's test is fine on Free.
 
 ## Make their copy (5 minutes)
 - [ ] Double-click **New client Command.command** and answer the questions.

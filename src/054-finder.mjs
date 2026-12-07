@@ -46,6 +46,42 @@ function finderProblems(m) {
   if (m.hello.length > 600) p.push("too long");
   return p;
 }
+// v158 Check each match the way a person would before contacting them: the email really is on the page it came from
+// (or their own contact page), the page they were found on still exists, and they aren't already in the CRM or the
+// outreach list (so nobody gets a cold hello after we've already been talking).
+var FINDER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+async function finderPage(u) {
+  if (!u) return { ok: false, status: 0, text: "" };
+  try {
+    const r = await fetch(u, { headers: { "User-Agent": FINDER_UA, Accept: "text/html,*/*" }, redirect: "follow", signal: AbortSignal.timeout(8e3) });
+    const t = /text|html|json/.test(r.headers.get("content-type") || "text/html") ? (await r.text()).slice(0, 4e5) : "";
+    return { ok: r.ok, status: r.status, text: t.replace(/&#64;|&#x40;|\[at\]|\(at\)/gi, "@").toLowerCase() };
+  } catch { return { ok: false, status: 0, text: "" }; }
+}
+async function finderVerify(env, m, ctx) {
+  const notes = [];
+  // the page they were found on: a page that's gone (404/410) means the reason to write may be stale
+  const ev = await finderPage(m.evidence_url);
+  if (ev.status === 404 || ev.status === 410) return { drop: "the page it was found on is gone" };
+  // email: must be printed on its source page, their website, or the website's contact page
+  if (m.email) {
+    let found = false;
+    for (const u of [...new Set([m.email_source_url, m.evidence_url, m.website, m.website && new URL("/contact", m.website).href, m.website && new URL("/contact-us", m.website).href].filter(Boolean))].slice(0, 4)) {
+      const pg = u === m.evidence_url ? ev : await finderPage(u);
+      if (pg.text.includes(m.email)) { found = true; m.email_source_url = u; break; }
+    }
+    if (!found) { notes.push("email not found on their pages, removed"); m.email = null; m.email_source_url = null; }
+  }
+  // already known? (GoHighLevel contact, or a business already in the outreach list)
+  const host = (v) => { try { return new URL(v).hostname.replace(/^www\./, ""); } catch { return ""; } };
+  const h = host(m.website);
+  if (m.email && ctx.ghl) {
+    const c = await findByEmail(env, m.email).catch(() => null);
+    if (c && c.id) return { known: "already a contact in GoHighLevel" };
+  }
+  if ((m.email && ctx.emails.has(m.email)) || (h && ctx.hosts.has(h))) return { known: "already in your outreach list" };
+  return { notes };
+}
 function finderKey(m) { return (String(m.name || "") + "|" + String(m.organisation || "")).toLowerCase().replace(/[^a-z0-9|]+/g, ""); }
 async function finderLoad(env) {
   const v = (await secGet(env, "finder").catch(() => null)) || {};
@@ -90,7 +126,7 @@ HOW THE HELLO SOUNDS (this matters most):
 ABOUT ${biz.toUpperCase()} (what they offer, in their words):
 ${String(brief).slice(0, 4000)}
 ${learned ? String(learned).slice(0, 3000) : ""}${await voiceText(env).catch(() => "")}`,
-    tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 10, user_location: { type: "approximate", country: "AU", timezone: "Australia/Brisbane" } }, FINDER_SAVE_TOOL],
+    tools: [{ type: "web_search_20250305", name: "web_search", max_uses: Math.min(20, n + 6), user_location: { type: "approximate", country: "AU", timezone: "Australia/Brisbane" } }, FINDER_SAVE_TOOL],
     messages: [{ role: "user", content: `Find up to ${n} new people or organisations who fit this ideal client:
 ${finderProfileText(f.profile)}
 
@@ -99,22 +135,28 @@ Already on the list (don't repeat them): ${skipNames || "none yet"}
 Prefer decision makers (the person who would actually say yes). For each one, say why they fit, the page you saw, how to reach them and the best first channel, then write the hello. Then call save_matches.` }]
   }, "save_matches", "Now call save_matches with the people and organisations you found (only real ones you saw).");
   await wsdLog(env, u, "finder_run").catch(() => {});
-  const now = new Date().toISOString(), added = [], dropped = [];
+  const now = new Date().toISOString(), added = [], dropped = [], known = [];
+  const pros = await select(env, "agent_prospects", "select=email,website&limit=5000").catch(() => []);
+  const vctx = { ghl: typeof enabled === "function" ? enabled(env) : !!env.GHL_TOKEN, emails: new Set(pros.map((r) => String(r.email || "").toLowerCase()).filter(Boolean)), hosts: new Set(pros.map((r) => { try { return new URL(/^https?:/.test(r.website || "") ? r.website : "https://" + r.website).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean)) };
   for (const raw of (out.matches || []).slice(0, n + 5)) {
     const m = finderClean(raw);
     if (!m.name || !m.evidence_url || m.score < 40) { dropped.push((m.name || "?") + ": weak or no source"); continue; }
     const k = finderKey(m);
     if (seen.has(k)) continue;
     seen.add(k);
+    const v = await finderVerify(env, m, vctx).catch(() => ({ notes: [] }));
+    if (v.drop) { dropped.push(m.name + ": " + v.drop); continue; }
+    if (v.known) { known.push(m.name + ": " + v.known); f.suppressed.push(k); continue; }
+    m.checks = v.notes && v.notes.length ? v.notes : ["page checked"].concat(m.email ? ["email seen on their page"] : []);
     if (m.best_channel === "email" && !m.email) m.best_channel = m.linkedin ? "linkedin" : m.instagram ? "instagram" : m.facebook ? "facebook" : m.phone ? "phone" : "website_form";
     const probs = finderProblems(m);
     added.push({ id: crypto.randomUUID().slice(0, 10), ...m, problems: probs, status: probs.length ? "needs_edit" : "new", found_at: now, by });
   }
   added.sort((a, b) => b.score - a.score);
   f.items.push(...added);
-  f.runs.push({ at: now, by, asked: n, added: added.length, dropped: dropped.length });
+  f.runs.push({ at: now, by, asked: n, added: added.length, dropped: dropped.length, known: known.length });
   await finderSave(env, f);
-  return { added: added.length, items: added, dropped: dropped.length };
+  return { added: added.length, items: added, dropped: dropped.length, known: known.length, known_names: known.slice(0, 10), dropped_names: dropped.slice(0, 10) };
 }
 // Weekly (Monday morning, Brisbane time): a fresh batch for the owner to look over, if they've switched it on.
 async function finderWeekly(env) {
