@@ -2162,6 +2162,23 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   };
   // v47 Outreach today: the autopilot's settings, today's progress, and one batch to approve.
   // v151 Businesses with no website (Google profile only): found daily, concept + email drafted, waits for Ty's OK
+  // v159 After-hours check: GoHighLevel rings each new lead once around 6pm from the Studio Flow number; the result lands on the lead.
+  const v159ah = async (el) => {
+    const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'ahBox'; box.innerHTML = sk(60);
+    el.appendChild(box);
+    let d; try { d = await team('/afterhours'); } catch (e) { box.remove(); return; }
+    const W = { voicemail: ['Voicemail', 'bad'], no_answer: ['Rang out', 'bad'], busy: ['Busy', 'bad'], answered: ['Answered', 'ok'], not_called: ['Not rung', ''], failed: ['Didn’t connect', ''], unknown: ['Unclear', ''] };
+    const row = (x) => '<tr><td><b>' + esc(x.business_name || '') + '</b></td><td>' + esc((x.day || '') + ' ' + (x.time || '')) + '</td><td><span class="chip ' + ((W[x.outcome] || [])[1] || '') + '">' + esc((W[x.outcome] || [x.outcome])[0]) + '</span></td></tr>';
+    box.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><span class="wf-eyebrow">AFTER-HOURS CHECK</span><h3 style="margin:4px 0">Ring each new lead once around ' + esc((d.hour % 12 || 12) + (d.hour >= 12 ? 'pm' : 'am')) + ', then write with proof</h3></div>'
+      + '<label class="or-switch"><input type="checkbox" id="ahOn"' + (d.on ? ' checked' : '') + '> <b>On (weeknights)</b></label></div>'
+      + '<p class="mu sm" style="margin:6px 0 12px">GoHighLevel rings from your Studio Flow number (Voice AI Outbound Call on the tag <b>' + esc(d.tag) + '</b>). If someone answers, the agent says it’s a quick automated check and hangs up. Nothing is recorded. Voicemail, rang out or busy becomes a confirmed finding on the lead, and the first message says plainly it was a test call.</p>'
+      + '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="lab" style="flex:0 1 150px">Leads per night<input class="in" id="ahMax" inputmode="numeric" value="' + esc(d.max) + '"></label><button class="btn" id="ahSave">Save</button><button class="btn" id="ahRun">Ring today’s leads now</button><button class="btn" id="ahCol">Check results</button></div>'
+      + (d.pending ? '<p class="mu sm" style="margin-top:10px">' + esc(d.pending) + ' waiting for a result.</p>' : '')
+      + (d.results.length ? '<table class="tbl" style="margin-top:12px"><thead><tr><th>Business</th><th>Rang</th><th>Result</th></tr></thead><tbody>' + d.results.slice(0, 15).map(row).join('') + '</tbody></table>' : '<p class="mu sm" style="margin-top:12px">No checks yet.</p>');
+    $('#ahSave', box).onclick = async () => { try { await team('/afterhours', { method: 'POST', body: { on: $('#ahOn', box).checked, max: Number($('#ahMax', box).value) || 12 } }); toast('Saved', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
+    $('#ahRun', box).onclick = async (ev) => { ev.currentTarget.disabled = true; try { const r = await team('/afterhours/run', { method: 'POST', body: {} }); toast(r.tagged ? r.tagged + ' lead' + (r.tagged === 1 ? '' : 's') + ' sent to GoHighLevel to ring' : 'No new leads with a phone number to ring', r.tagged ? 'ok' : 'warn'); box.remove(); v159ah(el); } catch (e) { toast(e.message, 'bad'); } };
+    $('#ahCol', box).onclick = async () => { try { const r = await team('/afterhours/collect', { method: 'POST', body: {} }); toast(r.done ? r.done + ' result' + (r.done === 1 ? '' : 's') + ' saved' : 'Nothing new yet' + (r.waiting ? ' (' + r.waiting + ' waiting)' : ''), 'ok'); box.remove(); v159ah(el); } catch (e) { toast(e.message, 'bad'); } };
+  };
   const v151nosite = async (el) => {
     const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'nsBox'; box.innerHTML = sk(80);
     el.appendChild(box);
@@ -2223,6 +2240,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="orSave">Save settings</button>' + (c.on ? '<button class="btn ghost" id="orRun">Run a hunt now</button>' : '') + '</div></section>';
     v152add(el, d.pitches);
     v151nosite(el);
+    v159ah(el);
     const ticked = () => $$('.or-item', el).filter((n) => $('.or-tick', n).checked).map((n) => n.dataset.id);
     const sendBtn = $('#orSend', el);
     const label = () => { if (sendBtn) { const n = ticked().length; sendBtn.textContent = n ? 'Send ' + n + ' ticked' : 'Nothing ticked'; sendBtn.disabled = !n; } };

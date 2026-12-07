@@ -409,6 +409,7 @@ var CLAIMS = [
   [/(no|don'?t have|doesn'?t have|without|lack(s|ing)? (of )?|missing)\s+(an? )?online booking|can'?t book online|phone[- ]only|only (book|booking) by phone/i, "phone_only_booking"],
   [/(no|without|missing|don'?t have)\s+(a |any )?(live )?chat|no (instant|after[- ]hours) (reply|response)|nobody (answers|replies)/i, "no_instant_reply"],
   [/(share|shared|one) (phone )?number/i, "shared_number"],
+  [/(went (straight )?to voicemail|rang out|no one (picked up|answered)|nobody picked up|didn'?t pick up)/i, "after_hours_call"],
   [/(we'?ll be in touch|be in touch soon|get back to you|call you back|callback)/i, "form_callback"]
 ];
 function claimProblems(texts, leak) {

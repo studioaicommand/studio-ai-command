@@ -168,6 +168,7 @@ async function teamScheduled(event, env) {
     ["Team brain", ai(() => brainTick(e))],
     ["Ideal-client finder", ai(() => finderWeekly(e)), { ms: 240000 }],
     ["Writing voice", ai(() => voiceWeekly(e)), { ms: 180000 }],
+    ["After-hours check", out(() => ahTick(e)), { ms: 180000 }],
     // 4. Housekeeping, then the Telegram digest always gets its turn.
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
