@@ -17,6 +17,7 @@ var FINDER_SAVE_TOOL = {
     location: { type: "string" },
     why: { type: "string", description: "Two plain sentences on why they fit, naming the specific thing you saw (a program they run, a post, a job ad, an event, a value they publish)." },
     evidence_url: { type: "string", description: "The exact public page you saw it on." },
+    evidence_date: { type: "string", description: "The date shown on that page for the thing you saw (YYYY-MM-DD or YYYY-MM). Empty only if the page shows no date." },
     score: { type: "integer", description: "1 to 100: how well they fit the ideal client and how likely a warm reply is." },
     email: { type: ["string", "null"], description: "A business email the organisation itself published (null if none). Never guess or build one." },
     email_source_url: { type: ["string", "null"], description: "The public page that shows that email." },
@@ -30,7 +31,7 @@ function finderClean(x) {
   const s = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
   const url = (v) => { const t = s(v, 400); try { const u = new URL(t); return u.protocol === "https:" || u.protocol === "http:" ? u.href : null; } catch { return null; } };
   const email = (v) => { const t = s(v, 160).toLowerCase(); return /^[^\s@<>()]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(t) ? t : null; };
-  return { name: s(x.name, 100), organisation: s(x.organisation, 120), role: s(x.role, 100), kind: x.kind === "person" ? "person" : "organisation", location: s(x.location, 80), why: s(x.why, 600), evidence_url: url(x.evidence_url), score: Math.max(1, Math.min(100, Math.round(+x.score || 0))), email: email(x.email), email_source_url: url(x.email_source_url), linkedin: url(x.linkedin), instagram: url(x.instagram), facebook: url(x.facebook), website: url(x.website), phone: s(x.phone, 30) || null, best_channel: ["email", "linkedin", "instagram", "facebook", "phone", "website_form"].includes(x.best_channel) ? x.best_channel : "linkedin", hello: s(x.hello, 900), subject: s(x.subject, 120) };
+  return { name: s(x.name, 100), organisation: s(x.organisation, 120), role: s(x.role, 100), kind: x.kind === "person" ? "person" : "organisation", location: s(x.location, 80), why: s(x.why, 600), evidence_url: url(x.evidence_url), evidence_date: (String(x.evidence_date || "").match(/^\d{4}-\d{2}(-\d{2})?/) || [""])[0], score: Math.max(1, Math.min(100, Math.round(+x.score || 0))), email: email(x.email), email_source_url: url(x.email_source_url), linkedin: url(x.linkedin), instagram: url(x.instagram), facebook: url(x.facebook), website: url(x.website), phone: s(x.phone, 30) || null, best_channel: ["email", "linkedin", "instagram", "facebook", "phone", "website_form"].includes(x.best_channel) ? x.best_channel : "linkedin", hello: s(x.hello, 900), subject: s(x.subject, 120) };
 }
 // Lines a first message must never contain (prices, links, hype, AI tells, dashes, fake familiarity).
 function finderProblems(m) {
@@ -116,6 +117,7 @@ Score honestly: a strong, specific fit with a clear reason scores 75 or more; a 
 
 HOW THE HELLO SOUNDS (this matters most):
 - Written as ${who} from ${biz}, the way they'd type it to another person. Contractions, short sentences, plain words.
+- Fresh reasons only: the thing you saw should be from the last 6 months (check the date on the page and give it as evidence_date). Never call something "new", "just opened" or "recent" unless the page dates it within 6 months. Anything over a year old isn't a reason to write.
 - It's about THEM: open with the one specific, real thing you saw (their program, a post, a job ad, an event, something they published). If there's nothing specific, don't include that match.
 - Who it's from, once and short. One easy, low-pressure question about them or their work. An easy out ("No worries if not.").
 - Never prices, packages, discounts, links, hype, flattery you can't back up, health or results claims, or fake familiarity.
@@ -141,6 +143,9 @@ Prefer decision makers (the person who would actually say yes). For each one, sa
   for (const raw of (out.matches || []).slice(0, n + 5)) {
     const m = finderClean(raw);
     if (!m.name || !m.evidence_url || m.score < 40) { dropped.push((m.name || "?") + ": weak or no source"); continue; }
+    const age = m.evidence_date ? (Date.now() - Date.parse(m.evidence_date.length === 7 ? m.evidence_date + "-01" : m.evidence_date)) / 864e5 : null;
+    if (age != null && age > 365) { dropped.push(m.name + ": the reason to write is over a year old"); continue; }
+    if (age != null && age > 183 && /\b(new|just (opened|launched)|recently|congrat)/i.test(m.hello)) m.hello_flag = "Says it's new, but the page is from " + m.evidence_date;
     const k = finderKey(m);
     if (seen.has(k)) continue;
     seen.add(k);
@@ -149,7 +154,8 @@ Prefer decision makers (the person who would actually say yes). For each one, sa
     if (v.known) { known.push(m.name + ": " + v.known); f.suppressed.push(k); continue; }
     m.checks = v.notes && v.notes.length ? v.notes : ["page checked"].concat(m.email ? ["email seen on their page"] : []);
     if (m.best_channel === "email" && !m.email) m.best_channel = m.linkedin ? "linkedin" : m.instagram ? "instagram" : m.facebook ? "facebook" : m.phone ? "phone" : "website_form";
-    const probs = finderProblems(m);
+    const probs = finderProblems(m).concat(m.hello_flag ? ["calls old news new"] : []);
+    delete m.hello_flag;
     added.push({ id: crypto.randomUUID().slice(0, 10), ...m, problems: probs, status: probs.length ? "needs_edit" : "new", found_at: now, by });
   }
   added.sort((a, b) => b.score - a.score);
