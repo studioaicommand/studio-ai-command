@@ -360,13 +360,13 @@ async function packConceptRequest(env, token) {
   if (env.COMMAND_QUEUE && env.COMMAND_QUEUE.send) await env.COMMAND_QUEUE.send({ kind: "pack_concept", token }).catch((e) => console.error("pack concept queue:", e.message));
   return next;
 }
-async function packConceptBuild(env, token) {
+async function packConceptBuild(env, token, { manual = false } = {}) {
   const k = "packbuild:" + token, st = (await secGet(env, k).catch(() => null)) || {};
   const onInt = !!(await sbBudget(env).catch(() => ({}))).on_interest;
   // v168 an older template concept doesn't count as done when "build on interest" is on: it gets upgraded to a Studio build.
-  if ((st.status === "done" && (st.studio || !onInt)) || (st.status === "building" && Date.now() - Date.parse(st.at || 0) < 20 * 6e4)) return { skipped: st.status };
+  if ((st.status === "done" && (st.studio || (!onInt && !manual))) || (st.status === "building" && Date.now() - Date.parse(st.at || 0) < 20 * 6e4)) return { skipped: st.status };
   const dropQ = async () => { const q = (await secGet(env, "pack_build_queue").catch(() => null)) || { tokens: [] }; await secPut(env, "pack_build_queue", { tokens: q.tokens.filter((t) => t !== token) }).catch(() => {}); };
-  if (!onInt && (await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
+  if (!onInt && !manual && (await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
   await secPut(env, k, { status: "building", at: new Date().toISOString() });
   const [d] = await select(env, "agent_demos", "token=eq." + token + "&select=token,prospect_id,business_name,website,vertical,quality,kb&limit=1").catch(() => []);
   const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone,email,decision_maker,status&limit=1").catch(() => []) : [];
@@ -374,9 +374,9 @@ async function packConceptBuild(env, token) {
   if (!d || !website) { await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: "no website" }); await dropQ(); return { skipped: "no website" }; }
   // v165 Studio quality on interest: a hand-made page with their own photos, inside a monthly budget.
   const bud = await sbBudget(env).catch(() => null);
-  if (bud && bud.on_interest) {
+  if (bud && (bud.on_interest || manual)) {
     const nm = (p && p.business_name) || d.business_name;
-    if (bud.left < 2.5) {
+    if (bud.left < 2.5 && !manual) {
       await secPut(env, k, { status: "skipped_budget", at: new Date().toISOString() }); await dropQ();
       await notify(env, "💸 <b>" + esc6(nm) + " opened their Growth Pack</b>, but this month's Studio build budget is used up, so no concept was built. Raise it in Website demos › Studio builds if you want it." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
       return { skipped: "budget" };
@@ -384,9 +384,10 @@ async function packConceptBuild(env, token) {
     try {
       const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
       await sbPhotos(env, s0.slug).catch(() => null);
-      const r = await sbBuild(env, s0.slug);
+      const r = await sbBuild(env, s0.slug, { manual });
       await secPut(env, k, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud, slug: r.slug, studio: true });
       await dropQ();
+      if (manual) { await notify(env, "\u2728 <b>Upgraded " + esc6(nm) + " to a Studio build</b> (" + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview)).catch(() => {}); return { built: true, studio: true, manual: true, cost_aud: r.cost_aud }; }
       const act = await sbFollowup(env, { p, name: nm, url: r.url }).catch(() => null);
       await notify(env, "\u{1F3E0} <b>" + esc6(nm) + " opened their Growth Pack, so I built their homepage concept</b> (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? (act.status === "done" ? "\nThe \u201Cyour concept is ready\u201D email went to them automatically." : "\nThe \u201Cyour concept is ready\u201D email goes out automatically at 7am.") : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
       return { built: true, studio: true, cost_aud: r.cost_aud };

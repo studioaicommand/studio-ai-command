@@ -22,11 +22,12 @@ function agToolDefs() {
     fn("use_playbook", "Read a playbook's steps before doing that kind of job, and follow them.", { name: { type: "string" } }, ["name"]),
     fn("save_playbook", "Save or update a playbook when Ty explains how he wants a recurring job done.", { name: { type: "string" }, when: { type: "string" }, steps: { type: "string" } }, ["name", "steps"]),
     ...macToolDefs(),
+    fn("upgrade_draft_demos", "Upgrade every unsent template draft in Website demos to a Studio build (hand-made, own photos). Runs in the background, one every 7 minutes, each link to Telegram. About $2 to $3 each: say the count and rough cost to Ty."),
     fn("build_studio_website", "Build a hand-made concept homepage for a business (Studio build: top-model design, critic-checked, real facts only, with the AI receptionist), like the Playball demo. Takes about 5 minutes, so it runs in the background and the link goes to Telegram.", { website: { type: "string" }, name: { type: "string" }, industry_and_area: { type: "string" }, direction: { type: "string" } }),
     fn("publish_report", "Publish a finished report as a private web page with its own link (only people with the link can open it). Use for long research, audits and plans Ty will keep or share.", { title: { type: "string" }, markdown: { type: "string" } }, ["title", "markdown"])
   ];
 }
-var AG_NAMES = new Set(["build_studio_website", "use_my_mac", "mac_status", "stop_my_mac", "work_in_background", "schedule_task", "list_scheduled_tasks", "cancel_scheduled_task", "research_in_parallel", "list_playbooks", "use_playbook", "save_playbook", "publish_report"]);
+var AG_NAMES = new Set(["upgrade_draft_demos", "build_studio_website", "use_my_mac", "mac_status", "stop_my_mac", "work_in_background", "schedule_task", "list_scheduled_tasks", "cancel_scheduled_task", "research_in_parallel", "list_playbooks", "use_playbook", "save_playbook", "publish_report"]);
 // Brisbane has no daylight saving, so local = UTC+10 always.
 function agParseLocal(s) {
   const m = String(s || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2})(?::(\d{2}))?)?/);
@@ -69,6 +70,7 @@ async function agResearchOne(env, q) {
   return "Ran out of time on this one.";
 }
 async function agentTool(env, name, a = {}, opts = {}) {
+  if (name === "upgrade_draft_demos") return sbUpgradeDrafts(env);
   if (name === "build_studio_website") {
     if (!a.website && !a.name) return { ok: false, error: "Give a website or a business name." };
     if (!opts.scheduled) return agentTool(env, "work_in_background", { goal: "Use build_studio_website with " + JSON.stringify({ website: a.website || "", name: a.name || "", industry_and_area: a.industry_and_area || "", direction: a.direction || "" }) + ", then report the link." });

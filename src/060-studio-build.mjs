@@ -71,7 +71,7 @@ async function sbAsk(env, body, cost) {
   return d;
 }
 // Step 2: write the page, have it reviewed, apply the fixes, save it (a few minutes).
-async function sbBuild(env, slug) {
+async function sbBuild(env, slug, { manual = false } = {}) {
   const draft = await secGet(env, "sbuild_draft:" + slug).catch(() => null);
   if (!draft) throw new Error("Start the build first (research step).");
   const ref = SITE_DEMOS["playball-sunny-coast"].page;
@@ -100,7 +100,7 @@ WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringi
   for (const e of (review?.edits || [])) { if (e.find && html.split(e.find).length === 2) { html = html.replace(e.find, () => String(e.replace ?? "")); applied++; } }
   html = html.replace(/<script[^>]+src=["'](?!https:\/\/fonts\.)[^"']*["'][^>]*><\/script>/gi, "");
   const total = Math.round(((+draft.cost_aud || 0) + cost.aud) * 100) / 100;
-  await sbSpend(env, total).catch(() => {});
+  if (!manual) await sbSpend(env, total).catch(() => {});
   const rec = { cost_aud: total, photos: (draft.photos || []).map((x) => ({ real: x.real, source: x.source || null })), name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review: review ? { scores: review.scores || null, applied, summary: String(review.summary || "").slice(0, 600) } : null, lead_id: draft.lead_id };
   await secPut(env, "sbuild:" + slug, rec);
   const idx = (await sbIndex(env)).filter((x) => x.slug !== slug);
@@ -113,6 +113,7 @@ WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringi
 async function sbRoute(p, m, body, env) {
   if (p === "/studio-builds" && m === "GET") return json({ ok: true, items: await sbIndex(env) });
   if (p === "/studio-builds" && m === "POST") { if (!env.ANTHROPIC_API_KEY) return json({ ok: false, error: "The AI isn't connected yet." }, 503); return json(await sbStart(env, body || {})); }
+  if (p === "/studio-builds/upgrade-drafts" && m === "POST") return json(await sbUpgradeDrafts(env));
   if (p === "/studio-builds/settings" && m === "GET") return json({ ok: true, ...(await sbBudget(env)) });
   if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
   const mm = p.match(/^\/studio-builds\/([a-z0-9-]{2,60})\/(photos|build|remove)$/);
@@ -273,4 +274,21 @@ async function sbInterestTick(env) {
     await packConceptRequest(env, p.demo_token).catch(() => {}); n++;
   }
   return n || sentHeld ? { requested: n, sent: sentHeld } : CRON_NOT_DUE;
+}
+
+// v169 Upgrade the unsent template drafts to Studio builds (Ty asked). One build every 7 minutes through the job queue.
+async function sbUpgradeDrafts(env) {
+  const items = (await wsdIndex(env)).filter((x) => x.status === "draft" && x.token);
+  const todo = [];
+  for (const it of items) { const st = await secGet(env, "packbuild:" + it.token).catch(() => null); if (!(st && st.studio)) todo.push(it); }
+  if (!todo.length) return { ok: true, queued: 0, note: "No template drafts left to upgrade." };
+  if (!env.COMMAND_QUEUE || !env.COMMAND_QUEUE.send) return { ok: false, error: "The job queue isn't connected, so these can't run in the background." };
+  let i = 0;
+  for (const it of todo) {
+    await secPut(env, "packbuild:" + it.token, { status: "requested", at: new Date().toISOString(), manual: true });
+    await env.COMMAND_QUEUE.send({ kind: "pack_concept", token: it.token, manual: true }, { delaySeconds: Math.min(43200, i * 420) });
+    i++;
+  }
+  await audit(env, { actor: "owner", action: "studio_upgrade_drafts", target_type: "demos", target_id: "drafts", summary: "Queued " + todo.length + " drafts for Studio builds" }).catch(() => {});
+  return { ok: true, queued: todo.length, names: todo.map((x) => x.name), minutes: todo.length * 7, note: "One every 7 minutes; each link comes to Telegram as it's done." };
 }
