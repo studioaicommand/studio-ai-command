@@ -350,7 +350,8 @@ WSD_VARIANTS.founder = ["portrait"];
 var WSD_WORK = [
   { slug: "katia", name: "Katia Trotsenko", url: "https://www.katiatrotsenko.com", line: "Coaching brand: story-led homepage, funnels and booking." },
   { slug: "plf", name: "Pure Life Force", url: "https://www.purelifeforce.com.au", line: "Wellness clinic: online booking, automations and local SEO." },
-  { slug: "leakstop", name: "Leak Stop", url: "https://www.leakstop.com.au", line: "Shower repair business: new website, local SEO and Google Business Profile." }
+  { slug: "leakstop", name: "Leak Stop", url: "https://www.leakstop.com.au", line: "Shower repair business: new website, local SEO and Google Business Profile." },
+  { slug: "moonmane", name: "Moonmane", url: "https://www.moonmane.com", line: "Low-tox hair salon: new website, SEO and GEO. #1 in Google AI search for low-tox hair." }
 ];
 function WSD_SHOWCASE(opt) {
   return `<section class="sec wk" id="our-work"><div class="wrap"><div class="sec-head"><p class="kick">More of our work</p><h2 class="h2">This is one direction. <em class="hl">You're not capped at it.</em></h2><p class="lead">Every Studio Flow site is designed from scratch. Here are a few we've built recently. Yours can look like these, like this concept, or something new entirely.</p></div><div class="wk-grid">${WSD_WORK.map((w) => `<a class="wk-c" href="${w.url}" target="_blank" rel="noopener"><div class="wk-im"><img src="/demo/img/work/${w.slug}.jpg" alt="${wsdE(w.name)} website" loading="lazy" onerror="this.parentNode.classList.add('nx')"><span class="wk-url">${wsdE(w.url.replace(/^https:\/\/(www\.)?/, ""))}</span></div><div class="wk-b"><b>${wsdE(w.name)}</b><span>${wsdE(w.line)}</span><i>Visit the live site ↗</i></div></a>`).join("")}</div></div></section>`;
