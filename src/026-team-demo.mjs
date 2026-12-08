@@ -291,7 +291,9 @@ async function packData(env, token) {
   const report = w && w.spec ? o + "/demo/" + token + "/report" : pr && pr.report_token ? o + "/leak-report/" + pr.report_token : null;
   const lt = pr && pr.leak_report && pr.leak_report.live_test;
   const canBuild = !site && !(pb && pb.status === "skipped_budget") && !!((pr && pr.website) || d.website);
-  return { d, p: pr, canBuild, name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: studioSite || (site ? o + "/demo/" + token + "/site" : null), report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
+  // v168 an older template concept is upgraded to a Studio build the first time they open the pack (inside the budget).
+  const upgrade = !!(w && w.spec) && !studioSite && !(pb && ["skipped_budget", "failed"].includes(pb.status)) && !!((pr && pr.website) || d.website);
+  return { d, p: pr, canBuild, upgrade, name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: studioSite || (site ? o + "/demo/" + token + "/site" : null), report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
 }
 function packComplete(pd) { return !!(pd && pd.site && pd.report && pd.desk); }
 function packPage(pd, { ty = false } = {}) {
@@ -341,7 +343,7 @@ async function packPublic(request, env, url, ctx, token) {
   if (!pd) return notFound();
   const ty = await tyView(request, env, url);
   const human = !ty && url.searchParams.get("preview") !== "1" && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "");
-  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && pd.canBuild ? packConceptRequest(env, token).catch(() => {}) : null]);
+  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && (pd.canBuild || pd.upgrade) ? packConceptRequest(env, token).catch(() => {}) : null]);
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
   return new Response(tyDecorate(packPage(pd, { ty }), ty), { headers: { ...(await tyCookieHeader(env, url)), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "strict-origin-when-cross-origin" } });
 }
@@ -350,7 +352,7 @@ async function packPublic(request, env, url, ctx, token) {
 // pay for concepts people actually look at. Warm or top-scoring businesses still get theirs built up front. ──
 async function packConceptRequest(env, token) {
   const k = "packbuild:" + token, st = await secGet(env, k).catch(() => null);
-  if (st && (st.status === "done" || (["requested", "building"].includes(st.status) && Date.now() - Date.parse(st.at || 0) < 2 * 36e5))) return st;
+  if (st && ((st.status === "done" && (st.studio || !(await sbBudget(env).catch(() => ({}))).on_interest)) || st.status === "skipped_budget" || (["requested", "building"].includes(st.status) && Date.now() - Date.parse(st.at || 0) < 2 * 36e5))) return st;
   const next = { status: "requested", at: new Date().toISOString() };
   await secPut(env, k, next);
   const q = (await secGet(env, "pack_build_queue").catch(() => null)) || { tokens: [] };
@@ -360,9 +362,11 @@ async function packConceptRequest(env, token) {
 }
 async function packConceptBuild(env, token) {
   const k = "packbuild:" + token, st = (await secGet(env, k).catch(() => null)) || {};
-  if (st.status === "done" || (st.status === "building" && Date.now() - Date.parse(st.at || 0) < 20 * 6e4)) return { skipped: st.status };
+  const onInt = !!(await sbBudget(env).catch(() => ({}))).on_interest;
+  // v168 an older template concept doesn't count as done when "build on interest" is on: it gets upgraded to a Studio build.
+  if ((st.status === "done" && (st.studio || !onInt)) || (st.status === "building" && Date.now() - Date.parse(st.at || 0) < 20 * 6e4)) return { skipped: st.status };
   const dropQ = async () => { const q = (await secGet(env, "pack_build_queue").catch(() => null)) || { tokens: [] }; await secPut(env, "pack_build_queue", { tokens: q.tokens.filter((t) => t !== token) }).catch(() => {}); };
-  if ((await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
+  if (!onInt && (await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
   await secPut(env, k, { status: "building", at: new Date().toISOString() });
   const [d] = await select(env, "agent_demos", "token=eq." + token + "&select=token,prospect_id,business_name,website,vertical,quality,kb&limit=1").catch(() => []);
   const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone,email,decision_maker,status&limit=1").catch(() => []) : [];

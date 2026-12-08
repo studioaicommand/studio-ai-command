@@ -4,11 +4,11 @@
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
-const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40);
+const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40), T4 = "d".repeat(40);
 const now = () => new Date().toISOString();
-const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_usage: [],
-  agent_demos: [{ token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon", phone: "02 9111 1111" } }, { token: T2, prospect_id: "p2", business_name: "Shine Barbers", website: "https://shine.test", vertical: "other", quality: "good", kb: { clinic_name: "Shine Barbers" } }, { token: T3, prospect_id: "p3", business_name: "Reply Spa", website: "https://reply.test", vertical: "other", quality: "good", kb: { clinic_name: "Reply Spa" } }],
-  agent_prospects: [{ id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", location: "Parramatta", report_token: "f".repeat(24), leak_report: { checks: [] }, status: "sent", demo_token: T1, updated_at: now() }, { id: "p2", business_name: "Shine Barbers", website: "https://shine.test", email: "x@shine.test", phone: "02 9222 2222", status: "sent", demo_token: T2, updated_at: now() }, { id: "p3", business_name: "Reply Spa", website: "https://reply.test", email: "y@reply.test", status: "replied", demo_token: T3, updated_at: now() }] };
+const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }, { key: "wsd:" + T4, value: { name: "Old Template Dental", spec: { sections: [] }, website: "https://old.test" } }, { key: "packbuild:" + T4, value: { status: "done", at: "2026-11-01T00:00:00Z" } }], team_actions: [], team_audit: [], team_usage: [],
+  agent_demos: [{ token: T4, prospect_id: "p4", business_name: "Old Template Dental", website: "https://old.test", vertical: "other", quality: "good", kb: { clinic_name: "Old Template Dental" } }, { token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon", phone: "02 9111 1111" } }, { token: T2, prospect_id: "p2", business_name: "Shine Barbers", website: "https://shine.test", vertical: "other", quality: "good", kb: { clinic_name: "Shine Barbers" } }, { token: T3, prospect_id: "p3", business_name: "Reply Spa", website: "https://reply.test", vertical: "other", quality: "good", kb: { clinic_name: "Reply Spa" } }],
+  agent_prospects: [{ id: "p4", business_name: "Old Template Dental", website: "https://old.test", email: "z@old.test", status: "sent", demo_token: T4, updated_at: now() }, { id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", location: "Parramatta", report_token: "f".repeat(24), leak_report: { checks: [] }, status: "sent", demo_token: T1, updated_at: now() }, { id: "p2", business_name: "Shine Barbers", website: "https://shine.test", email: "x@shine.test", phone: "02 9222 2222", status: "sent", demo_token: T2, updated_at: now() }, { id: "p3", business_name: "Reply Spa", website: "https://reply.test", email: "y@reply.test", status: "replied", demo_token: T3, updated_at: now() }] };
 const tg = [], q = [], built = [], sent = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m = v.match(/^eq\.(.*)$/); if (m) return String(r[k] ?? "") === m[1]; m = v.match(/^gte\.(.*)$/); if (m) return String(r[k] ?? "") >= m[1]; if (v === "not.is.null") return r[k] != null; if (v === "is.null") return r[k] == null; return true; });
 const J = (o) => Response.json(o);
@@ -60,8 +60,14 @@ const budget = DB.team_settings.find((s) => s.key === "studio_build_budget")?.va
 const mo = Object.keys(budget.spent)[0];
 assert(budget.spent[mo] > 0, "The build's cost counts toward this month's budget ($" + budget.spent[mo].toFixed(2) + ")");
 
+// v168 An older template demo is upgraded to a Studio build the first time they open their pack.
+await open(T4); await runQueue();
+const st4 = DB.team_settings.find((s) => s.key === "packbuild:" + T4)?.value;
+assert(st4 && st4.studio && st4.slug, "An old template concept is upgraded to a Studio build when they open their pack");
+const html4 = await (await open(T4)).text();
+assert(html4.includes(O + "/demo/" + st4.slug), "Their pack now points at the new Studio build");
 // Budget used up: the next one isn't built, and Ty is told.
-budget.monthly_aud = 1;
+DB.team_settings.find((s) => s.key === "studio_build_budget").value.monthly_aud = 1;
 await open(T2); await runQueue();
 const st2 = DB.team_settings.find((s) => s.key === "packbuild:" + T2)?.value;
 assert(st2 && st2.status === "skipped_budget" && tg.some((t) => /budget is used up/.test(t) && /Shine Barbers/.test(t)), "Once the monthly budget is used, nothing more is built and Ty is told");
@@ -69,7 +75,7 @@ const html2 = await (await open(T2)).text();
 assert(!/Being designed for you right now/.test(html2), "Their pack doesn't promise a concept that isn't coming");
 
 // Replies count as interest.
-budget.monthly_aud = 50;
+DB.team_settings.find((s) => s.key === "studio_build_budget").value.monthly_aud = 50;
 const jobs = []; await w.scheduled({ cron: "0 * * * *", scheduledTime: Date.parse("2026-12-09T01:00:00Z") }, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs);
 assert(q.some((m) => m.token === T3) || DB.team_settings.some((s) => s.key === "packbuild:" + T3), "A business that replied gets its concept queued too");
 const src = (await import("fs")).readFileSync(W, "utf8");
