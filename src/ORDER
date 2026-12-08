@@ -51,6 +51,7 @@
 057-subcare.mjs
 058-agent.mjs
 059-mac.mjs
+060-studio-build.mjs
 040-team-site.mjs
 041-team-api.mjs
 042-team-hub-panel.mjs

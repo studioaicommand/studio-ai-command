@@ -606,7 +606,10 @@ async function wsdWidgetClient(env, key) {
     const d = SITE_DEMOS[id];
     return { id: null, demo: id, widget_key: key, status: "live", business_name: d.name, kb: d.kb, extra_facts: d.extra, vertical: d.kb.industry || "other", look: { accent: WSD_HAND_ACCENT[id] || "#2F6FEB", theme: "light" }, voice_enabled: false };
   }
-  if (!tokenOk(id)) return null;
+  if (!tokenOk(id)) {
+    const sb = await sbGet(env, id).catch(() => null);
+    return sb ? { id: null, demo: id, widget_key: key, status: "live", business_name: sb.name, kb: sb.kb || {}, extra_facts: sb.extra || "", vertical: sb.kb?.industry || "other", look: { accent: sb.accent || "#2F6FEB", theme: "light" }, voice_enabled: false } : null;
+  }
   const rec = await wsdGet(env, id).catch(() => null);
   if (!rec) return null;
   const [d] = await select(env, "agent_demos", `token=eq.${id}&select=kb,vertical,business_name&limit=1`).catch(() => []);
@@ -664,7 +667,7 @@ async function wsdRoute(p, m, body, env, url, seg) {
   try {
     if (p === "/website-demos" && m === "GET") {
       const [items, L, brain, costs, hv, hc] = await Promise.all([wsdIndex(env), wsdLeads(env), wsdBrain(env), wsdCosts(env), secGet(env, "site_demos").catch(() => null), secGet(env, "wsd_chats").catch(() => null)]);
-      return J({ ok: true, demos: items.map((d) => ({ ...d, ...wsdLinks(env, d.token) })), leads: L.items, searches: L.searches.slice(-10).reverse(), brain: { team: brain.team, team_roster: WSD_TEAM, reviews: (brain.reviews || []).slice(-10), retro: brain.retro, lessons: brain.lessons, styles: brain.styles, approved: brain.approved.slice(-10), builtin: Object.fromEntries(Object.entries(WSD_STYLES).map(([k, v]) => [k, { name: v.name, mood: v.mood, fits: v.fits }])) }, costs, hand_built: Object.entries(SITE_DEMOS).map(([slug, d]) => ({ slug, name: d.name, views: (hv?.[slug + ":page"]?.views || 0) + (hv?.[slug + ":report"]?.views || 0), last_view: hv?.[slug + ":page"]?.last_view || hv?.[slug + ":report"]?.last_view || null, chats: hc?.[slug]?.chats || 0, site: String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "") + "/demo/" + slug, report: String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "") + "/demo/" + slug + "/report" })) });
+      return J({ ok: true, demos: items.map((d) => ({ ...d, ...wsdLinks(env, d.token) })), leads: L.items, searches: L.searches.slice(-10).reverse(), brain: { team: brain.team, team_roster: WSD_TEAM, reviews: (brain.reviews || []).slice(-10), retro: brain.retro, lessons: brain.lessons, styles: brain.styles, approved: brain.approved.slice(-10), builtin: Object.fromEntries(Object.entries(WSD_STYLES).map(([k, v]) => [k, { name: v.name, mood: v.mood, fits: v.fits }])) }, costs, hand_built: Object.entries(SITE_DEMOS).map(([slug, d]) => ({ slug, name: d.name, views: (hv?.[slug + ":page"]?.views || 0) + (hv?.[slug + ":report"]?.views || 0), last_view: hv?.[slug + ":page"]?.last_view || hv?.[slug + ":report"]?.last_view || null, chats: hc?.[slug]?.chats || 0, site: String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "") + "/demo/" + slug, report: String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "") + "/demo/" + slug + "/report" })).concat((await sbIndex(env).catch(() => [])).map((b) => ({ slug: b.slug, name: b.name, studio: true, status: b.status, scores: b.scores || null, website: b.website || "", at: b.at, views: hv?.[b.slug + ":page"]?.views || 0, last_view: hv?.[b.slug + ":page"]?.last_view || null, chats: hc?.["demo-" + b.slug]?.chats || hc?.[b.slug]?.chats || 0, site: String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "") + "/demo/" + b.slug, report: null }))) });
     }
     if (p === "/website-demos" && m === "POST") return J(await wsdBuild(env, { website: String(body.website || "").trim(), name: body.name, industry: body.industry, area: body.area, direction: body.direction }));
     if (p === "/website-demos/find" && m === "POST") return J(await wsdFind(env, body));

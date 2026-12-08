@@ -720,7 +720,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
     for (const c of calls) {
       let out;
       try {
-        out = agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}) : await runAny(c.name, c.input || {});
+        out = agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}, { scheduled }) : await runAny(c.name, c.input || {});
         used.push(c.name);
       } catch (e) {
         out = { ok: false, error: String(e.message || e).slice(0, 300) };

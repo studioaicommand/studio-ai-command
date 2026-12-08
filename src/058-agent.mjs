@@ -22,10 +22,11 @@ function agToolDefs() {
     fn("use_playbook", "Read a playbook's steps before doing that kind of job, and follow them.", { name: { type: "string" } }, ["name"]),
     fn("save_playbook", "Save or update a playbook when Ty explains how he wants a recurring job done.", { name: { type: "string" }, when: { type: "string" }, steps: { type: "string" } }, ["name", "steps"]),
     ...macToolDefs(),
+    fn("build_studio_website", "Build a hand-made concept homepage for a business (Studio build: top-model design, critic-checked, real facts only, with the AI receptionist), like the Playball demo. Takes about 5 minutes, so it runs in the background and the link goes to Telegram.", { website: { type: "string" }, name: { type: "string" }, industry_and_area: { type: "string" }, direction: { type: "string" } }),
     fn("publish_report", "Publish a finished report as a private web page with its own link (only people with the link can open it). Use for long research, audits and plans Ty will keep or share.", { title: { type: "string" }, markdown: { type: "string" } }, ["title", "markdown"])
   ];
 }
-var AG_NAMES = new Set(["use_my_mac", "mac_status", "stop_my_mac", "work_in_background", "schedule_task", "list_scheduled_tasks", "cancel_scheduled_task", "research_in_parallel", "list_playbooks", "use_playbook", "save_playbook", "publish_report"]);
+var AG_NAMES = new Set(["build_studio_website", "use_my_mac", "mac_status", "stop_my_mac", "work_in_background", "schedule_task", "list_scheduled_tasks", "cancel_scheduled_task", "research_in_parallel", "list_playbooks", "use_playbook", "save_playbook", "publish_report"]);
 // Brisbane has no daylight saving, so local = UTC+10 always.
 function agParseLocal(s) {
   const m = String(s || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2})(?::(\d{2}))?)?/);
@@ -67,7 +68,13 @@ async function agResearchOne(env, q) {
   }
   return "Ran out of time on this one.";
 }
-async function agentTool(env, name, a = {}) {
+async function agentTool(env, name, a = {}, opts = {}) {
+  if (name === "build_studio_website") {
+    if (!a.website && !a.name) return { ok: false, error: "Give a website or a business name." };
+    if (!opts.scheduled) return agentTool(env, "work_in_background", { goal: "Use build_studio_website with " + JSON.stringify({ website: a.website || "", name: a.name || "", industry_and_area: a.industry_and_area || "", direction: a.direction || "" }) + ", then report the link." });
+    const s = await sbStart(env, { website: a.website, name: a.name, industry: a.industry_and_area, area: a.industry_and_area, direction: a.direction });
+    return sbBuild(env, s.slug);
+  }
   if (MAC_NAMES.has(name)) return macTool(env, name, a);
   if (name === "work_in_background" || name === "schedule_task") {
     const task = String(a.goal || a.task || "").trim().slice(0, 4000);
@@ -154,7 +161,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,B
 main{max-width:760px;margin:0 auto;padding:40px 16px 80px}h1{font-size:30px;line-height:1.2;margin:0 0 6px}h2{margin-top:36px;font-size:22px}h3,h4{margin-top:24px}
 .meta{color:var(--mut);font-size:14px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:12px}a{color:var(--acc)}
 table{border-collapse:collapse;width:100%;font-size:15px;display:block;overflow-x:auto}th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
-</style></head><body><main><h1>${esc(r.title)}</h1><div class="meta">Prepared by Studio AI Command · ${esc(agLocal(Date.parse(r.at)))}</div>${agMd(r.md)}</main></body></html>`;
+</style></head><body><main><h1>${esc(r.title)}</h1><div class="meta">Prepared by Studio AI Command · ${esc(agLocal(Date.parse(r.at)))}</div>${agMd(String(r.md).replace(/^\s*#{1,2}\s+([^\n]*)\n/, (all, h) => (h.trim().toLowerCase().startsWith(r.title.trim().toLowerCase().slice(0, 30)) ? "" : all)))}</main></body></html>`;
   return new Response(html, { headers: head });
 }
 function agMsg(it, reply) { return (it.background ? "🧠 <b>Background job done</b>" : "⏰ <b>Scheduled: </b>" + esc(it.task.slice(0, 80))) + "\n\n" + esc(String(reply || "").slice(0, 3400)); }

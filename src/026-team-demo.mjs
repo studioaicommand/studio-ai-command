@@ -393,6 +393,8 @@ async function demoPublic(request, env, url, ctx) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "demo" && parts[1] === "img") return wsdImgRoute(request, env, url, ctx, parts);
   if (parts[0] === "demo" && Object.prototype.hasOwnProperty.call(SITE_DEMOS, parts[1] || "")) return siteDemoResponse(request, env, url, ctx, parts);
+  // v164 Studio builds (hand-made pages the Web Design Director wrote) are served the same way.
+  if (parts[0] === "demo" && parts[1] && !tokenOk(parts[1]) && /^[a-z0-9-]{2,60}$/.test(parts[1])) { const sb = await sbGet(env, parts[1]).catch(() => null); if (sb) return siteDemoResponse(request, env, url, ctx, parts, sb); }
   if (parts[0] === "demo" && tokenOk(parts[1]) && (parts[2] === "site" || parts[2] === "report") && !parts[3]) return wsdPublic(request, env, url, ctx, parts);
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && !parts[3]) return packPublic(request, env, url, ctx, parts[1]);
   if (parts[0] === "demo-assets") {
