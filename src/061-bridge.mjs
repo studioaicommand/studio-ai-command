@@ -81,6 +81,9 @@ async function brFinish(env, it, r, by) {
 async function brBackup(env) {
   const bud = await sbBudget(env).catch(() => ({}));
   const win = Math.max(20, +bud.fallback_min || 90) * 6e4;
+  // Claude runs hourly 7am to 8pm Brisbane: overnight requests wait for its morning runs, so the backup only acts 9am to 10pm.
+  const h = brisbaneNow().hour;
+  if (h < 9 || h >= 22) return 0;
   const q = await brQueue(env);
   const late = q.filter((x) => Date.now() - Date.parse(x.at || 0) > win).slice(0, 2);
   let n = 0;
