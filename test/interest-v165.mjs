@@ -49,7 +49,7 @@ const st = DB.team_settings.find((s) => s.key === "packbuild:" + T1)?.value;
 assert(st && st.status === "done" && st.studio && st.slug, "It's built as a Studio build (" + JSON.stringify(st) + ")");
 assert(built.length === 1, "The page was written by the Studio designer");
 const act = DB.team_actions.find((a) => a.type === "ghl_email" && a.params.source === "studio_followup");
-assert(act && act.status === "pending" && act.params.contact_id === "c-sarah" && /Hi Sarah,/.test(act.params.body) && act.params.body.includes(O + "/demo/" + st.slug) && !/\$/.test(act.params.body) && !/ - | — /.test(act.params.body), "A friendly follow-up with the link waits for Ty's OK (no prices, no dashes)");
+assert(act && act.status === "pending" && act.params.contact_id === "c-sarah" && /Hi Sarah,/.test(act.params.body) && act.params.body.includes(O + "/demo/" + st.slug) && !/\$/.test(act.params.body) && !/ - | — /.test(act.params.body) && /concept is ready/.test(act.params.body) && /easier to find/.test(act.params.body), "A friendly follow-up with the link waits for Ty's OK (no prices, no dashes)");
 assert(tg.some((t) => /Glow Salon opened their Growth Pack, so I built their homepage concept/.test(t) && /Good moment to call: 02 9111 1111/.test(t) && /waiting for your OK/.test(t)), "Ty is pinged with the link, the cost, and to call");
 r = await open(T1);
 const html = await r.text();

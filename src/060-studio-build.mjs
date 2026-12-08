@@ -224,8 +224,8 @@ async function sbFollowup(env, { p, name, url }) {
   const c = await findByEmail(env, p.email).catch(() => null);
   if (!c || !c.id) return null;
   const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
-  const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nThanks for taking a look at the report. I put together a quick concept of what " + name + "'s homepage could look like, built around your own business:\n\n" + url + "\n\nIt's yours to look at, no obligation. If it's useful, I'm happy to walk you through it on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
-  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. This sends them the link.", params: { contact_id: c.id, subject: "A homepage concept for " + name, body, source: "studio_followup" }, status: "pending" }]);
+  const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nYour homepage concept is ready. I built it around " + name + ", with your own photos where I could find them:\n\n" + url + "\n\nIt's designed to do one job: make you easier to find on Google, Maps and AI search, and turn more of those visitors into bookings. More people finding you, fewer enquiries slipping away, more clients.\n\nIt's yours to look at, no obligation. If you'd like, I can walk you through it and what it would take to go live on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. This sends them the link.", params: { contact_id: c.id, subject: "Your homepage concept is ready, " + name, body, source: "studio_followup" }, status: "pending" }]);
   if (row) await askTy(env, row).catch(() => {});
   return row || null;
 }
