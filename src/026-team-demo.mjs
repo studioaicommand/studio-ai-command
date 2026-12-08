@@ -285,11 +285,13 @@ async function packData(env, token) {
   if (!d) return null;
   const [w, pr] = await Promise.all([wsdGet(env, token).catch(() => null), d.prospect_id ? select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,report_token,leak,leak_report,vertical,decision_maker,email,website&limit=1").then((r) => r[0] || null).catch(() => null) : null]);
   const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
-  const site = !!(w && w.spec);
-  const report = site ? o + "/demo/" + token + "/report" : pr && pr.report_token ? o + "/leak-report/" + pr.report_token : null;
+  const pb = await secGet(env, "packbuild:" + token).catch(() => null);
+  const studioSite = pb && pb.slug ? o + "/demo/" + pb.slug : null;
+  const site = !!(w && w.spec) || !!studioSite;
+  const report = w && w.spec ? o + "/demo/" + token + "/report" : pr && pr.report_token ? o + "/leak-report/" + pr.report_token : null;
   const lt = pr && pr.leak_report && pr.leak_report.live_test;
-  const canBuild = !site && !!((pr && pr.website) || d.website);
-  return { d, p: pr, canBuild, name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: site ? o + "/demo/" + token + "/site" : null, report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
+  const canBuild = !site && !(pb && pb.status === "skipped_budget") && !!((pr && pr.website) || d.website);
+  return { d, p: pr, canBuild, name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: studioSite || (site ? o + "/demo/" + token + "/site" : null), report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
 }
 function packComplete(pd) { return !!(pd && pd.site && pd.report && pd.desk); }
 function packPage(pd, { ty = false } = {}) {
@@ -366,6 +368,29 @@ async function packConceptBuild(env, token) {
   const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone&limit=1").catch(() => []) : [];
   const website = (p && p.website) || (d && d.website);
   if (!d || !website) { await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: "no website" }); await dropQ(); return { skipped: "no website" }; }
+  // v165 Studio quality on interest: a hand-made page with their own photos, inside a monthly budget.
+  const bud = await sbBudget(env).catch(() => null);
+  if (bud && bud.on_interest) {
+    const nm = (p && p.business_name) || d.business_name;
+    if (bud.left < 2.5) {
+      await secPut(env, k, { status: "skipped_budget", at: new Date().toISOString() }); await dropQ();
+      await notify(env, "💸 <b>" + esc6(nm) + " opened their Growth Pack</b>, but this month's Studio build budget is used up, so no concept was built. Raise it in Website demos › Studio builds if you want it." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+      return { skipped: "budget" };
+    }
+    try {
+      const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
+      await sbPhotos(env, s0.slug).catch(() => null);
+      const r = await sbBuild(env, s0.slug);
+      await secPut(env, k, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud, slug: r.slug, studio: true });
+      await dropQ();
+      const act = await sbFollowup(env, { p, name: nm, url: r.url }).catch(() => null);
+      await notify(env, "\u{1F3E0} <b>" + esc6(nm) + " opened their Growth Pack, so I built their homepage concept</b> (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? "\nA follow-up email with the link is waiting for your OK." : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+      return { built: true, studio: true, cost_aud: r.cost_aud };
+    } catch (e) {
+      await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
+      return { error: String(e.message).slice(0, 160) };
+    }
+  }
   try {
     const r = await wsdBuild(env, { website, name: (p && p.business_name) || d.business_name, vertical: (p && p.vertical) || d.vertical, area: p && p.location, reuse: { demo: { token, kb: d.kb, quality: d.quality } } });
     await secPut(env, k, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud });

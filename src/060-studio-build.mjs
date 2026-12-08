@@ -25,7 +25,7 @@ QUALITY BAR
 - A clear main action above the fold (book, enquire, call), repeated through the page.
 - Real content only: their services, prices, hours, area, phone and story from the facts given. Never invent prices, awards, staff names, review quotes, years or numbers. If a fact isn't given, write around it.
 - Reviews: only the real ones given, word for word, with the reviewer name as given. If none are given, leave reviews out.
-- Images: only the real image URLs given (their own site), used with descriptive alt text and loading="lazy" (not the hero). If none suit, use CSS art (gradients, shapes, patterns), never stock or placeholder URLs.
+- Photos: use ONLY the photo URLs in the PHOTOS list, exactly as given, with descriptive alt text and loading="lazy" (not the hero). Use them generously and beautifully (a big hero photo, the space, the work, details): photos sell. Photos marked THEIR PHOTO are their real premises and work: you may say so ("inside our salon"). Photos marked CONCEPT are illustrations of the feel: never caption or describe them as their actual premises, team or work. If there are no photos, use CSS art, never stock or placeholder URLs.
 - Accessible: semantic landmarks, one h1, labelled form fields, visible focus, colour contrast AA.
 - SEO and AI search: a proper <title> and meta description, Open Graph tags, and LocalBusiness JSON-LD with only the real facts.
 - Self-contained: one file, inline CSS and a little inline JS at most, no frameworks, no external JS. Fonts from fonts.googleapis.com only.
@@ -45,13 +45,13 @@ var SB_REVIEW_TOOL = {
 function sbText(d) { return (d.content || []).filter((x) => x.type === "text").map((x) => x.text).join(""); }
 function sbFacts(kb) { return Object.entries(kb || {}).filter(([k, v]) => v && !["suggested_questions"].includes(k)).map(([k, v]) => k + ": " + (typeof v === "string" ? v : JSON.stringify(v))).join("\n").slice(0, 12e3); }
 // Step 1: research and brief (about a minute). Saves a draft the build step picks up.
-async function sbStart(env, { website, name, industry, area, direction, lead_id } = {}) {
+async function sbStart(env, { website, name, industry, area, direction, lead_id, reuse_demo } = {}) {
   website = String(website || "").trim();
   if (!website && !name) throw new Error("Give their website, or the business name and area.");
   const u = wsdUsage();
   const v = "other";
   const [demo, look, scan] = await Promise.all([
-    buildDemo(env, website ? { website, business_name: name || website, vertical: v } : { profile: [name, industry, area].filter(Boolean).join(", "), business_name: name, vertical: v }, { force: true, usage: u.smart }),
+    reuse_demo && reuse_demo.kb ? Promise.resolve(reuse_demo) : buildDemo(env, website ? { website, business_name: name || website, vertical: v } : { profile: [name, industry, area].filter(Boolean).join(", "), business_name: name, vertical: v }, { force: true, usage: u.smart }),
     website ? wsdLook(env, website) : Promise.resolve(wsdNoLook(name, "", "")),
     website ? leakScan({ url: website, vertical: v, env }).then(({ rep, leak }) => leakForAgent(rep, leak)).catch(() => null) : Promise.resolve(null)
   ]);
@@ -64,9 +64,11 @@ async function sbStart(env, { website, name, industry, area, direction, lead_id 
   const i2 = idx.filter((x) => x.slug !== slug); i2.unshift({ slug, name: biz, website: draft.website, status: "researched", at: draft.started_at, lead_id: draft.lead_id }); await secPut(env, SB_INDEX, i2.slice(0, 80));
   return { ok: true, slug, name: biz, next: "build" };
 }
-async function sbAsk(env, body) {
-  try { return await callClaude(env, { ...body, model: SB_MODEL(env) }); }
-  catch (e) { if (/model|not_found|404/i.test(String(e.message))) return callClaude(env, { ...body, model: WSD_SMART(env) }); throw e; }
+async function sbAsk(env, body, cost) {
+  let d;
+  try { d = await callClaude(env, { ...body, model: SB_MODEL(env) }); if (cost) cost.aud += sbUsageAud(d.usage, "build"); }
+  catch (e) { if (!/model|not_found|404/i.test(String(e.message))) throw e; d = await callClaude(env, { ...body, model: WSD_SMART(env) }); if (cost) cost.aud += sbUsageAud(d.usage, "smart"); }
+  return d;
 }
 // Step 2: write the page, have it reviewed, apply the fixes, save it (a few minutes).
 async function sbBuild(env, slug) {
@@ -80,35 +82,41 @@ FACTS (the only facts you may use):
 ${sbFacts(draft.kb)}
 
 THEIR LOOK: brand ${JSON.stringify(draft.look.brand || {}).slice(0, 600)}; colours ${JSON.stringify(draft.look.colours || []).slice(0, 300)}; fonts ${JSON.stringify(draft.look.fonts || []).slice(0, 200)}; logo ${JSON.stringify(draft.look.logos || []).slice(0, 400)}
-REAL IMAGES FROM THEIR SITE (use only these): ${JSON.stringify(draft.look.images || []).slice(0, 4000)}
+PHOTOS (use only these, exact URLs): ${draft.photos ? JSON.stringify(draft.photos.map((x) => ({ url: x.url, kind: x.real ? "THEIR PHOTO" : "CONCEPT", shows: x.shows, role: x.role }))).slice(0, 5000) : JSON.stringify((draft.look.images || []).map((x) => ({ url: x.src || x, kind: "THEIR PHOTO (from their site)", shows: x.alt || "" }))).slice(0, 4000)}
 REAL REVIEWS (word for word, or leave reviews out): ${JSON.stringify(draft.reviews).slice(0, 3000)}
 WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringify(draft.leaks || {}).slice(0, 2500)}`;
   const system = [{ type: "text", text: SB_RULES + "\n\nREFERENCE PAGE (match this standard of craft, not its look or content):\n" + ref, cache_control: { type: "ephemeral" } }];
-  const d1 = await sbAsk(env, { max_tokens: 32000, system, messages: [{ role: "user", content: brief + "\n\nFirst decide the concept in two sentences inside an HTML comment at the top, then build the page." }] });
+  const cost = { aud: 0 };
+  const d1 = await sbAsk(env, { max_tokens: 32000, system, messages: [{ role: "user", content: brief + "\n\nFirst decide the concept in two sentences inside an HTML comment at the top, then build the page." }] }, cost);
   let html = sbText(d1).trim().replace(/^```html?\s*/i, "").replace(/```\s*$/, "");
   if (!/^<!doctype html>/i.test(html) || !/<\/body>/i.test(html)) throw new Error("The page came back incomplete. Try the build again.");
   // The critic: a second, independent read with exact fixes.
   let review = null;
   try {
-    const d2 = await sbAsk(env, { max_tokens: 8000, system: "You are a tough design and conversion critic reviewing a small-business homepage before a sales demo. Check: mobile layout at 375px, the main action above the fold, sticky phone bar, every fact against the FACTS list (remove anything invented: prices, names, quotes, numbers), images only from the given list, accessibility, and overall craft. Return exact find/replace fixes (copy 'find' exactly from the HTML). Only fix real problems.", tools: [SB_REVIEW_TOOL], tool_choice: { type: "tool", name: "fixes" }, messages: [{ role: "user", content: brief + "\n\nHTML:\n" + html.slice(0, 18e4) }] });
+    const d2 = await sbAsk(env, { max_tokens: 8000, system: "You are a tough design and conversion critic reviewing a small-business homepage before a sales demo. Check: mobile layout at 375px, the main action above the fold, sticky phone bar, every fact against the FACTS list (remove anything invented: prices, names, quotes, numbers), images only from the given list, accessibility, and overall craft. Return exact find/replace fixes (copy 'find' exactly from the HTML). Only fix real problems.", tools: [SB_REVIEW_TOOL], tool_choice: { type: "tool", name: "fixes" }, messages: [{ role: "user", content: brief + "\n\nHTML:\n" + html.slice(0, 18e4) }] }, cost);
     review = (d2.content || []).find((x) => x.type === "tool_use")?.input || null;
   } catch (e) { review = { summary: "Review skipped: " + String(e.message).slice(0, 120), edits: [] }; }
   let applied = 0;
   for (const e of (review?.edits || [])) { if (e.find && html.split(e.find).length === 2) { html = html.replace(e.find, () => String(e.replace ?? "")); applied++; } }
   html = html.replace(/<script[^>]+src=["'](?!https:\/\/fonts\.)[^"']*["'][^>]*><\/script>/gi, "");
-  const rec = { name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review: review ? { scores: review.scores || null, applied, summary: String(review.summary || "").slice(0, 600) } : null, lead_id: draft.lead_id };
+  const total = Math.round(((+draft.cost_aud || 0) + cost.aud) * 100) / 100;
+  await sbSpend(env, total).catch(() => {});
+  const rec = { cost_aud: total, photos: (draft.photos || []).map((x) => ({ real: x.real, source: x.source || null })), name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review: review ? { scores: review.scores || null, applied, summary: String(review.summary || "").slice(0, 600) } : null, lead_id: draft.lead_id };
   await secPut(env, "sbuild:" + slug, rec);
   const idx = (await sbIndex(env)).filter((x) => x.slug !== slug);
-  idx.unshift({ slug, name: draft.name, website: draft.website, status: "built", at: rec.built_at, lead_id: draft.lead_id, scores: rec.review?.scores || null });
+  idx.unshift({ slug, name: draft.name, website: draft.website, status: "built", at: rec.built_at, lead_id: draft.lead_id, scores: rec.review?.scores || null, cost_aud: total, real_photos: (draft.photos || []).filter((x) => x.real).length, concept_photos: (draft.photos || []).filter((x) => !x.real).length, demo_token: draft.demo_token || null });
   await secPut(env, SB_INDEX, idx.slice(0, 80));
   await audit(env, { actor: "Studio AI Command", action: "studio_build", target_type: "demo", target_id: slug, summary: "Studio build: " + draft.name }).catch(() => {});
   const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
-  return { ok: true, slug, name: draft.name, url: o + "/demo/" + slug, preview: o + "/demo/" + slug + "?preview=1", review: rec.review };
+  return { ok: true, slug, name: draft.name, url: o + "/demo/" + slug, preview: o + "/demo/" + slug + "?preview=1", review: rec.review, cost_aud: total, photos: { real: (draft.photos || []).filter((x) => x.real).length, concept: (draft.photos || []).filter((x) => !x.real).length } };
 }
 async function sbRoute(p, m, body, env) {
   if (p === "/studio-builds" && m === "GET") return json({ ok: true, items: await sbIndex(env) });
   if (p === "/studio-builds" && m === "POST") { if (!env.ANTHROPIC_API_KEY) return json({ ok: false, error: "The AI isn't connected yet." }, 503); return json(await sbStart(env, body || {})); }
-  const mm = p.match(/^\/studio-builds\/([a-z0-9-]{2,60})\/(build|remove)$/);
+  if (p === "/studio-builds/settings" && m === "GET") return json({ ok: true, ...(await sbBudget(env)) });
+  if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
+  const mm = p.match(/^\/studio-builds\/([a-z0-9-]{2,60})\/(photos|build|remove)$/);
+  if (mm && m === "POST" && mm[2] === "photos") return json(await sbPhotos(env, mm[1]));
   if (mm && m === "POST" && mm[2] === "build") return json(await sbBuild(env, mm[1]));
   if (mm && m === "POST" && mm[2] === "remove") {
     await secPut(env, SB_INDEX, (await sbIndex(env)).filter((x) => x.slug !== mm[1]));
@@ -116,4 +124,123 @@ async function sbRoute(p, m, body, env) {
     return json({ ok: true });
   }
   return null;
+}
+// ── v165 Photos. Their own photos first (website, booking pages, directory listings, socials that allow it), checked by
+// eye (a vision pass keeps only real photos of THIS business that look good). If there aren't enough, premium concept
+// photos are made to an art direction that makes the business look expensive. All photos are stored with us, so they
+// always load. Concept photos are never captioned as their real premises or team. ──
+var SB_PAGES_TOOL = { name: "save_pages", description: "Save pages that show real photos of this exact business.", input_schema: { type: "object", properties: { pages: { type: "array", maxItems: 8, items: { type: "string", description: "Full https URL" } } }, required: ["pages"] } };
+var SB_PICK_TOOL = { name: "pick_photos", description: "Judge each numbered photo and plan concept photos.", input_schema: { type: "object", properties: {
+  photos: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, keep: { type: "boolean", description: "true only if it's a real, good-looking photo of THIS business (its premises, work, team or products). False for logos, text graphics, screenshots, stock-looking images, blurry or dark photos, maps, other businesses." }, shows: { type: "string", description: "What it shows, for alt text." }, role: { type: "string", enum: ["hero", "feature", "gallery", "team", "detail"] }, quality: { type: "integer", description: "1 to 10, how premium it looks." } }, required: ["n", "keep"] } },
+  concept_shots: { type: "array", maxItems: 6, items: { type: "string", description: "One photo to create: subject, setting, light, mood, colour, composition, matching the business and its brand colours. No people's faces in close-up, no text." } }
+}, required: ["photos", "concept_shots"] } };
+var SB_LUX = "Luxury editorial photograph, shot on a medium-format camera, soft directional natural light, refined warm colour grade, shallow depth of field, immaculate styling, high-end magazine quality, realistic, no text, no words, no logos, no watermarks.";
+function sbImgUrls(html, base) {
+  const out = new Set();
+  const add = (u) => { try { const x = new URL(String(u).replace(/&amp;/g, "&"), base).href; if (/^https:\/\//.test(x) && !/\.(svg|gif)(\?|$)/i.test(x) && !/(logo|icon|sprite|favicon|avatar|emoji|pixel|badge)/i.test(x)) out.add(x); } catch {} };
+  for (const m of String(html).matchAll(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/gi)) add(m[1]);
+  for (const m of String(html).matchAll(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/gi)) add(m[1]);
+  for (const m of String(html).matchAll(/<img[^>]+(?:data-src|src)=["']([^"']+)["']/gi)) add(m[1]);
+  for (const m of String(html).matchAll(/"image"\s*:\s*"(https:[^"]+)"/gi)) add(m[1]);
+  return [...out];
+}
+async function sbStoreImg(env, u, referer) {
+  const g = await wsdFetchImg(u, referer).catch(() => null) || await wsdFetchImg(u, "").catch(() => null);
+  if (!g || g.buf.byteLength < 25e3 || g.buf.byteLength > 2.5e6) return null;
+  const b = new Uint8Array(g.buf); let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((x) => x.toString(16).padStart(2, "0")).join("");
+  await secPut(env, "wsdimg:" + id, { mime: g.type, b64: btoa(bin), model: "their photo", source: u, at: new Date().toISOString() });
+  const ext = /png/.test(g.type) ? "png" : /jpe?g/.test(g.type) ? "jpg" : "webp";
+  return { id, ext, source: u };
+}
+async function sbPhotos(env, slug) {
+  const draft = await secGet(env, "sbuild_draft:" + slug).catch(() => null);
+  if (!draft) throw new Error("Start the build first (research step).");
+  const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const cost = { aud: 0 };
+  // 1. Where their photos live: their site, plus pages found on the web (booking sites, listings, socials).
+  let pages = [];
+  try {
+    const d = await callClaude(env, { model: WSD_FAST(env), max_tokens: 1200, system: "Find web pages that show REAL photos of one exact local business (its premises, work, team): its website, Google Business profile, booking pages (Fresha, Timely, Square), shopping-centre store pages, directory listings, Facebook or Instagram. Only pages about THIS business at THIS location. Then call save_pages.", tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 4 }, SB_PAGES_TOOL], messages: [{ role: "user", content: draft.name + ", " + [draft.industry, draft.area].filter(Boolean).join(", ") + (draft.website ? ". Website: " + draft.website : "") }] });
+    cost.aud += sbUsageAud(d.usage, "fast");
+    pages = ((d.content || []).find((x) => x.type === "tool_use" && x.name === "save_pages")?.input?.pages || []).filter((u) => /^https:\/\//.test(u)).slice(0, 6);
+  } catch {}
+  const cands = new Set((draft.look?.images || []).map((x) => x.src || x).filter((u) => /^https:\/\//.test(u)));
+  await Promise.all(pages.map(async (pg) => {
+    const r = await fetch(pg, { headers: { "User-Agent": WSD_UA, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(12e3) }).catch(() => null);
+    if (r && r.ok && /html/.test(r.headers.get("content-type") || "")) for (const u of sbImgUrls(await r.text(), pg).slice(0, 12)) cands.add(u);
+  }));
+  // 2. Download and keep real-sized photos (stored with us so they always load).
+  const stored = (await Promise.all([...cands].slice(0, 24).map((u) => sbStoreImg(env, u, draft.website ? draft.website : u).catch(() => null)))).filter(Boolean).slice(0, 12);
+  // 3. Check them by eye, and plan concept photos for whatever's missing.
+  let pick = { photos: [], concept_shots: [] };
+  try {
+    const content = [{ type: "text", text: "Business: " + draft.name + " (" + [draft.industry, draft.area].filter(Boolean).join(", ") + "). Brand colours: " + JSON.stringify(draft.look?.colours || []).slice(0, 200) + (draft.direction ? ". Ty's direction: " + draft.direction : "") + "\nJudge each photo below (numbered in order). Then list concept photos to create so the homepage has at least 5 great photos in total (hero, the space, the work, details), art-directed to make this business look premium and expensive. If there are no photos, plan 5." }];
+    stored.forEach((s, i) => { content.push({ type: "text", text: "Photo " + (i + 1) + ":" }); content.push({ type: "image", source: { type: "url", url: o + "/demo/img/" + s.id + "." + s.ext } }); });
+    const d = await callClaude(env, { model: WSD_SMART(env), max_tokens: 2500, system: "You are a photo editor for premium small-business websites. Be strict: keep only photos that are clearly of this business and look good on a high-end site.", tools: [SB_PICK_TOOL], tool_choice: { type: "tool", name: "pick_photos" }, messages: [{ role: "user", content }] });
+    cost.aud += sbUsageAud(d.usage, "smart");
+    pick = (d.content || []).find((x) => x.type === "tool_use")?.input || pick;
+  } catch {}
+  const real = (pick.photos || []).filter((p) => p.keep && stored[p.n - 1] && (+p.quality || 0) >= 6).sort((a, b) => (b.quality || 0) - (a.quality || 0)).slice(0, 8)
+    .map((p) => ({ url: o + "/demo/img/" + stored[p.n - 1].id + "." + stored[p.n - 1].ext, shows: String(p.shows || "").slice(0, 160), role: p.role || "gallery", real: true, source: stored[p.n - 1].source }));
+  // 4. Concept photos to fill the gaps, made to look expensive.
+  const need = Math.max(0, 5 - real.length);
+  const shots = (pick.concept_shots || []).slice(0, need);
+  while (shots.length < need) shots.push(["The inside of the " + (draft.industry || "business") + ", styled beautifully, no people", "A close-up detail of the work being done, hands only", "A calm, elegant waiting area with soft light", "Premium products arranged on a marble surface", "The finished result, elegant and natural"][shots.length]);
+  const made = (await Promise.all(shots.map(async (s, i) => {
+    const g = await wsdGenImage(env, s + ". For " + draft.name + ", a " + (draft.industry || "local business") + " in " + (draft.area || "Australia") + ". " + SB_LUX).catch(() => null);
+    if (!g) return null;
+    cost.aud += +(env.IMAGE_COST_AUD || 0.25);
+    return { url: o + "/demo/img/" + g.id + ".webp", shows: s.slice(0, 160), role: i === 0 && !real.some((r) => r.role === "hero") ? "hero" : "feature", real: false };
+  }))).filter(Boolean);
+  draft.photos = [...real, ...made];
+  draft.cost_aud = (+draft.cost_aud || 0) + cost.aud;
+  await secPut(env, "sbuild_draft:" + slug, draft);
+  const idx = await sbIndex(env); const it = idx.find((x) => x.slug === slug); if (it && it.status === "researched") { it.status = "photos"; await secPut(env, SB_INDEX, idx); }
+  return { ok: true, slug, real: real.length, concept: made.length, next: "build" };
+}
+// Cost of a call in AUD (Opus for the page, Sonnet and Haiku for the rest); rates can be overridden in settings.
+function sbUsageAud(u, tier) {
+  if (!u) return 0;
+  const R = { build: [5, 25], smart: [3, 15], fast: [1, 5] }[tier] || [3, 15];
+  return ((u.input_tokens || 0) * R[0] + (u.cache_creation_input_tokens || 0) * R[0] * 1.25 + (u.cache_read_input_tokens || 0) * R[0] * 0.1 + (u.output_tokens || 0) * R[1]) / 1e6 * 1.55;
+}
+
+// ── v165 Budget: a monthly cap on automatic Studio builds (Ty's own builds from the form always run, and count). ──
+async function sbBudget(env) {
+  const c = { monthly_aud: 50, on_interest: true, spent: {}, ...((await secGet(env, "studio_build_budget").catch(() => null)) || {}) };
+  const mo = brisbaneNow().date.slice(0, 7);
+  return { ...c, month: mo, spent_this_month: Math.round((+c.spent[mo] || 0) * 100) / 100, left: Math.max(0, Math.round((c.monthly_aud - (+c.spent[mo] || 0)) * 100) / 100) };
+}
+async function sbSpend(env, aud) {
+  const c = (await secGet(env, "studio_build_budget").catch(() => null)) || { monthly_aud: 50, on_interest: true, spent: {} };
+  const mo = brisbaneNow().date.slice(0, 7);
+  c.spent = { ...(c.spent || {}), [mo]: (+((c.spent || {})[mo]) || 0) + (+aud || 0) };
+  await secPut(env, "studio_build_budget", c);
+}
+// v165 The follow-up once a concept is built for someone who showed interest: drafted in Ty's voice, waits for his OK.
+async function sbFollowup(env, { p, name, url }) {
+  if (!p || !p.email) return null;
+  const c = await findByEmail(env, p.email).catch(() => null);
+  if (!c || !c.id) return null;
+  const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
+  const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nThanks for taking a look at the report. I put together a quick concept of what " + name + "'s homepage could look like, built around your own business:\n\n" + url + "\n\nIt's yours to look at, no obligation. If it's useful, I'm happy to walk you through it on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. This sends them the link.", params: { contact_id: c.id, subject: "A homepage concept for " + name, body, source: "studio_followup" }, status: "pending" }]);
+  if (row) await askTy(env, row).catch(() => {});
+  return row || null;
+}
+// v165 Replies count as interest too: anyone who replied in the last 3 days gets their concept built (inside the budget).
+async function sbInterestTick(env) {
+  const bud = await sbBudget(env).catch(() => null);
+  if (!bud || !bud.on_interest) return CRON_NOT_DUE;
+  const since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const P = await select(env, "agent_prospects", "status=eq.replied&demo_token=not.is.null&updated_at=gte." + since + "&select=id,demo_token&limit=20").catch(() => []);
+  let n = 0;
+  for (const p of P || []) {
+    if (!tokenOk(p.demo_token)) continue;
+    const st = await secGet(env, "packbuild:" + p.demo_token).catch(() => null);
+    if (st && ["done", "requested", "building", "skipped_budget"].includes(st.status)) continue;
+    await packConceptRequest(env, p.demo_token).catch(() => {}); n++;
+  }
+  return n ? { requested: n } : CRON_NOT_DUE;
 }

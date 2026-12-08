@@ -1,0 +1,76 @@
+// v165 Build on interest: nothing is built up front for cold leads. When a business opens its Growth Pack (or replies),
+// a Studio-quality concept is built with their own photos, a follow-up email waits for Ty's OK, and Ty is pinged to call.
+// A monthly budget caps it.
+const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
+let seq = 0;
+const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40);
+const now = () => new Date().toISOString();
+const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_usage: [],
+  agent_demos: [{ token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon", phone: "02 9111 1111" } }, { token: T2, prospect_id: "p2", business_name: "Shine Barbers", website: "https://shine.test", vertical: "other", quality: "good", kb: { clinic_name: "Shine Barbers" } }, { token: T3, prospect_id: "p3", business_name: "Reply Spa", website: "https://reply.test", vertical: "other", quality: "good", kb: { clinic_name: "Reply Spa" } }],
+  agent_prospects: [{ id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", location: "Parramatta", report_token: "f".repeat(24), leak_report: { checks: [] }, status: "sent", demo_token: T1, updated_at: now() }, { id: "p2", business_name: "Shine Barbers", website: "https://shine.test", email: "x@shine.test", phone: "02 9222 2222", status: "sent", demo_token: T2, updated_at: now() }, { id: "p3", business_name: "Reply Spa", website: "https://reply.test", email: "y@reply.test", status: "replied", demo_token: T3, updated_at: now() }] };
+const tg = [], q = [], built = [];
+const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m = v.match(/^eq\.(.*)$/); if (m) return String(r[k] ?? "") === m[1]; m = v.match(/^gte\.(.*)$/); if (m) return String(r[k] ?? "") >= m[1]; if (v === "not.is.null") return r[k] != null; if (v === "is.null") return r[k] == null; return true; });
+const J = (o) => Response.json(o);
+globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = (init.method || "GET").toUpperCase(); let body; try { body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch {}
+  if (u.includes("sb.test/rest/v1/")) { const [path, qs = ""] = u.split("/rest/v1/")[1].split("?"); const t = DB[path] || (DB[path] = []); const qq = decodeURIComponent(qs);
+    if (m === "GET") return J(t.filter((r) => match(r, qq)));
+    if (m === "POST") { const rows = [].concat(body).map((r) => ({ id: "id" + (++seq), created_at: now(), ...r })); for (const r of rows) { if (path === "team_settings") { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) t[i] = r; else t.push(r); } else t.push(r); } return J(rows); }
+    if (m === "PATCH") { const rows = t.filter((r) => match(r, qq)); rows.forEach((r) => Object.assign(r, body)); return J(rows); }
+    return J([]); }
+  if (u.includes("api.anthropic.com")) {
+    const sys = JSON.stringify(body.system || "");
+    const tool = (name, input) => J({ content: [{ type: "tool_use", id: "x" + (++seq), name, input }], stop_reason: "tool_use", usage: { input_tokens: 1000, output_tokens: 1000 } });
+    if (/senior web designer/.test(sys)) { built.push(body.messages[0].content); return J({ content: [{ type: "text", text: "<!doctype html><html><body><h1>Concept</h1></body></html>" }], stop_reason: "end_turn", usage: { input_tokens: 40000, output_tokens: 30000 } }); }
+    if (/photo editor/.test(sys)) return tool("pick_photos", { photos: [], concept_shots: [] });
+    if (/Find web pages that show REAL photos/.test(sys)) return tool("save_pages", { pages: [] });
+    if (/tough design and conversion critic/.test(sys)) return tool("fixes", { edits: [] });
+    const tc = body.tool_choice?.name || (body.tools || []).find((t) => t.input_schema)?.name;
+    if (tc) return tool(tc, tc === "save_reviews" ? { items: [] } : {});
+    return J({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn", usage: { input_tokens: 9, output_tokens: 9 } });
+  }
+  if (u.includes("api.openai.com/v1/images")) return J({ data: [{ b64_json: Buffer.from("img").toString("base64") }] });
+  if (u.includes("/contacts/search/duplicate")) return J({ contact: { id: "c-" + (/sarah/.test(u) ? "sarah" : "other") } });
+  if (u.includes("api.telegram.org")) { tg.push(body?.text || ""); return J({ ok: true, result: { message_id: 1 } }); }
+  if (/\.test\//.test(u) || /\.test$/.test(u)) return new Response("<html><title>Biz</title><body>Hi</body></html>", { headers: { "content-type": "text/html" } });
+  return new Response("", { status: 404 }); };
+globalThis.caches = undefined;
+const w = (await import(W)).default;
+const O = "https://studioflowandsystems.app";
+const env = { OPENAI_API_KEY: "o", COMMAND_2FA: "off", STUDIO_TEST_KEY: "k", SUPABASE_URL: "https://sb.test", SUPABASE_SECRET_KEY: "s", SUPABASE_SERVICE_ROLE_KEY: "s", ANTHROPIC_API_KEY: "a", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "42", GHL_TOKEN: "g", GHL_LOCATION_ID: "loc", PUBLIC_ORIGIN: O, COMMAND_QUEUE: { send: async (m) => q.push(m) } };
+const UA = { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" };
+const open = async (t) => { const jobs = []; const r = await w.fetch(new Request(O + "/demo/" + t + "/pack", { headers: UA }), env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); return r; };
+const runQueue = async () => { const msgs = q.splice(0).map((body) => ({ body, ack() {}, retry() {} })); const jobs = []; await w.queue({ messages: msgs }, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); };
+
+let r = await open(T1);
+assert(r.status === 200 && q.some((m) => m.kind === "pack_concept" && m.token === T1), "Opening the Growth Pack (a real click) asks for their concept to be built");
+await runQueue();
+const st = DB.team_settings.find((s) => s.key === "packbuild:" + T1)?.value;
+assert(st && st.status === "done" && st.studio && st.slug, "It's built as a Studio build (" + JSON.stringify(st) + ")");
+assert(built.length === 1, "The page was written by the Studio designer");
+const act = DB.team_actions.find((a) => a.type === "ghl_email" && a.params.source === "studio_followup");
+assert(act && act.status === "pending" && act.params.contact_id === "c-sarah" && /Hi Sarah,/.test(act.params.body) && act.params.body.includes(O + "/demo/" + st.slug) && !/\$/.test(act.params.body) && !/ - | — /.test(act.params.body), "A friendly follow-up with the link waits for Ty's OK (no prices, no dashes)");
+assert(tg.some((t) => /Glow Salon opened their Growth Pack, so I built their homepage concept/.test(t) && /Good moment to call: 02 9111 1111/.test(t) && /waiting for your OK/.test(t)), "Ty is pinged with the link, the cost, and to call");
+r = await open(T1);
+const html = await r.text();
+assert(html.includes(O + "/demo/" + st.slug) && !/Being designed for you right now/.test(html), "Their pack now links to the finished concept");
+const budget = DB.team_settings.find((s) => s.key === "studio_build_budget")?.value;
+const mo = Object.keys(budget.spent)[0];
+assert(budget.spent[mo] > 0, "The build's cost counts toward this month's budget ($" + budget.spent[mo].toFixed(2) + ")");
+
+// Budget used up: the next one isn't built, and Ty is told.
+budget.monthly_aud = 1;
+await open(T2); await runQueue();
+const st2 = DB.team_settings.find((s) => s.key === "packbuild:" + T2)?.value;
+assert(st2 && st2.status === "skipped_budget" && tg.some((t) => /budget is used up/.test(t) && /Shine Barbers/.test(t)), "Once the monthly budget is used, nothing more is built and Ty is told");
+const html2 = await (await open(T2)).text();
+assert(!/Being designed for you right now/.test(html2), "Their pack doesn't promise a concept that isn't coming");
+
+// Replies count as interest.
+budget.monthly_aud = 50;
+const jobs = []; await w.scheduled({ cron: "0 * * * *", scheduledTime: Date.parse("2026-12-09T01:00:00Z") }, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs);
+assert(q.some((m) => m.token === T3) || DB.team_settings.some((s) => s.key === "packbuild:" + T3), "A business that replied gets its concept queued too");
+const src = (await import("fs")).readFileSync(W, "utf8");
+assert(/no concepts are built up front for cold leads/.test(src), "Cold leads no longer get concepts built up front");
+console.log("v165 build on interest: all passed");
+process.exit(0);

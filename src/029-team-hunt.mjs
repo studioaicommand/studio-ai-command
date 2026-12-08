@@ -395,7 +395,8 @@ ${EMAIL_RULES}${outPitchText(env, job.pitch)}${job.manual ? "\nTy picked these b
         job.results.errors.push({ where: `demo (${r.c.business_name})`, error: String(e.message).slice(0, 160) });
       }
     }));
-    let siteLeft = Math.min(2, await outSiteLeft(env).catch(() => 0));
+    // v165 With "build on interest" on (the default), no concepts are built up front for cold leads.
+    let siteLeft = (await sbBudget(env).catch(() => ({ on_interest: true }))).on_interest ? 0 : Math.min(2, await outSiteLeft(env).catch(() => 0));
     for (const r of ready) {
       if (siteLeft <= 0) break;
       const band = job.manual ? "high" : scoreProspect({ leak_score: r.leak.leak_score, google_rating: r.c.google_rating, google_reviews: r.c.google_reviews, locations: r.c.locations, practitioners: r.c.practitioners }).band;
