@@ -126,6 +126,6 @@ x = await call(`/website-demos/leads/${bob.id}`, { status: "booked", note: "Call
 assert(x.j.lead.status === "booked" && x.j.lead.note === "Call Tues 2pm", "Ty can mark a lead called/booked and add notes");
 x = await call("/website-demos");
 assert(x.j.ok && x.j.leads.length === 2 && x.j.demos.length >= 1 && x.j.costs.booked === 1 && x.j.costs.per_booked_call_aud > 0 && x.j.costs.per_demo_aud > 0, "Command shows leads, demos and cost per lead / demo / booked call");
-assert(x.j.hand_built.length === 2 && x.j.brain.builtin.luxe, "Hand-built demos and the style library are listed");
+assert(x.j.hand_built.length === 3 && x.j.brain.builtin.luxe, "Hand-built demos and the style library are listed");
 console.log("v40 website demo studio: all passed");
 process.exit(0);

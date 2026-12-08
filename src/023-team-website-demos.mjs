@@ -599,7 +599,7 @@ function wsdInject(html, slug, url) {
   return String(html).replace("</body>", `<style>.ai-btn,#ai{display:none!important}</style><script src="/w/demo-${slug}.js${pv}" async></script>${pv ? WSD_BACK : ""}</body>`);
 }
 // ── The receptionist we sell, on every demo ──
-var WSD_HAND_ACCENT = { karinya: "#4f6f52", "playball-sunny-coast": "#C9302A" };
+var WSD_HAND_ACCENT = { karinya: "#4f6f52", "playball-sunny-coast": "#C9302A", "russell-island-bowls-club": "#14502A" };
 async function wsdWidgetClient(env, key) {
   const id = key.slice(5);
   if (Object.prototype.hasOwnProperty.call(SITE_DEMOS, id)) {

@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Russell Island Bowls Club · Concept preview</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--red:#b3172f;--red-d:#8e1024;--green:#14502a;--green-2:#1f6e38;--turf:#2f8a46;--cream:#f7f3ea;--gold:#e9b949;--ink:#15241a;--mute:#56655b;--line:#e3e0d5}
+*{box-sizing:border-box}html{-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--cream);color:var(--ink);font:17px/1.6 Lexend,system-ui,sans-serif;overflow-x:clip}
+img{display:block;max-width:100%}a{color:inherit}
+.wrap{width:min(1180px,100% - 40px);margin:0 auto}
+h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;line-height:1.06;margin:0;letter-spacing:-.01em}
+.kick{font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--red);margin:0 0 14px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:15px 26px;border-radius:99px;font-weight:600;font-size:16px;text-decoration:none;border:0;cursor:pointer;transition:transform .2s,box-shadow .2s;white-space:nowrap}
+.btn:hover{transform:translateY(-2px)}
+.btn-red{background:var(--red);color:#fff;box-shadow:0 10px 24px -12px #b3172f99}
+.btn-green{background:var(--green);color:#fff}
+.btn-line{background:#fff;color:var(--green);border:2px solid var(--line)}
+.btn-glass{background:#ffffff1f;color:#fff;border:1.5px solid #ffffff66;backdrop-filter:blur(6px)}
+.concept{position:sticky;top:0;z-index:60;background:var(--green);color:#d9e8dc;font-size:13px;text-align:center;padding:8px 14px}
+.concept b{color:#fff}.concept a{color:var(--gold)}
+header.top{position:sticky;top:36px;z-index:50;background:#fffffff0;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:76px;gap:20px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
+.brand img{height:52px;width:52px}
+.brand b{font-family:Fraunces,serif;font-size:19px;line-height:1.05;color:var(--green);display:block}.brand small{display:block;font-size:12.5px;color:var(--mute)}
+.nav ul{display:flex;gap:24px;list-style:none;margin:0;padding:0;font-weight:500;font-size:15px}.nav ul a{text-decoration:none;color:var(--mute)}.nav ul a:hover{color:var(--red)}
+@media(max-width:1000px){.nav ul{display:none}}
+
+/* ===== HERO: the bay → the island → the Bowlo ===== */
+.hero{position:relative;height:100vh;height:100svh;min-height:600px;margin-top:-112px;overflow:hidden;background:#0b1a12;color:#fff}
+.layer{position:absolute;inset:0;overflow:hidden}
+.layer img{width:100%;height:100%;object-fit:cover;will-change:transform}
+.l2{clip-path:circle(0% at 58% 62%)}
+.l3{opacity:0}
+.l1 img{transform-origin:62% 60%}.l2 img{transform-origin:50% 66%}
+.shade{position:absolute;inset:0;background:linear-gradient(90deg,#000a 0%,#0005 42%,#0000 68%),linear-gradient(180deg,#0005 0%,#0000 30%,#0000 55%,#000b 100%);pointer-events:none}
+.ht{position:absolute;left:0;right:0;bottom:15vh;z-index:3}
+.ht .kick{color:var(--gold)}
+.ht h1,.ht h2{font-size:clamp(46px,7.4vw,104px);color:#fff;text-shadow:0 6px 40px #0007;max-width:13ch}
+.ht p{font-size:clamp(17px,1.6vw,21px);color:#eef3ee;max-width:40ch;margin:18px 0 0;text-shadow:0 2px 20px #0008}
+.ht2,.ht3{opacity:0}
+.ht3 .acts{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+.cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:4;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#fff;display:flex;flex-direction:column;align-items:center;gap:8px;opacity:.9}
+.cue i{width:2px;height:34px;background:linear-gradient(#fff,#fff0);animation:cue 1.6s ease-in-out infinite}
+@keyframes cue{0%{transform:scaleY(0);transform-origin:top}50%{transform:scaleY(1);transform-origin:top}51%{transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+.steps{position:absolute;right:max(20px,calc((100vw - 1180px)/2));top:50%;transform:translateY(-50%);z-index:4;display:grid;gap:14px}
+.steps span{display:flex;align-items:center;gap:10px;justify-content:flex-end;font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:#ffffff88;transition:color .3s}
+.steps span:after{content:'';width:10px;height:10px;border-radius:50%;border:2px solid currentColor;transition:background .3s}
+.steps span.on{color:#fff}.steps span.on:after{background:var(--gold);border-color:var(--gold)}
+@media(max-width:760px){.steps{display:none}}
+.rink{position:absolute;left:0;right:0;bottom:0;height:9px;z-index:4;opacity:0}
+.jack{position:absolute;right:16%;bottom:46px;width:22px;height:22px;border-radius:50%;background:#fff;z-index:5;box-shadow:0 6px 14px #0006;opacity:0}
+.bowl{position:absolute;left:-120px;bottom:40px;width:66px;height:66px;z-index:5;opacity:0;will-change:transform}
+.hero.static .l1,.hero.static .l2,.hero.static .ht1,.hero.static .ht2{display:none}.hero.static .l3,.hero.static .ht3{opacity:1}
+
+/* sections */
+section{padding:104px 0}@media(max-width:700px){section{padding:70px 0}}
+.h2{font-size:clamp(36px,4.8vw,64px);color:var(--green);max-width:16ch}.h2 .r{color:var(--red)}
+.sub{color:var(--mute);max-width:56ch;font-size:18px;margin-top:16px}
+/* ways */
+.ways{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:46px}
+.way{background:#fff;border-radius:26px;overflow:hidden;border:1px solid var(--line);display:flex;flex-direction:column;transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}
+.way:hover{transform:translateY(-8px) rotate(-.6deg);box-shadow:0 30px 50px -30px #14502a66}
+.way .im{aspect-ratio:4/3;overflow:hidden;background:#fff}.way .im img{width:100%;height:100%;object-fit:cover;transition:transform .8s}.way:hover .im img{transform:scale(1.07)}
+.way .im.logo img{object-fit:contain;padding:18px;background:#fdf8ee}
+.way .bd{padding:22px;display:flex;flex-direction:column;gap:8px;flex:1}
+.way .tag{align-self:flex-start;font-size:12px;font-weight:600;letter-spacing:.06em;border-radius:99px;padding:4px 11px;color:#fff;background:var(--green-2)}
+.way:nth-child(2) .tag{background:var(--red)}.way:nth-child(3) .tag{background:#c2862a}.way:nth-child(4) .tag{background:#2b6cb0}
+.way h3{font-size:24px;color:var(--green)}.way p{margin:0;color:var(--mute);font-size:15px;flex:1}
+.way a{font-weight:600;color:var(--red);text-decoration:none;margin-top:8px}
+@media(max-width:1000px){.ways{grid-template-columns:1fr 1fr}}@media(max-width:600px){.ways{grid-template-columns:1fr}}
+/* bowls words */
+.words{padding:46px 0;overflow:hidden;background:var(--cream)}
+.w-row{display:flex;gap:.5em;white-space:nowrap;font-family:Fraunces,serif;font-weight:800;font-size:clamp(54px,10vw,148px);line-height:1.05;color:var(--green);will-change:transform}
+.w-row span:after{content:'';display:inline-block;width:.24em;height:.24em;border-radius:50%;background:var(--red);vertical-align:.32em;margin-left:.5em}
+.w-row .o{color:transparent;-webkit-text-stroke:2px var(--red)}
+.w-row[data-dir="-1"]{color:var(--red);margin-top:6px}.w-row[data-dir="-1"] .o{-webkit-text-stroke-color:var(--green)}
+.w-row[data-dir="-1"] span:after{background:var(--green)}
+/* find a game */
+.find{background:var(--green);color:#d9e8dc;overflow:hidden;position:relative}
+.find:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,#ffffff06 0 120px,#00000010 120px 240px);pointer-events:none}
+.find .wrap{position:relative}
+.find .h2{color:#fff}.find .h2 .r{color:var(--gold)}.find .sub{color:#b6cdbb}.find .kick{color:var(--gold)}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin:34px 0 22px}
+.filters button{font:500 15px Lexend;border-radius:99px;border:1.5px solid #ffffff33;background:transparent;color:#fff;padding:10px 18px;cursor:pointer}
+.filters button.on{background:var(--gold);color:var(--green);border-color:var(--gold)}
+.games{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.g{background:#1a5e33;border:1px solid #ffffff1c;border-radius:20px;padding:22px;position:relative;overflow:hidden}
+.g.hide{display:none}
+.g .d{font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:600}
+.g b{display:block;font-family:Fraunces,serif;font-size:23px;color:#fff;margin:6px 0 4px}.g span{display:block;color:#b6cdbb;font-size:14.5px}
+.g .bk{display:inline-block;margin-top:14px;background:var(--red);color:#fff;border-radius:99px;padding:9px 18px;font-weight:600;font-size:14px;cursor:pointer;border:0}
+.g .mini{position:absolute;right:-18px;top:-18px;width:74px;height:74px;opacity:.18}
+.example{font-size:13px;color:var(--gold);margin-top:16px}
+@media(max-width:900px){.games{grid-template-columns:1fr}}
+/* table builder */
+.t-grid{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.builder{background:#fff;border-radius:28px;padding:30px;border:1px solid var(--line);box-shadow:0 30px 60px -40px #14502a77}
+.builder h3{font-size:26px;color:var(--green);margin-bottom:16px}
+.builder label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:14px}
+.builder input[type=range]{accent-color:var(--red)}
+.builder select,.builder input[type=date],.builder input[type=text]{font:inherit;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--cream)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg button{font:500 14px Lexend;border-radius:14px;border:1.5px solid var(--line);background:var(--cream);padding:11px 8px;cursor:pointer;color:var(--ink);line-height:1.3}
+.seg button small{display:block;color:var(--mute);font-size:12px}
+.seg button.on{background:var(--green);border-color:var(--green);color:#fff}.seg button.on small{color:#cfe3d3}
+.n{font-family:Fraunces,serif;font-size:42px;color:var(--red);line-height:1}
+.ok{display:none;background:#e7f3ea;border-radius:14px;padding:14px;color:#1d5f33;font-weight:500;margin-top:12px}
+.hours{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:26px}
+.hours div{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}.hours small{color:var(--mute);font-size:13px}.hours b{display:block;font-family:Fraunces,serif;font-size:22px;color:var(--green)}
+@media(max-width:900px){.t-grid{grid-template-columns:1fr;gap:30px}}
+/* getting here */
+.here{background:#fff}
+.h-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
+.h-img{position:relative;height:520px}
+.h-img .a,.h-img .b{position:absolute;border-radius:28px;overflow:hidden;box-shadow:0 30px 60px -30px #14502a88;border:6px solid #fff}
+.h-img .a{inset:0 18% 22% 0}.h-img .b{width:52%;height:52%;right:0;bottom:0}
+.h-img img{width:100%;height:118%;object-fit:cover;will-change:transform}
+.ticks{list-style:none;padding:0;margin:24px 0 28px;display:grid;gap:12px}
+.ticks li{padding-left:34px;position:relative}.ticks li:before{content:'✓';position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:var(--turf);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700}
+@media(max-width:900px){.h-grid{grid-template-columns:1fr}.h-img{height:380px}}
+/* community */
+.c-wide{position:relative;border-radius:34px;overflow:hidden;min-height:560px;display:flex;align-items:flex-end;color:#fff}
+.c-wide img{position:absolute;inset:0;width:100%;height:120%;object-fit:cover;will-change:transform}
+.c-wide:after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#0000 30%,#000c)}
+.c-wide .in{position:relative;z-index:2;padding:46px}
+.c-wide h2{font-size:clamp(34px,4.4vw,58px);max-width:18ch}
+.c-wide p{color:#e8efe9;max-width:56ch;font-size:18px;margin:14px 0 0}
+.stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:26px}
+.stats div{background:#ffffff1c;border:1px solid #ffffff33;border-radius:18px;padding:14px 18px;backdrop-filter:blur(6px)}
+.stats b{display:block;font-family:Fraunces,serif;font-size:30px}.stats span{font-size:13px;color:#dfe9e1}
+/* reviews */
+.revs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:40px}
+.rev{background:#fff;border:1px solid var(--line);border-radius:24px;padding:26px}
+.rev .st{color:var(--gold);letter-spacing:3px;font-size:18px}.rev q{display:block;font-family:Fraunces,serif;font-size:22px;line-height:1.3;color:var(--green);margin:10px 0 14px;quotes:'“' '”'}
+.rev small{color:var(--mute)}
+@media(max-width:900px){.revs{grid-template-columns:1fr}}
+/* membership */
+.m-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:40px}
+.mem{border-radius:28px;padding:34px;position:relative;overflow:hidden}
+.mem.bowl{background:var(--green);color:#d9e8dc}.mem.bowl h3{color:#fff}
+.mem.soc{background:#fff;border:1px solid var(--line)}.mem.soc h3{color:var(--green)}
+.mem h3{font-size:32px;margin-bottom:8px}.mem p{margin:0 0 20px;max-width:40ch}
+.mem .big{position:absolute;right:-40px;bottom:-40px;width:200px;height:200px;opacity:.12}
+@media(max-width:800px){.m-grid{grid-template-columns:1fr}}
+/* faq + final */
+details{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px 22px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600;color:var(--green);list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}summary:after{content:'+';color:var(--red);font-size:22px;line-height:1}
+details[open] summary:after{content:'–'}details p{margin:12px 0 0;color:var(--mute)}
+.final{background:var(--red);color:#fff;text-align:center;border-radius:34px;padding:64px 26px;position:relative;overflow:hidden}
+.final h2{font-size:clamp(36px,5vw,64px);color:#fff}.final p{color:#ffe0e4;font-size:19px;margin:14px auto 26px;max-width:42ch}
+.final .btn-line{border:0}
+/* ===== Studio AI Command · Growth pack ===== */
+.gp{--acc:#3B8CFF;--sky:#16C1F3;--mu:#93A9C6;--gl:rgba(125,190,255,.16);background:#050B16;background-image:radial-gradient(1000px 600px at 85% -10%,rgba(59,140,255,.2),transparent 60%),radial-gradient(800px 500px at -10% 30%,rgba(22,193,243,.09),transparent 60%);color:#EAF2FF;position:relative;overflow:hidden}
+.gp:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(125,190,255,.05) 0 1px,transparent 1px 90px),repeating-linear-gradient(0deg,rgba(125,190,255,.05) 0 1px,transparent 1px 90px);pointer-events:none;mask-image:linear-gradient(#000,#0000 80%)}
+.gp .wrap{position:relative}
+.gp-chip{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(59,140,255,.35);background:rgba(59,140,255,.1);border-radius:99px;padding:7px 14px 7px 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#CFE3FF;font-weight:700}
+.gp-chip i{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--sky));box-shadow:0 0 18px rgba(22,193,243,.55)}
+.gp-head{display:grid;grid-template-columns:1.3fr .7fr;gap:40px;align-items:end;margin-top:22px}
+.gp h2{font-size:clamp(38px,5vw,68px);color:#fff;letter-spacing:-.02em}
+.gp h2 em{font-style:normal;background:linear-gradient(90deg,#7FB4FF,var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.gp-sub{color:var(--mu);font-size:18px;max-width:56ch;margin:16px 0 0}
+.gp-score{background:rgba(255,255,255,.04);border:1px solid var(--gl);border-radius:24px;padding:22px;display:flex;gap:18px;align-items:center;backdrop-filter:blur(10px)}
+.ring{width:110px;height:110px;flex:none}
+.ring circle{fill:none;stroke-width:10}.ring .bg{stroke:#ffffff14}.ring .fg{stroke:url(#gpg);stroke-linecap:round;stroke-dasharray:283;stroke-dashoffset:283;transform:rotate(-90deg);transform-origin:50% 50%}
+.ring text{fill:#fff;font:700 26px Fraunces,serif;text-anchor:middle}
+.gp-score b{display:block;color:#fff;font-family:Fraunces,serif;font-size:21px}.gp-score small{color:var(--mu);font-size:14px;display:block}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#7fe08a;margin-top:8px}.live:before{content:'';width:8px;height:8px;border-radius:50%;background:#43d15a;box-shadow:0 0 0 0 #43d15a88;animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px #43d15a00}100%{box-shadow:0 0 0 0 #43d15a00}}
+.mods{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:46px}
+.mod{position:relative;background:rgba(255,255,255,.04);border:1px solid var(--gl);border-radius:20px;padding:24px;overflow:hidden;transition:border-color .3s,transform .35s cubic-bezier(.2,.8,.2,1)}
+.mod:hover{border-color:rgba(59,140,255,.55);transform:translateY(-6px)}
+.mod:after{content:'';position:absolute;inset:-1px;border-radius:24px;background:radial-gradient(400px 160px at var(--mx,50%) -20%,rgba(59,140,255,.18),transparent 70%);pointer-events:none}
+.mod .st{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.12em;padding:0;color:var(--sky)}
+.mod .st.on{color:#7fe08a}
+.mod h3{font-size:24px;color:#fff;margin:14px 0 8px}
+.mod p{margin:0 0 12px;color:var(--mu);font-size:15px}
+.mod ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
+.mod li{padding-left:22px;position:relative;color:#CFE3FF}.mod li:before{content:'';position:absolute;left:0;top:.55em;width:9px;height:9px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--sky))}
+.mod .n{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));font-weight:800;margin:0 0 14px;color:#fff;font-size:15px}.mod .ico{position:absolute;right:20px;top:20px;width:42px;height:42px;border-radius:12px;background:rgba(59,140,255,.1);border:1px solid rgba(59,140,255,.3);display:grid;place-items:center}
+.mod .ico svg{width:22px;height:22px;stroke:#CFE3FF;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mod.wide{grid-column:span 2}
+.try{margin-top:16px;display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,var(--acc),var(--sky));color:#fff;font-weight:800;border:0;border-radius:99px;padding:11px 18px;font:600 14px Lexend;cursor:pointer}
+.serp{margin-top:14px;background:#fff;border-radius:16px;padding:14px 16px;color:#202124;font:14px/1.45 Arial,sans-serif;box-shadow:0 20px 40px -20px #000}
+.serp .u{color:#1a0dab;font-size:17px}.serp .s{color:#4d5156;font-size:13px}.serp .r{color:#e7711b}
+.aians{margin-top:10px;background:rgba(22,193,243,.07);border:1px solid rgba(22,193,243,.35);border-left:3px solid var(--sky);border-radius:14px;padding:12px 14px;font-size:13.5px;color:#CFE3FF}.aians b{color:#fff}
+.flow{margin-top:54px;background:linear-gradient(160deg,rgba(14,34,64,.9),rgba(8,18,36,.9));border:1px solid var(--gl);border-radius:22px;padding:30px}
+.flow h3{color:#fff;font-size:26px;margin-bottom:22px}
+.steps-f{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;position:relative}
+.steps-f .line{position:absolute;left:8%;right:8%;top:26px;height:2px;background:var(--gl)}
+.steps-f .line i{position:absolute;inset:0;background:linear-gradient(90deg,var(--acc),var(--sky));transform-origin:left;transform:scaleX(0)}
+.sf{text-align:center;position:relative}.sf span{width:54px;height:54px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));border:0;box-shadow:0 0 24px rgba(22,193,243,.35);color:#fff;font:700 18px Fraunces,serif;position:relative;z-index:1}
+.sf b{display:block;color:#fff;font-size:15px}.sf small{color:var(--mu);font-size:13px}
+.proj{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.pj{display:block;text-decoration:none;border-radius:20px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--gl);transition:transform .35s cubic-bezier(.2,.8,.2,1),border-color .3s}
+.pj:hover{transform:translateY(-8px);border-color:rgba(59,140,255,.55)}
+.pj .im{aspect-ratio:16/10;overflow:hidden;position:relative}.pj .im img{width:100%;height:100%;object-fit:cover;transition:transform .8s}.pj:hover .im img{transform:scale(1.06)}
+.pj .im span{position:absolute;left:14px;top:14px;background:#000a;color:#fff;font-size:11.5px;font-weight:600;letter-spacing:.1em;border-radius:99px;padding:5px 10px;backdrop-filter:blur(6px)}
+.pj .bd{padding:20px}.pj b{display:block;color:#fff;font-family:Fraunces,serif;font-size:22px}.pj small{display:block;color:var(--mu);font-size:13px;margin:2px 0 10px}.pj p{margin:0;color:#CFE3FF;font-size:14.5px}
+.pj .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.pj .tags em{font-style:normal;font-size:11.5px;border:1px solid rgba(59,140,255,.35);background:rgba(59,140,255,.1);border-radius:99px;padding:3px 9px;color:#CFE3FF}
+.gp-cta{margin-top:54px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between;background:linear-gradient(160deg,rgba(14,34,64,.9),rgba(8,18,36,.9));border:1px solid var(--gl);border-radius:22px;padding:30px 34px}
+.gp-cta h3{color:#fff;font-size:30px}.gp-cta p{margin:6px 0 0;color:var(--mu)}
+.btn-silver{background:linear-gradient(135deg,#3B8CFF,#16C1F3);color:#fff;font-weight:800;box-shadow:0 12px 30px -12px rgba(22,193,243,.7)}
+.gp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:22px;margin-bottom:30px;border-bottom:1px solid var(--gl)}.gp-bar img{height:30px;width:auto}.gp-bar .tag{font-size:12.5px;background:rgba(59,140,255,.1);border:1px solid rgba(59,140,255,.35);color:#CFE3FF;padding:6px 11px;border-radius:99px;font-weight:600}
+.gp .fine{color:var(--mu);font-size:13px;margin-top:22px;max-width:760px}
+@media(max-width:1000px){.gp-head{grid-template-columns:1fr}.mods{grid-template-columns:1fr 1fr}.mod.wide{grid-column:span 2}.proj{grid-template-columns:1fr}.steps-f{grid-template-columns:1fr 1fr}.steps-f .line{display:none}}
+@media(max-width:640px){.mods{grid-template-columns:1fr}.mod.wide{grid-column:auto}}
+
+footer{padding:40px 0 110px;color:var(--mute);font-size:14px}
+footer b{color:var(--green)}
+/* reveals */
+.rv{opacity:0;transform:translateY(30px) scale(.98);transition:opacity .8s cubic-bezier(.2,.8,.2,1),transform .8s cubic-bezier(.34,1.4,.5,1)}
+.rv.in{opacity:1;transform:none}
+.word{display:inline-block;opacity:0;transform:translateY(60%) rotate(4deg);transition:opacity .6s,transform .7s cubic-bezier(.34,1.5,.5,1)}
+.in .word{opacity:1;transform:none}
+.bowl-bit{position:fixed;width:14px;height:14px;border-radius:50%;z-index:90;pointer-events:none}
+/* receptionist (fallback; Command swaps in the live Studio AI receptionist) */
+.ai-btn{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;align-items:center;gap:10px;background:var(--green);color:#fff;border:0;border-radius:99px;padding:10px 18px 10px 10px;font:600 15px Lexend;cursor:pointer;box-shadow:0 16px 40px -14px #000a}
+.ai-btn img{width:36px;height:36px;border-radius:50%;background:#fff}.ai-btn small{display:block;font-weight:400;font-size:11.5px;color:#cfe3d3}
+.ai{position:fixed;right:20px;bottom:86px;z-index:81;width:min(380px,calc(100vw - 32px));height:min(560px,calc(100vh - 140px));background:#fff;border-radius:22px;box-shadow:0 30px 80px -20px #0007;display:none;flex-direction:column;overflow:hidden}
+.ai.open{display:flex}
+.ai-h{background:var(--green);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}.ai-h small{color:#cfe3d3;font-size:12px;display:block}
+.ai-h button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.ai-log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--cream)}
+.m{white-space:pre-line;max-width:85%;padding:11px 14px;border-radius:16px;font-size:15px;line-height:1.5}
+.m.bot{background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}.m.me{background:var(--green);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.typing{display:inline-flex;gap:4px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--green);animation:tp 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes tp{50%{opacity:.25}}
+.ai-chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
+.ai-chips button{border:1px solid var(--line);background:var(--cream);border-radius:99px;padding:7px 12px;font:500 13px Lexend;cursor:pointer;color:var(--green)}
+.ai-in{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.ai-in input{flex:1;font:inherit;font-size:15px;padding:11px 14px;border-radius:99px;border:1.5px solid var(--line)}
+.ai-in button{background:var(--green);color:#fff;border:0;border-radius:99px;padding:0 16px;font-weight:600;cursor:pointer}
+.ai-note{font-size:11.5px;color:var(--mute);text-align:center;padding:0 12px 10px}
+@media(prefers-reduced-motion:reduce){.rv,.word{opacity:1;transform:none;transition:none}}
+@media(max-width:700px){.concept{position:relative;font-size:11.5px;padding:6px 10px}header.top{top:0}.nav{height:66px}.brand img{height:42px;width:42px}.brand small{display:none}.nav .btn{padding:11px 16px;font-size:14px}.ai-btn small{display:none}.ht{bottom:12vh}.hero{margin-top:-66px}}
+html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!important}
+</style>
+</head>
+<body>
+<div class="concept">🎳 <b>Concept preview</b> prepared by Studio Flow &amp; Systems for Russell Island Bowls Club. Not the club's live website. · <a href="/demo/russell-island-bowls-club/report">See the leak report</a></div>
+<header class="top"><div class="wrap nav">
+ <a class="brand" href="#top"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/RIBC_Final_webPNG.png" alt="Russell Island Bowls Club logo"><span><b>Russell Island<br>Bowls Club</b><small>The Friendly Club · est. 1981</small></span></a>
+ <ul><li><a href="#play">Bowls</a></li><li><a href="#games">Find a game</a></li><li><a href="#kitchen">The Curlew Kitchen</a></li><li><a href="#here">Getting here</a></li><li><a href="#join">Join</a></li><li><a href="#faq">FAQ</a></li></ul>
+ <a class="btn btn-red" href="#kitchen">Book a table</a>
+</div></header>
+
+<main id="top">
+<!-- HERO: scroll from the bay, over the island, onto the green -->
+<section class="hero" id="hero" style="padding:0">
+ <div class="layer l1"><img src="https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_over_Krummel_Passage_-_panoramio.jpg?width=2400" alt="Sunset over Krummel Passage, Russell Island" fetchpriority="high"></div>
+ <div class="layer l2"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/Russell-Island-Bowls-Club-2.jpg" alt="Aerial view of Russell Island Bowls Club and its green"></div>
+ <div class="layer l3"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/Russell-Island-Bowlo-Green_fullres.jpg" alt="The clubhouse across the bowling green"></div>
+ <div class="shade"></div>
+ <div class="ht ht1"><div class="wrap"><p class="kick">Southern Moreton Bay Islands · QLD</p><h1>Just a ferry ride across the bay.</h1><p>Sunsets over Krummel Passage, quiet island roads, and a friendly club waiting at the end of them.</p></div></div>
+ <div class="ht ht2"><div class="wrap"><p class="kick">Russell Island · since 1981</p><h2>From up here, you can spot the green.</h2><p>Built by islanders, for islanders, with two sets of bowls and a borrowed mat.</p></div></div>
+ <div class="ht ht3"><div class="wrap"><p class="kick">Russell Island Bowls Club</p><h2>Eat. Relax. Play bowls.</h2><p>Great-value meals at The Curlew Kitchen, social bowls for every level, free live music and a courtesy bus to your door.</p><div class="acts"><a class="btn btn-red" href="#kitchen">Book a table</a><a class="btn btn-glass" href="#games">Find a game of bowls</a></div></div></div>
+ <div class="steps" aria-hidden="true"><span class="s1 on">The bay</span><span class="s2">The island</span><span class="s3">The Bowlo</span></div>
+ <div class="jack" aria-hidden="true"></div>
+ <svg class="bowl" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#3a0710"/><circle cx="50" cy="50" r="41" fill="#b3172f"/><circle cx="50" cy="50" r="30" fill="none" stroke="#e9b949" stroke-width="3"/><circle cx="50" cy="50" r="11" fill="#e9b949"/><rect x="46" y="7" width="8" height="15" rx="4" fill="#fff"/></svg>
+ <div class="cue"><span>Scroll to cross the bay</span><i></i></div>
+</section>
+
+<section id="play"><div class="wrap">
+ <p class="kick rv">Welcome to the Bowlo</p>
+ <h2 class="h2 split">Four ways to <span class="r">spend the day.</span></h2>
+ <div class="ways">
+  <div class="way rv"><div class="im"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/PXL_20210221_001436060.MP2_.jpg" alt="Bowlers on the green" loading="lazy"></div><div class="bd"><span class="tag">BOWLS</span><h3>On the green</h3><p>Social bowls three days a week, free coaching on Tuesdays and the famous November Fours.</p><a href="#games">Find a game →</a></div></div>
+  <div class="way rv"><div class="im logo"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/09/960x960.png" alt="The Curlew Kitchen" loading="lazy"></div><div class="bd"><span class="tag">EAT</span><h3>The Curlew Kitchen</h3><p>Hearty, island-priced meals seven days, plus the Sunday brekky everyone talks about.</p><a href="#kitchen">Book a table →</a></div></div>
+  <div class="way rv"><div class="im"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/Russell-Island-Bowls-Club-great-times.jpg" alt="Friends at the club" loading="lazy"></div><div class="bd"><span class="tag">RELAX</span><h3>Music &amp; nights out</h3><p>Free live music on Saturday arvos, Friday members' draw and meat raffles, trivia and euchre.</p><a href="#games">What's on →</a></div></div>
+  <div class="way rv"><div class="im"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/09/220915ILCE-7RM4A-RCC-visit-at-Rosies-058-768x512.jpg" alt="The club's courtesy bus" loading="lazy"></div><div class="bd"><span class="tag">GET HERE</span><h3>Courtesy bus</h3><p>From midday till close. We'll grab you from home, town or the ferry, and drop you home after.</p><a href="#here">Request a pick-up →</a></div></div>
+ </div>
+</div></section>
+
+<section class="words" aria-hidden="true"><div class="w-row" data-dir="1"><span>Draw</span><span class="o">Toucher</span><span>Jack high</span><span class="o">Wick</span><span>Trail</span><span class="o">Drive</span><span>Draw</span><span class="o">Toucher</span><span>Jack high</span><span class="o">Wick</span></div>
+<div class="w-row" data-dir="-1"><span class="o">Eat</span><span>Relax</span><span class="o">Play</span><span>Since 1981</span><span class="o">Eat</span><span>Relax</span><span class="o">Play</span><span>Since 1981</span></div></section>
+
+<section class="find" id="games"><div class="wrap">
+ <p class="kick rv">Find a game</p>
+ <h2 class="h2 split">Pick a day. <span class="r">Roll up.</span></h2>
+ <p class="sub rv">Every session in one place, with a book button. No more "contact the club to check playing times".</p>
+ <div class="filters rv" id="filters"><button class="on" data-f="all">All</button><button data-f="social">Social bowls</button><button data-f="learn">New to bowls</button><button data-f="comp">Comps &amp; carnivals</button></div>
+ <div class="games" id="gameList">
+  <div class="g rv" data-a="learn"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">Tuesday · 9:30am</span><b>Learn to bowl, free</b><span>Coaching for beginners. Flat shoes or bare feet.</span><button class="bk" data-book>Book my spot</button></div>
+  <div class="g rv" data-a="social"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">Wednesday · 10am</span><b>Social mixed bowls</b><span>Two games of 10 ends, club select, Jag the Joker.</span><button class="bk" data-book>Put my name down</button></div>
+  <div class="g rv" data-a="social"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">Thursday · 2pm</span><b>Pairs &amp; jackpot</b><span>18 ends, self-selected pairs, jackpot prize.</span><button class="bk" data-book>Enter our pair</button></div>
+  <div class="g rv" data-a="social"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">Sunday · 2pm</span><b>Sunday social</b><span>Club select. A relaxed end to the weekend.</span><button class="bk" data-book>Put my name down</button></div>
+  <div class="g rv" data-a="comp"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">First Sunday each month</span><b>2 Bowl Fours</b><span>$600 prize money · $10 per person, lunch included.</span><button class="bk" data-book>Enter a team</button></div>
+  <div class="g rv" data-a="comp"><svg class="mini" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff"/></svg><span class="d">Every November</span><b>November Fours carnival</b><span>The club's big open carnival. Teams enter and pay online.</span><button class="bk" data-book>Register interest</button></div>
+ </div>
+ <p class="example">Example sessions from the club's current website and posters. Live, these come straight from the club's booking system, with entries and payments handled online.</p>
+</div></section>
+
+<section id="kitchen"><div class="wrap t-grid">
+ <div>
+  <p class="kick rv">The Curlew Kitchen</p>
+  <h2 class="h2 split">Fuel for <span class="r">the next end.</span></h2>
+  <p class="sub rv">Steaks cooked right, big Sunday brekkies and kids' meals, at prices that suit the island. Vegetarian, gluten-free and dairy-free options too. Book a table in seconds and get a text confirmation.</p>
+  <div class="hours rv"><div><small>Lunch</small><b>12–2pm</b></div><div><small>Dinner</small><b>5:30–8pm</b></div><div><small>Sunday brekky</small><b>9–11am</b></div></div>
+ </div>
+ <form class="builder rv" id="table" novalidate>
+  <h3>Book a table</h3>
+  <label>Session<div class="seg" id="seg"><button type="button" class="on">Lunch<small>12–2pm</small></button><button type="button">Dinner<small>5:30–8pm</small></button><button type="button">Sun brekky<small>9–11am</small></button></div></label>
+  <label>How many? <span class="n" id="gN">4</span><input type="range" min="1" max="20" value="4" id="guests"></label>
+  <label>Date<input type="date"></label>
+  <label>Name &amp; mobile<input type="text" placeholder="e.g. Sam · 04xx xxx xxx" autocomplete="off"></label>
+  <button class="btn btn-red" type="submit" style="width:100%;justify-content:center">Lock in my table</button>
+  <div class="ok" id="tok">Right on the jack! Demo only: nothing was sent. Live, the booking lands in the club's system and you get an SMS confirmation and a reminder the day before.</div>
+ </form>
+</div></section>
+
+<section class="here" id="here"><div class="wrap h-grid">
+ <div class="h-img rv">
+  <div class="a"><img data-par=".14" src="https://commons.wikimedia.org/wiki/Special:FilePath/Water_Taxi_MV_Perulpa_leaving_Russell_Island,_on_a_Ferry_trip_to_Russell_Island,_Moreton_Bay,_Queensland_2012.jpg?width=1800" alt="Water taxi on Moreton Bay near Russell Island" loading="lazy"></div>
+  <div class="b"><img data-par=".1" src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/09/220915ILCE-7RM4A-RCC-visit-at-Rosies-058-768x512.jpg" alt="The Bowlo courtesy bus" loading="lazy"></div>
+ </div>
+ <div>
+  <p class="kick rv">Getting here</p>
+  <h2 class="h2 split">Off the ferry. <span class="r">Onto the bus.</span></h2>
+  <ul class="ticks rv"><li>Free courtesy bus from midday until close</li><li>Pick-ups from home, town or the ferry terminal</li><li>Request a ride online or by text, no phone tag</li><li>Dropped safely home after a great day at the Bowlo</li></ul>
+  <a class="btn btn-green" href="#games" data-bus>Request a pick-up</a>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="c-wide rv"><img data-par=".12" src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/Russell-Island-Bowls-Club-John-Dunn.jpg" alt="Bowlers on the Hans Schulze Green" loading="lazy">
+  <div class="in"><p class="kick" style="color:var(--gold)">Our island</p><h2>Started in 1982 with two sets of bowls.</h2><p>Fourteen keen islanders and a borrowed mat. Today the Bowlo gives back to the whole island: the school P&amp;C, Lions, wildlife carers, soccer and netball, arts groups and the SMBI Concert Band. A bigger clubhouse for the community is next.</p>
+   <div class="stats"><div><b>$90k+</b><span>raised for island groups last year</span></div><div><b>4.5★</b><span>from 295 Google reviews</span></div><div><b>7 days</b><span>lunch &amp; dinner</span></div></div></div></div>
+</div></section>
+
+<section style="padding-top:0"><div class="wrap">
+ <p class="kick rv">From our guests</p><h2 class="h2 split">The friendly club, <span class="r">in their words.</span></h2>
+ <div class="revs">
+  <div class="rev rv"><div class="st">★★★★★</div><q>Great food at great prices. So nice to get a steak cooked perfectly every time.</q><small>Veronica V. · Google review</small></div>
+  <div class="rev rv"><div class="st">★★★★★</div><q>Always outstanding service and staff are wonderful.</q><small>Fiona S. · Google review</small></div>
+  <div class="rev rv"><div class="st">★★★★★</div><q>Amazing meals. Good prices. Friendly staff.</q><small>Kerriann M. · Google review</small></div>
+ </div>
+</div></section>
+
+<section id="join" style="padding-top:0"><div class="wrap">
+ <p class="kick rv">Membership</p><h2 class="h2 split">Join the club <span class="r">in two minutes.</span></h2>
+ <p class="sub rv">No more forms dropped at the bar. Sign up and pay online, get a digital card by text, and renew automatically each year.</p>
+ <div class="m-grid">
+  <div class="mem bowl rv"><svg class="big" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#fff"/><circle cx="50" cy="50" r="30" fill="none" stroke="#14502a" stroke-width="6"/></svg><h3>Bowling member</h3><p>Play pennants and club comps, roll-ups and the championships, with members' rates at the bar and kitchen.</p><a class="btn btn-red" href="#join" data-join>Join as a bowler</a></div>
+  <div class="mem soc rv"><svg class="big" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#b3172f"/><circle cx="50" cy="50" r="30" fill="none" stroke="#fff" stroke-width="6"/></svg><h3>Social member</h3><p>Members' draw on Friday nights, members' prices and first word on events, live music and specials.</p><a class="btn btn-green" href="#join" data-join>Join socially</a></div>
+ </div>
+</div></section>
+
+<section id="faq" style="padding-top:0"><div class="wrap">
+ <p class="kick rv">Questions</p><h2 class="h2 split">Bowlo <span class="r">FAQ.</span></h2>
+ <div style="margin-top:30px">
+  <details class="rv"><summary>I've never bowled. Can I just turn up?</summary><p>Yes! Free coaching runs on Tuesday mornings from 9:30. Book a spot online so a coach is ready for you. Wear flat-soled shoes or bare feet.</p></details>
+  <details class="rv"><summary>When is The Curlew Kitchen open?</summary><p>Seven days: lunch 12–2pm and dinner 5:30–8pm, plus Sunday brekky 9–11am. Busy nights fill up, so book a table above.</p></details>
+  <details class="rv"><summary>How does the courtesy bus work?</summary><p>It runs from midday until close and can collect you from home, town or the ferry. Request a pick-up online or ask our receptionist.</p></details>
+  <details class="rv"><summary>Can we hold a function or party at the club?</summary><p>Yes. Tell us the date and numbers and the team will send options, including function platters from The Curlew Kitchen.</p></details>
+  <details class="rv"><summary>Who can come to the club?</summary><p>Everyone is welcome. Members, their guests and visitors to the island can all come in for a meal, a drink and a game.</p></details>
+ </div>
+ <div class="final rv" style="margin-top:60px"><h2>See you on the green.</h2><p>Book a table, find a game or ask a question. Our receptionist answers instantly, day or night.</p><a class="btn btn-line" href="#kitchen">Book a table</a></div>
+</div></section>
+
+<section class="gp" id="growth"><div class="wrap">
+ <div class="gp-bar rv"><img src="https://studioflowandsystems.app/demo-assets/logo.png" alt="Studio Flow &amp; Systems" width="125" height="30"><span class="tag">Built for Russell Island Bowls Club</span></div>
+ <span class="gp-chip rv"><i></i>Your growth pack</span>
+ <div class="gp-head">
+  <div><h2 class="split">Alex, here's what we'd plug in for <em>Russell Island Bowls Club.</em></h2>
+  <p class="gp-sub rv">This concept is the front door. Here's everything we'd plug in behind it, so tables, bowls, members and enquiries look after themselves, and the club gets found first on Google and in AI answers.</p></div>
+  <div class="gp-score rv"><svg class="ring" viewBox="0 0 110 110" aria-hidden="true"><defs><linearGradient id="gpg" x1="0" x2="1"><stop offset="0" stop-color="#3B8CFF"/><stop offset="1" stop-color="#16C1F3"/></linearGradient></defs><circle class="bg" cx="55" cy="55" r="45"/><circle class="fg" cx="55" cy="55" r="45"/><text x="55" y="64" id="ringN">0</text></svg>
+   <div><b>6 leaks found</b><small>All fixable. See the <a href="/demo/russell-island-bowls-club/report" style="color:#fff">leak report</a>.</small><span class="live">Receptionist live on this page</span></div></div>
+ </div>
+
+ <div class="mods">
+  <div class="mod wide"><span class="n">1</span><span class="ico"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><span class="st on">● LIVE ON THIS PAGE · NEVER MISS AN ENQUIRY</span><h3>Studio AI receptionist on the website</h3><p>Answers locals and visitors instantly, 24/7, in the club's voice. It knows the kitchen hours, bowls sessions, the courtesy bus and membership, takes bookings and hands anything tricky to the team.</p><ul><li>Books tables, bowls, functions and bus pick-ups</li><li>Phone AI picks up when the bar is flat out, with missed-call text-back</li><li>Every chat lands in the club's inbox with name and mobile</li></ul><button class="try" type="button" data-try>Try the receptionist →</button></div>
+  <div class="mod"><span class="n">2</span><span class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><span class="st">BE FOUND FIRST</span><h3>Found first on Google &amp; AI</h3>
+   <div class="serp"><div class="s">russellislandbowlsclub.com.au</div><div class="u">Russell Island Bowls Club · Bistro &amp; Bowls</div><div class="s"><span class="r">★★★★★</span> 4.5 · Open 7 days · Lunch, dinner &amp; Sunday brekky · Free courtesy bus</div></div>
+   <div class="aians"><b>“Where can I eat on Russell Island?”</b><br>AI answers recommend the Bowlo when menus, hours and reviews are clear, structured and in one Google listing.</div></div>
+  <div class="mod"><span class="n">3</span><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="st">BOOKINGS ON AUTOPILOT</span><h3>Bookings &amp; payments</h3><ul><li>Tables with SMS confirmations and reminders</li><li>Bowls sessions, 2 Bowl Fours and November Fours entries, paid online</li><li>Function enquiries with deposits</li><li>Courtesy bus requests to the driver's phone</li></ul></div>
+  <div class="mod"><span class="n">4</span><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4"/></svg></span><span class="st">MEMBERS ON AUTOPILOT</span><h3>Members on autopilot</h3><ul><li>Join and pay online in two minutes</li><li>Digital member card by text</li><li>Automatic renewals and reminders</li><li>"What's on" SMS and email to members</li></ul></div>
+  <div class="mod"><span class="n">5</span><span class="ico"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><span class="st">MORE STARS, MORE RETURNS</span><h3>Reviews &amp; return visits</h3><ul><li>Review request after every meal and booking</li><li>One merged Google profile for every star</li><li>"We miss you" nudges for quiet members</li><li>Birthday and event offers</li></ul></div>
+  <div class="mod wide"><span class="n">6</span><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><span class="st">STUDIO AI COMMAND</span><h3>One command centre for the club</h3><p>Every booking, member, enquiry and review in one hub on your phone. Command spots lost revenue (missed calls, no-shows, unanswered enquiries), sends a weekly report, and is ready to run more than one venue if the islands' clubs ever link up.</p></div>
+ </div>
+
+ <div class="flow rv"><h3>How a booking runs, start to finish</h3>
+  <div class="steps-f"><div class="line"><i></i></div>
+   <div class="sf"><span>1</span><b>Guest asks</b><small>Website, phone or text, any hour</small></div>
+   <div class="sf"><span>2</span><b>Studio AI answers</b><small>In seconds, in the club's voice</small></div>
+   <div class="sf"><span>3</span><b>Booked in</b><small>Straight into the club's system</small></div>
+   <div class="sf"><span>4</span><b>SMS confirmed</b><small>Plus a reminder the day before</small></div>
+   <div class="sf"><span>5</span><b>Review asked</b><small>After the visit, automatically</small></div>
+  </div></div>
+
+ <p class="gp-chip rv" style="margin-top:64px"><i></i>More of our work</p>
+ <div class="proj">
+  <a class="pj" href="https://www.leakstop.com.au"><div class="im"><img src="https://www.leakstop.com.au/assets/video/hero-poster.webp" alt="LeakStop website" loading="lazy"><span>LIVE</span></div><div class="bd"><b>LeakStop</b><small>leakstop.com.au · Sydney</small><p>Full-motion website rebuild for a shower repair business, with local SEO, GEO and a fixed Google Business Profile.</p><div class="tags"><em>Website</em><em>SEO + GEO</em><em>Google profile</em></div></div></a>
+  <a class="pj" href="https://www.purelifeforce.com.au"><div class="im"><img src="https://assets.cdn.filesafe.space/QROsAZT5Tzas2gh9vZwD/media/6aee5a25890a22eb1c9691b0.jpeg" alt="Pure Life Force website" loading="lazy"><span>LIVE</span></div><div class="bd"><b>Pure Life Force</b><small>purelifeforce.com.au · Sunshine Coast</small><p>Booking calendars, onboarding automations and review emails, SEO and GEO, plus a Studio AI Command centre.</p><div class="tags"><em>Automations</em><em>SEO + GEO</em><em>Command</em></div></div></a>
+  <a class="pj" href="/demo/karinya"><div class="im"><img src="https://d8j0ntlcm91z4.cloudfront.net/user_3LY1u2U7dYqb6CLOLssHxU8DfcA/hf_20261109_225833_edb274b0-7293-487d-915d-e6b2f392fe9d_min.webp" alt="Karinya Montessori concept" loading="lazy"><span>IN BUILD</span></div><div class="bd"><b>Karinya Montessori</b><small>Cooroy QLD · launching soon</small><p>New website with tour booking, CRM and an after-hours Studio AI phone receptionist with missed-call text-back.</p><div class="tags"><em>Website</em><em>CRM</em><em>Phone AI</em></div></div></a>
+ </div>
+
+ <div class="gp-cta rv"><div><h3>Want this running for the Bowlo?</h3><p>A free 30-minute call with Ty. We'll walk through the concept, the receptionist and the growth pack, using the club's real numbers.</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-silver" href="https://links.studioflowandsystems.com/widget/booking/tfzrthnax3Ldpncejghq">Book a free 30-minute call</a><a class="btn btn-glass" href="tel:+61495105377">Call Ty · 0495 105 377</a></div></div>
+ <p class="fine rv">The receptionist runs on AI, says so if anyone asks, and passes anything it isn’t sure about to the club’s team. Nothing changes on the club’s real website unless you decide to go ahead. Ty Brazel · Studio Flow &amp; Systems · Brisbane</p>
+</div></section>
+</main>
+<footer><div class="wrap"><b>Russell Island Bowls Club Inc.</b> · Russell Island QLD 4184 · <a href="tel:0734091330">07 3409 1330</a> · Open 7 days<br>Concept designed by <b>Studio Flow &amp; Systems</b>, Brisbane · <a href="https://www.studioflowandsystems.com">studioflowandsystems.com</a> · Club photos and logo © Russell Island Bowls Club, used for this private preview. Island photos via Wikimedia Commons: "Sunset over Krummel Passage" by Ché Lydia Xyang (CC BY-SA 3.0); "Water Taxi MV Perulpa leaving Russell Island" by David Jackmanson (CC BY 2.0).</div></footer>
+
+<button class="ai-btn" id="aiBtn"><img src="https://russellislandbowlsclub.com.au/wp-content/uploads/2022/03/RIBC_Final_webPNG.png" alt=""><span>Ask the Bowlo<small>Replies instantly, 24/7</small></span></button>
+<div class="ai" id="ai" role="dialog" aria-label="Russell Island Bowls Club AI receptionist">
+ <div class="ai-h"><span><b>Russell Island Bowls Club</b><small>Live AI receptionist · demo</small></span><button id="aiX" aria-label="Close">×</button></div>
+ <div class="ai-log" id="log"></div><div class="ai-chips" id="chips"></div>
+ <form class="ai-in" id="aiForm"><input id="aiQ" placeholder="Ask about meals, bowls, the bus…" autocomplete="off"><button>Send</button></form>
+ <div class="ai-note">A real AI receptionist built by Studio Flow &amp; Systems. Demo only: nothing is booked.</div>
+</div>
+<script>
+// words pop in
+document.querySelectorAll('.split').forEach(h=>{const walk=n=>{[...n.childNodes].forEach(c=>{if(c.nodeType===3){const f=document.createDocumentFragment();c.textContent.split(/(\s+)/).forEach(w=>{if(!w)return;if(/^\s+$/.test(w))f.append(w);else{const s=document.createElement('span');s.className='word';s.textContent=w;f.append(s);}});c.replaceWith(f);}else if(c.nodeType===1)walk(c);});};walk(h);h.querySelectorAll('.word').forEach((w,i)=>w.style.transitionDelay=(i*.07)+'s');});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{rootMargin:'0px 0px -8% 0px'});
+document.querySelectorAll('.rv,.split').forEach((el,i)=>{if(el.classList.contains('rv'))el.style.transitionDelay=((i%4)*.07)+'s';io.observe(el);});
+// game filter + demo bookings
+document.getElementById('filters').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#filters button').forEach(x=>x.classList.toggle('on',x===b));const f=b.dataset.f;document.querySelectorAll('#gameList .g').forEach(c=>c.classList.toggle('hide',f!=='all'&&c.dataset.a!==f));});
+document.querySelectorAll('[data-book]').forEach(b=>b.addEventListener('click',()=>{b.textContent='✓ Demo: you\'re in';b.style.background='#2f8a46';}));
+document.querySelectorAll('[data-try]').forEach(b=>b.addEventListener('click',()=>{const w=document.querySelector('.sfw-b');if(w){if(w.getAttribute('aria-expanded')!=='true')w.click();}else{document.getElementById('aiBtn').click();}}));
+document.querySelectorAll('[data-join],[data-bus]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();const w=document.querySelector('.sfw-b');if(w){if(w.getAttribute('aria-expanded')!=='true')w.click();return;}document.getElementById('aiBtn').click();setTimeout(()=>reply(b.hasAttribute('data-bus')?'Can I book the courtesy bus?':'How do I become a member?'),300);}));
+// table builder
+const seg=document.getElementById('seg');seg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));});
+const gs=document.getElementById('guests');gs.addEventListener('input',()=>document.getElementById('gN').textContent=gs.value);
+document.getElementById('table').addEventListener('submit',e=>{e.preventDefault();document.getElementById('tok').style.display='block';});
+// AI receptionist (fallback; Command injects the live Studio AI receptionist)
+const A=[[/hour|open|lunch|dinner|kitchen|food|menu|brekky|breakfast|eat/i,"The Curlew Kitchen is open 7 days: lunch 12–2pm, dinner 5:30–8pm, and Sunday brekky 9–11am. Want me to book you a table?"],
+ [/bus|pick|ferry|lift|ride|get there/i,"The free courtesy bus runs from midday until close and can collect you from home, town or the ferry. Where should we pick you up, and what time?"],
+ [/learn|coach|beginner|never|new/i,"Free coaching runs on Tuesday mornings from 9:30. Wear flat-soled shoes or bare feet. Shall I put your name down?"],
+ [/bowl|social|game|play|roll/i,"Social bowls is Wednesday 10am, Thursday 2pm (pairs and jackpot) and Sunday 2pm. Which day suits you?"],
+ [/member|join/i,"You can join as a Bowling or Social member online in about two minutes. What's your name and best mobile? I'll text you the link."],
+ [/book|table|reserve|seat/i,"Easy! How many people, and which day and session: lunch, dinner or Sunday brekky?"],
+ [/function|party|birthday|wake|event/i,"We'd love to host it. Roughly how many guests, and what date? The team will send options, including function platters."],
+ [/music|band|live|raffle|draw|trivia/i,"Free live music is on Saturday arvos, and Friday night has the members' draw and meat raffles. Want me to book a table for Friday?"]];
+const log=document.getElementById('log'),ai=document.getElementById('ai');
+const add=(t,w)=>{const d=document.createElement('div');d.className='m '+w;d.innerHTML=t;log.append(d);log.scrollTop=log.scrollHeight;return d;};
+const H=[],P=location.search.indexOf('preview=1')>-1?'?preview=1':'';
+function reply(q){add(q.replace(/</g,'&lt;'),'me');H.push({role:'user',content:q});const t=add('<span class="typing"><i></i><i></i><i></i></span>','bot');
+ const local=()=>{const hit=A.find(([r])=>r.test(q));return hit?hit[1]:"Good question! I'll pass it to the team and they'll text you back today. What's the best number to reach you on?";};
+ const show=a=>{t.textContent=a;H.push({role:'assistant',content:a});log.scrollTop=log.scrollHeight;};
+ const url=location.pathname.replace(/\/$/,'')+'/chat'+P;
+ if(!/^\/demo\//.test(location.pathname)){setTimeout(()=>show(local()),800);return;}
+ fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:H.slice(-12)})}).then(r=>r.ok?r.json():Promise.reject()).then(j=>show(j.reply||local())).catch(()=>show(local()));}
+const CH=['Kitchen hours','Book a table','Courtesy bus','Learn to bowl','Join the club'];
+document.getElementById('chips').innerHTML=CH.map(c=>'<button type="button">'+c+'</button>').join('');
+document.getElementById('chips').addEventListener('click',e=>{if(e.target.tagName==='BUTTON')reply(e.target.textContent);});
+let g=false;document.getElementById('aiBtn').addEventListener('click',()=>{ai.classList.toggle('open');if(!g){g=true;add("G'day! 👋 I'm the Bowlo's receptionist. I can book a table, sort the courtesy bus, find you a game of bowls or sign you up as a member. What can I do for you?",'bot');}});
+document.getElementById('aiX').addEventListener('click',()=>ai.classList.remove('open'));
+document.getElementById('aiForm').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('aiQ').value.trim();if(v){reply(v);document.getElementById('aiQ').value='';}});
+</script>
+<script src="https://www.studioflowandsystems.com/vendor/motion.js"></script>
+<script>
+(function(){const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;const hero=document.getElementById('hero');
+if(calm||!window.gsap){hero.classList.add('static');return;}
+const {gsap,ScrollTrigger}=window;gsap.registerPlugin(ScrollTrigger);ScrollTrigger.config({ignoreMobileResize:true});
+const mobile=matchMedia('(max-width:900px)').matches;
+document.querySelectorAll('.way,.g,.builder,.final,.mem,.rev').forEach(e=>{e.style.transition='none';e.classList.remove('rv');e.classList.add('in');e.style.transitionDelay='';});
+if(window.Lenis&&!mobile){const l=new Lenis({lerp:.09});l.on('scroll',ScrollTrigger.update);gsap.ticker.add(t=>l.raf(t*1000));gsap.ticker.lagSmoothing(0);
+ document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const t=document.querySelector(a.getAttribute('href'));if(t){e.preventDefault();l.scrollTo(t,{offset:-110});}}));}
+
+// ===== HERO: the bay → over Russell Island → down onto the green =====
+gsap.from('.ht1 .kick,.ht1 h1,.ht1 p',{y:50,opacity:0,duration:1.2,stagger:.12,ease:'expo.out',delay:.2});
+gsap.from('.l1 img',{scale:1.25,duration:2.4,ease:'expo.out'});
+const steps=[...document.querySelectorAll('.steps span')];const step=i=>steps.forEach((s,k)=>s.classList.toggle('on',k===i));
+const tl=gsap.timeline({defaults:{ease:'none'},scrollTrigger:{trigger:hero,start:'top top',end:'+=320%',scrub:1,pin:true,anticipatePin:1,
+ onUpdate:s=>step(s.progress<.34?0:s.progress<.7?1:2)}});
+tl.to('.l1 img',{scale:1.55,yPercent:4,duration:1.2},0)
+  .to('.ht1',{opacity:0,y:-60,duration:.35},.55)
+  .to('.cue',{opacity:0,duration:.2},.1)
+  .fromTo('.l2',{clipPath:'circle(0% at 58% 62%)'},{clipPath:'circle(150% at 58% 62%)',duration:.7,ease:'power2.in'},.75)
+  .fromTo('.l2 img',{scale:1.6},{scale:1.08,duration:.9,ease:'power2.out'},.75)
+  .fromTo('.ht2',{opacity:0,y:60},{opacity:1,y:0,duration:.35},1.35)
+  .to('.ht2',{opacity:0,y:-60,duration:.3},2.0)
+  .to('.l2 img',{scale:2.6,yPercent:6,duration:1.1,ease:'power2.in'},1.9)
+  .fromTo('.l3',{opacity:0},{opacity:1,duration:.4},2.6)
+  .fromTo('.l3 img',{scale:1.35},{scale:1,duration:1,ease:'power2.out'},2.6)
+  .fromTo('.ht3',{opacity:0,y:60},{opacity:1,y:0,duration:.4},3.05)
+  .fromTo('.jack',{opacity:0,scale:0},{opacity:1,scale:1,duration:.15},3.1)
+  .fromTo('.bowl',{opacity:1,x:0,y:0,rotate:0},{x:()=>innerWidth*.84+22,y:-28,rotate:900,duration:.9,ease:'power1.out'},3.2)
+  .to('.bowl',{y:0,duration:.25,ease:'sine.in'},3.85);
+
+// ways thrown in like bowls down the green
+gsap.fromTo('.way',{x:-160,rotate:i=>[-8,6,-5,7][i%4],opacity:0},{x:0,rotate:0,opacity:1,duration:1.2,clearProps:'transform',ease:'back.out(1.4)',stagger:.12,scrollTrigger:{trigger:'.ways',start:'top 85%',once:true}});
+// bowls words slide with scroll and skew with speed
+gsap.utils.toArray('.w-row').forEach(r=>{const d=+r.dataset.dir;gsap.fromTo(r,{xPercent:d>0?0:-30},{xPercent:d>0?-30:0,ease:'none',scrollTrigger:{trigger:'.words',start:'top bottom',end:'bottom top',scrub:.5}});});
+ScrollTrigger.create({trigger:'.words',start:'top bottom',end:'bottom top',onUpdate:s=>{const v=Math.max(-12,Math.min(12,s.getVelocity()/300));gsap.to('.w-row',{skewX:-v,duration:.3,overwrite:'auto'});gsap.to('.w-row',{skewX:0,duration:.8,delay:.3});}});
+// games roll in from the left like bowls, then settle
+gsap.fromTo('.g',{x:-220,rotate:-12,opacity:0},{x:0,rotate:0,opacity:1,duration:1.1,clearProps:'transform',ease:'expo.out',stagger:.09,scrollTrigger:{trigger:'.games',start:'top 85%',once:true}});
+gsap.utils.toArray('.g .mini').forEach(m=>gsap.to(m,{rotate:360,ease:'none',scrollTrigger:{trigger:m,start:'top bottom',end:'bottom top',scrub:true}}));
+// table builder pops, getting-here photos parallax and wipe
+gsap.fromTo('.builder',{scale:.86,rotate:3,opacity:0},{scale:1,rotate:0,opacity:1,duration:1.2,ease:'back.out(1.6)',scrollTrigger:{trigger:'.builder',start:'top 85%',once:true}});
+document.querySelectorAll('[data-par]').forEach(im=>gsap.fromTo(im,{yPercent:-(+im.dataset.par*60)},{yPercent:+im.dataset.par*40,ease:'none',scrollTrigger:{trigger:im.parentElement,start:'top bottom',end:'bottom top',scrub:true}}));
+gsap.fromTo('.h-img .a',{clipPath:'inset(0 100% 0 0 round 28px)'},{clipPath:'inset(0 0% 0 0 round 28px)',ease:'none',scrollTrigger:{trigger:'.h-img',start:'top 85%',end:'top 35%',scrub:.6}});
+gsap.fromTo('.h-img .b',{y:120,rotate:6,opacity:0},{y:0,rotate:0,opacity:1,duration:1.2,ease:'back.out(1.5)',scrollTrigger:{trigger:'.h-img',start:'top 60%',once:true}});
+gsap.fromTo('.c-wide',{clipPath:'inset(8% 10% 8% 10% round 34px)'},{clipPath:'inset(0% 0% 0% 0% round 34px)',ease:'none',scrollTrigger:{trigger:'.c-wide',start:'top 90%',end:'top 30%',scrub:.6}});
+gsap.fromTo('.stats div',{y:40,opacity:0},{y:0,opacity:1,stagger:.1,duration:.9,ease:'back.out(2)',scrollTrigger:{trigger:'.stats',start:'top 90%',once:true}});
+gsap.fromTo('.ticks li',{x:-40,opacity:0},{x:0,opacity:1,stagger:.1,duration:.8,ease:'back.out(2)',scrollTrigger:{trigger:'.ticks',start:'top 85%',once:true}});
+gsap.fromTo('.rev',{y:80,rotate:i=>[-3,2,-2][i%3],opacity:0},{y:0,rotate:0,opacity:1,stagger:.12,duration:1,ease:'back.out(1.4)',scrollTrigger:{trigger:'.revs',start:'top 85%',once:true}});
+gsap.fromTo('.mem',{y:90,opacity:0},{y:0,opacity:1,stagger:.15,duration:1.1,ease:'expo.out',scrollTrigger:{trigger:'.m-grid',start:'top 85%',once:true}});
+gsap.utils.toArray('.mem .big').forEach(m=>gsap.to(m,{rotate:200,ease:'none',scrollTrigger:{trigger:m,start:'top bottom',end:'bottom top',scrub:true}}));
+gsap.fromTo('.final',{scale:.9,opacity:0},{scale:1,opacity:1,duration:1.2,ease:'expo.out',scrollTrigger:{trigger:'.final',start:'top 88%',once:true}});
+
+// ===== growth pack =====
+gsap.fromTo('.mod',{y:90,opacity:0,rotateX:-12,transformPerspective:900},{y:0,opacity:1,rotateX:0,duration:1.1,clearProps:'transform',ease:'expo.out',stagger:.08,scrollTrigger:{trigger:'.mods',start:'top 85%',once:true}});
+ScrollTrigger.create({trigger:'.gp-score',start:'top 85%',once:true,onEnter:()=>{gsap.to('.ring .fg',{strokeDashoffset:0,duration:1.6,ease:'power3.out'});const o={n:0};gsap.to(o,{n:6,duration:1.4,ease:'power2.out',onUpdate:()=>document.getElementById('ringN').textContent=Math.round(o.n)});}});
+gsap.to('.steps-f .line i',{scaleX:1,ease:'none',scrollTrigger:{trigger:'.flow',start:'top 75%',end:'bottom 55%',scrub:.6}});
+gsap.fromTo('.sf',{y:30,opacity:0},{y:0,opacity:1,stagger:.12,duration:.8,ease:'back.out(2)',scrollTrigger:{trigger:'.flow',start:'top 80%',once:true}});
+gsap.fromTo('.pj',{y:120,rotate:i=>[-4,2,-3][i%3],opacity:0},{y:0,rotate:0,opacity:1,stagger:.12,duration:1.1,clearProps:'transform',ease:'back.out(1.3)',scrollTrigger:{trigger:'.proj',start:'top 85%',once:true}});
+document.querySelectorAll('.mod').forEach(m=>m.addEventListener('pointermove',e=>{const r=m.getBoundingClientRect();m.style.setProperty('--mx',((e.clientX-r.left)/r.width*100)+'%');}));
+// magnetic buttons
+if(!mobile)document.querySelectorAll('.btn').forEach(b=>{const qx=gsap.quickTo(b,'x',{duration:.5,ease:'power3'}),qy=gsap.quickTo(b,'y',{duration:.5,ease:'power3'});b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect();qx((e.clientX-r.left-r.width/2)*.25);qy((e.clientY-r.top-r.height/2)*.35);});b.addEventListener('pointerleave',()=>{qx(0);qy(0);});});
+// bowls roll out when a table is booked
+document.getElementById('table').addEventListener('submit',()=>{const b=document.querySelector('#table button[type=submit]').getBoundingClientRect(),cols=['#b3172f','#14502a','#e9b949','#1b1b1b','#2b6cb0'];
+ for(let i=0;i<34;i++){const c=document.createElement('i');c.className='bowl-bit';c.style.background=cols[i%5];c.style.left=(b.left+b.width/2)+'px';c.style.top=(b.top)+'px';document.body.append(c);
+  gsap.to(c,{x:gsap.utils.random(-300,300),y:gsap.utils.random(-300,-60),duration:gsap.utils.random(.8,1.3),ease:'power2.out'});
+  gsap.to(c,{y:'+=520',opacity:0,duration:1.4,delay:1,ease:'power1.in',onComplete:()=>c.remove()});}});
+addEventListener('load',()=>ScrollTrigger.refresh());
+})();
+</script>
+</body></html>
