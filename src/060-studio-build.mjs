@@ -111,7 +111,7 @@ async function sbSave(env, slug, draft, html, review, costAud, { manual = false,
   const rec = { cost_aud: total, photos: (draft.photos || []).map((x) => ({ real: x.real, source: x.source || null })), name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review, lead_id: draft.lead_id, built_by: by };
   await secPut(env, "sbuild:" + slug, rec);
   const idx = (await sbIndex(env)).filter((x) => x.slug !== slug);
-  idx.unshift({ slug, name: draft.name, website: draft.website, status: "built", at: rec.built_at, lead_id: draft.lead_id, scores: rec.review?.scores || null, cost_aud: total, real_photos: (draft.photos || []).filter((x) => x.real).length, concept_photos: (draft.photos || []).filter((x) => !x.real).length, demo_token: draft.demo_token || null });
+  idx.unshift({ slug, name: draft.name, website: draft.website, status: "built", built_by: by, at: rec.built_at, lead_id: draft.lead_id, scores: rec.review?.scores || null, cost_aud: total, real_photos: (draft.photos || []).filter((x) => x.real).length, concept_photos: (draft.photos || []).filter((x) => !x.real).length, demo_token: draft.demo_token || null });
   await secPut(env, SB_INDEX, idx.slice(0, 80));
   await audit(env, { actor: "Studio AI Command", action: "studio_build", target_type: "demo", target_id: slug, summary: "Studio build: " + draft.name }).catch(() => {});
   const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
@@ -210,9 +210,10 @@ async function sbPhotos(env, slug) {
 }
 // Cost of a call in AUD (Opus for the page, Sonnet and Haiku for the rest); rates can be overridden in settings.
 function sbUsageAud(u, tier) {
+  // v175 exact model prices (Opus 5.5 for the page, the design model and Haiku 5.5 for the rest).
   if (!u) return 0;
-  const R = { build: [5, 25], smart: [3, 15], fast: [1, 5] }[tier] || [3, 15];
-  return ((u.input_tokens || 0) * R[0] + (u.cache_creation_input_tokens || 0) * R[0] * 1.25 + (u.cache_read_input_tokens || 0) * R[0] * 0.1 + (u.output_tokens || 0) * R[1]) / 1e6 * 1.55;
+  const model = tier === "build" ? "claude-opus-5-5" : tier === "fast" ? "claude-haiku-5-5" : "claude-sonnet-5-5";
+  return meterCost(model, u).usd * 1.55;
 }
 
 // ── v165 Budget: a monthly cap on automatic Studio builds (Ty's own builds from the form always run, and count). ──

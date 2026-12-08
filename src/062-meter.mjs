@@ -1,0 +1,172 @@
+// v175 Exact AI cost meter. Every call to Claude (and OpenAI images, Google Places) is metered where it happens, at
+// the published price for the exact model used: input, output, 5-minute and 1-hour cache writes, cache reads, web
+// searches, and Haiku's long-prompt rate. Each call is tagged with the job that made it (lead finding, leak report,
+// Studio build, chat…) from the code path, so cost per lead, per demo and per reply are real, not estimates.
+// Prices: USD per million tokens, from Anthropic's pricing page (checked 9 Dec 2026). Ty can override any of them
+// in Settings (pricing.models). Images and Places are per-call estimates, reconciled monthly with the billed totals.
+var METER_PRICES = [
+  [/fable-5-2|mythos-5-2/, { in: 8, out: 40, w5: 10, w1: 16, hit: 0.2 }],
+  [/fable-5-1|mythos-5-1|fable-5(?!-)|mythos-5(?!-)/, { in: 10, out: 50, w5: 12.5, w1: 20, hit: 0.25 }],
+  [/opus-5-5/, { in: 4, out: 20, w5: 5, w1: 8, hit: 0.2 }],
+  [/sonnet-5-5/, { in: 2, out: 10, w5: 2.5, w1: 4, hit: 0.1 }],
+  [/haiku-5-5/, { in: 0.1, out: 0.5, w5: 0.125, w1: 0.2, hit: 0.01, long: { in: 0.5, out: 2.5, w5: 0.625, w1: 1, hit: 0.05 } }],
+  [/opus-5(?!-5)|opus-4-[5-8]/, { in: 5, out: 25, w5: 6.25, w1: 10, hit: 0.5 }],
+  [/sonnet-5(?!-5)/, { in: 2, out: 10, w5: 2.5, w1: 4, hit: 0.2 }],
+  [/opus-4(?:-1|-0|$|-2025)|opus-4(?!-)/, { in: 15, out: 75, w5: 18.75, w1: 30, hit: 1.5 }],
+  [/sonnet-4|sonnet-3/, { in: 3, out: 15, w5: 3.75, w1: 6, hit: 0.3 }],
+  [/haiku-4-5/, { in: 1, out: 5, w5: 1.25, w1: 2, hit: 0.1 }]
+];
+var METER_WEB_SEARCH_USD = 10 / 1000;
+function meterRates(model, settings) {
+  const m = String(model || "").toLowerCase();
+  const own = settings?.pricing?.models && settings.pricing.models[m];
+  if (own && +own.in >= 0 && +own.out >= 0) return { in: +own.in, out: +own.out, w5: +own.w5 || +own.in * 1.25, w1: +own.w1 || +own.in * 2, hit: +own.hit || +own.in * 0.1, custom: true };
+  const hit = METER_PRICES.find(([re]) => re.test(m));
+  return hit ? hit[1] : { ...METER_PRICES[8][1], unknown: true };
+}
+// The exact USD cost of one Messages API response.
+function meterCost(model, u, settings) {
+  if (!u) return { usd: 0 };
+  let r = meterRates(model, settings);
+  const cc = u.cache_creation || {};
+  const w1 = +cc.ephemeral_1h_input_tokens || 0;
+  const w5 = cc.ephemeral_5m_input_tokens != null ? +cc.ephemeral_5m_input_tokens || 0 : Math.max(0, (+u.cache_creation_input_tokens || 0) - w1);
+  const inp = +u.input_tokens || 0, out = +u.output_tokens || 0, hit = +u.cache_read_input_tokens || 0;
+  if (r.long && inp + w5 + w1 + hit > 1e5) r = { ...r, ...r.long };
+  const searches = +(u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
+  const usd = (inp * r.in + out * r.out + w5 * r.w5 + w1 * r.w1 + hit * r.hit) / 1e6 + searches * METER_WEB_SEARCH_USD;
+  return { usd, inp, out, w5, w1, hit, searches, fetches: +(u.server_tool_use && u.server_tool_use.web_fetch_requests) || 0, unknown: !!r.unknown };
+}
+// Which job made this call, read from the code path (innermost match wins).
+var METER_STAGES = [
+  [/\b(sbBuild|sbAsk|sbSave|brDeliver|brBackup)\b/, "studio_build", "head_of_sales"],
+  [/\bsbPhotos\b/, "studio_photos", "head_of_sales"],
+  [/\b(sbStart|packConceptBuild)\b/, "studio_research", "head_of_sales"],
+  [/\bbuildDemo\b/, "demo_research", "head_of_sales"],
+  [/\b(leakScan|leakFor\w*|scanV2|siteScan)\b/i, "leak_report", "head_of_sales"],
+  [/\b(wsd\w+|demoDirector\w*)\b/, "template_demo", "head_of_sales"],
+  [/\b(finder\w*|idealClient\w*|hunt\w*|prospectHunt\w*|nosite\w*|noSite\w*|findBusinesses\w*)\b/i, "lead_finding", "head_of_sales"],
+  [/\b(ah[A-Z]\w*)\b/, "after_hours", "head_of_sales"],
+  [/\b(outreach\w*|campaign\w*|enrol\w*|dm[A-Z]\w*|writeEmail\w*|coldEmail\w*|sequence\w*)\b/, "outreach_writing", "head_of_sales"],
+  [/\b(siteDemoChat|demoChat\w*|widget\w*|receptionist\w*)\b/i, "receptionist", "head_of_sales"],
+  [/\b(reply\w*|inbox\w*|draftReply\w*)\b/i, "replies", "head_of_sales"],
+  [/\b(commandChat)\b/, "command_chat", "chief_of_staff"],
+  [/\b(agResearchOne|agTick)\b/, "background_jobs", "chief_of_staff"],
+  [/\b(macStep|macClaude)\b/, "mac_control", "chief_of_staff"],
+  [/\b(sct\w+|scCheck|scRun\w*)\b/, "client_care", "chief_of_staff"],
+  [/\b(brain\w*|learn\w*)\b/i, "learning", "chief_of_staff"]
+];
+function meterStage() {
+  const lim = Error.stackTraceLimit; Error.stackTraceLimit = 40;
+  const st = String(new Error().stack || ""); Error.stackTraceLimit = lim;
+  const frames = st.split("\n").slice(2);
+  // The most specific job anywhere on the path wins (a Studio build's research counts as the Studio build).
+  let best = -1;
+  for (const f of frames) {
+    const fn = (f.match(/at (?:async )?([\w$.]+)/) || [])[1] || "";
+    if (!fn || /^(meter\w*|wrapped|fetch|callClaude|Object\.|Array\.|Promise\.)/.test(fn)) continue;
+    METER_STAGES.forEach(([re], i) => { if (re.test(fn) && (best < 0 || i < best)) best = i; });
+  }
+  return best >= 0 ? { stage: METER_STAGES[best][1], dept: METER_STAGES[best][2] } : { stage: "other", dept: "chief_of_staff" };
+}
+var METER_Q = [];
+function meterPush(rec) { METER_Q.push(rec); if (METER_Q.length > 400) METER_Q.splice(0, METER_Q.length - 400); globalThis.__sfMeterP = meterDrain(); }
+async function meterDrain() {
+  const env = globalThis.__sfMeterEnv;
+  if (!env || !METER_Q.length) return;
+  const rows = METER_Q.splice(0);
+  const settings = await getSettings(env).catch(() => ({}));
+  const fx = +(settings?.pricing?.usd_aud) > 0.5 ? +settings.pricing.usd_aud : 1.55;
+  try {
+    await insert(env, "team_usage", rows.map((r) => ({ department: r.dept, source: "meter:" + r.stage, model: r.model, calls: 1, input_tokens: r.inp || 0, output_tokens: r.out || 0, cache_write_tokens: (r.w5 || 0) + (r.w1 || 0), cache_read_tokens: r.hit || 0, web_searches: r.searches || 0, cost_usd: Math.round(r.usd * 1e6) / 1e6, cost_aud: Math.round(r.usd * fx * 1e6) / 1e6, prospects: 0, enrols: 0 })));
+  } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); }
+}
+// Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
+function meterInstall(env, ctx) {
+  globalThis.__sfMeterEnv = env;
+  if (globalThis.__sfMeterOn) return;
+  globalThis.__sfMeterOn = true;
+  // fetch may be a plain value (Workers) or an accessor (a test harness): call through whichever is there.
+  const desc = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  const acc = desc && desc.get && desc.set;
+  const plain = globalThis.fetch;
+  const orig = acc ? (i, o) => desc.get.call(globalThis)(i, o) : plain;
+  const meterFetch = async function meterFetch(input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const isClaude = /anthropic/.test(url) && /\/v1\/messages(\?|$)/.test(url) && !/count_tokens|batches/.test(url);
+    const isImg = /api\.openai\.com\/v1\/images\/(generations|edits)/.test(url);
+    const isPlaces = /places\.googleapis\.com/.test(url);
+    if (!isClaude && !isImg && !isPlaces) return orig(input, init);
+    const who = meterStage();
+    let model = "";
+    try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
+    const res = await orig(input, init);
+    try {
+      if (isClaude && res.ok && !/event-stream/.test(res.headers.get("content-type") || "")) {
+        const d = await res.clone().json();
+        const c = meterCost(d.model || model, d.usage);
+        meterPush({ ...who, model: d.model || model, ...c });
+      } else if (isImg && res.ok) {
+        const d = await res.clone().json().catch(() => ({}));
+        const n = Math.max(1, (d.data || []).length);
+        meterPush({ ...who, model: model || "openai-image", usd: n * (+globalThis.__sfMeterEnv?.IMAGE_COST_USD || 0.04), stage: who.stage === "other" ? "images" : who.stage });
+      } else if (isPlaces && res.ok) {
+        meterPush({ ...who, model: "google-places", usd: +globalThis.__sfMeterEnv?.PLACES_COST_USD || 0.032 });
+      }
+    } catch {}
+    return res;
+  };
+  if (acc) Object.defineProperty(globalThis, "fetch", { configurable: true, get: () => meterFetch, set: (f) => desc.set.call(globalThis, f) });
+  else globalThis.fetch = meterFetch;
+}
+// Write anything still waiting once a request, cron run or queue batch is done.
+function meterSettle(ctx) { if (ctx && ctx.waitUntil) ctx.waitUntil((async () => { await (globalThis.__sfMeterP || null); await meterDrain(); })().catch(() => {})); }
+
+// v175 The exact view: by model (tokens and the rates used), by job, cost per lead at each step, Studio builds by who
+// built them, and a check against what Anthropic actually billed (when the Admin key is set).
+var METER_FINDING = ["lead_finding", "leak_report", "demo_research", "after_hours"];
+async function meterBreakdown(env, settings, usage, funnel, since, pr) {
+  const rows = usage.filter((r) => String(r.source || "").startsWith("meter:"));
+  if (!rows.length) return { on: true, rows: 0, note: "The meter has just been switched on. Exact figures build up from here." };
+  const first = rows.reduce((a, r) => (r.created_at && r.created_at < a ? r.created_at : a), new Date().toISOString());
+  const byModel = {}, byStage = {};
+  for (const r of rows) {
+    const m = r.model || "unknown", st = String(r.source).slice(6);
+    const b = (byModel[m] ||= { calls: 0, input: 0, output: 0, cache_write: 0, cache_read: 0, web_searches: 0, usd: 0, aud: 0 });
+    b.calls += r.calls || 1; b.input += r.input_tokens || 0; b.output += r.output_tokens || 0; b.cache_write += r.cache_write_tokens || 0; b.cache_read += r.cache_read_tokens || 0; b.web_searches += r.web_searches || 0; b.usd += +r.cost_usd || 0; b.aud += +r.cost_aud || 0;
+    const s = (byStage[st] ||= { calls: 0, aud: 0, usd: 0 });
+    s.calls += r.calls || 1; s.aud += +r.cost_aud || 0; s.usd += +r.cost_usd || 0;
+  }
+  for (const [m, b] of Object.entries(byModel)) { const rt = /claude/.test(m) ? meterRates(m, settings) : null; b.rates = rt ? { input: rt.in, output: rt.out, cache_write_5m: rt.w5, cache_write_1h: rt.w1, cache_read: rt.hit } : null; b.usd = round(b.usd, 4); b.aud = round(b.aud, 4); }
+  for (const s of Object.values(byStage)) { s.aud = round(s.aud, 4); s.usd = round(s.usd, 4); }
+  const aud = (names) => names.reduce((a, n) => a + ((byStage[n] && byStage[n].aud) || 0), 0);
+  const totalAud = Object.values(byStage).reduce((a, s) => a + s.aud, 0);
+  const acqAud = rows.filter(isAcq).reduce((a, r) => a + (+r.cost_aud || 0), 0);
+  const per = (v, n) => (n ? round(v / n, 4) : null);
+  const idx = await sbIndex(env).catch(() => []);
+  const built = idx.filter((x) => x.status === "built" && x.at >= since);
+  for (const x of built) if (!x.built_by) { const rec = await secGet(env, "sbuild:" + x.slug).catch(() => null); x.built_by = (rec && rec.built_by) || "api"; }
+  const claude = built.filter((x) => x.built_by === "claude"), api = built.filter((x) => x.built_by !== "claude");
+  const avg = (a) => (a.length ? round(a.reduce((s, x) => s + (+x.cost_aud || 0), 0) / a.length, 2) : null);
+  let billed = null;
+  if (env.ANTHROPIC_ADMIN_KEY && typeof plAnthropic === "function") {
+    const b = await plAnthropic(env, new Date(first), new Date()).catch(() => null);
+    const metAnth = rows.filter((r) => /claude/.test(r.model || "")).reduce((a, r) => a + (+r.cost_usd || 0), 0);
+    if (b != null) billed = { anthropic_usd: b, metered_usd: round(metAnth, 2), coverage: b ? Math.round((metAnth / b) * 100) : null, since: first };
+  }
+  return {
+    on: true, since: first, rows: rows.length,
+    total_aud: round(totalAud, 2), acquisition_aud: round(acqAud, 2), usd_aud: pr.usd_aud,
+    by_model: byModel, by_stage: byStage,
+    per_lead: {
+      finding_per_researched_lead: per(aud(METER_FINDING), funnel.researched),
+      outreach_per_contacted: per(aud(["outreach_writing"]), funnel.enrolled),
+      acquisition_per_researched_lead: per(acqAud, funnel.researched),
+      acquisition_per_reply: per(acqAud, funnel.replied),
+      acquisition_per_booked_call: per(acqAud, funnel.booked),
+      acquisition_per_client: per(acqAud, funnel.won)
+    },
+    studio_builds: { by_claude: claude.length, by_api: api.length, claude_avg_aud: avg(claude), api_avg_aud: avg(api), note: "Claude builds use Ty's subscription: the page itself costs nothing extra, only Command's research and photos." },
+    billed
+  };
+}

@@ -38,7 +38,10 @@ var round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 async function logUsage(env, settings, { department, source, model: model2, usage, prospects = [], enrols = 0 }) {
   if (!usage || !usage.calls) return null;
   const pr = pricing(settings);
-  const c = costOf(usage, pr);
+  // v175 the meter records the exact cost of every call; this row keeps the counts (and per-lead shares, now at the
+  // model's real price) but carries no cost of its own, so nothing is counted twice.
+  const metered = !!globalThis.__sfMeterOn;
+  const c = metered ? meterUsageCost(model2, usage, settings, pr) : costOf(usage, pr);
   const ids = [...new Set(prospects.filter(Boolean))];
   try {
     await insert(env, "team_usage", [{
@@ -51,8 +54,8 @@ async function logUsage(env, settings, { department, source, model: model2, usag
       cache_write_tokens: usage.cache_write,
       cache_read_tokens: usage.cache_read,
       web_searches: usage.web_searches,
-      cost_usd: c.usd,
-      cost_aud: c.aud,
+      cost_usd: metered ? 0 : c.usd,
+      cost_aud: metered ? 0 : c.aud,
       prospects: ids.length,
       enrols
     }]);
@@ -71,6 +74,11 @@ async function logUsage(env, settings, { department, source, model: model2, usag
   }
   return c;
 }
+// v175 the same usage priced at the exact model's rates (cache writes taken as 5-minute writes).
+function meterUsageCost(model, u, settings, pr) {
+  const r = meterCost(model, { input_tokens: u.input, output_tokens: u.output, cache_creation_input_tokens: u.cache_write, cache_read_input_tokens: u.cache_read, server_tool_use: { web_search_requests: u.web_searches } }, settings);
+  return { usd: round(r.usd, 4), aud: round(r.usd * pr.usd_aud, 4) };
+}
 var ACQUISITION_SOURCES = /* @__PURE__ */ new Set(["prospect_hunt", "import_review", "reply_watch", "sales_am", "sales_pm"]);
 var isAcq = (r) => r.department === "head_of_sales" || ACQUISITION_SOURCES.has(r.source);
 async function costSummary(env, settings, days = 30) {
@@ -78,7 +86,7 @@ async function costSummary(env, settings, days = 30) {
   const since = new Date(Date.now() - days * 864e5).toISOString();
   let usage = [], table = true;
   try {
-    usage = await select(env, "team_usage", `created_at=gte.${enc(since)}&select=department,source,calls,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,web_searches,cost_aud,prospects,created_at&order=created_at.desc&limit=5000`);
+    usage = await select(env, "team_usage", `created_at=gte.${enc(since)}&select=department,source,model,cost_usd,calls,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,web_searches,cost_aud,prospects,created_at&order=created_at.desc&limit=5000`);
   } catch {
     table = false;
   }
@@ -129,7 +137,8 @@ async function costSummary(env, settings, days = 30) {
     funnel,
     cost_per: { researched_lead: per(funnel.researched), enrolment: per(funnel.enrolled), reply: per(funnel.replied), booked_call: per(funnel.booked), client_won: per(funnel.won) },
     by_source: bySource,
-    note: "AI and sending costs only (not your software subscriptions or your time). Prices are estimates you can edit; check them against your Anthropic invoice."
+    exact: await meterBreakdown(env, settings, usage, funnel, since, pr).catch((e) => ({ error: String(e.message).slice(0, 160) })),
+    note: "AI and sending costs only (not your software subscriptions or your time). Since v175 every Claude call is metered at the exact price of the model used."
   };
 }
 

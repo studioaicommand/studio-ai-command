@@ -67,5 +67,9 @@ const nf = await w.fetch(new Request(O + "/demo/not-a-real-build"), env, { waitU
 assert(nf.status === 404 || nf.status === 302 || nf.status === 200 && !/Mes Cheveux/.test(await nf.text()), "Unknown names don't show anything");
 const src = (await import("fs")).readFileSync(W, "utf8");
 assert(/Built like Claude builds/.test(src) && !/Built for Mat’s referrals/.test(src) && /long === 'xl'/.test(src), "The section is renamed and the app waits long enough for a build");
+await new Promise((r) => setTimeout(r, 50));
+const tags = new Set((DB.team_usage || []).filter((r) => String(r.source).startsWith("meter:")).map((r) => r.source));
+console.error("meter tags:", [...tags].join(", "));
+assert(tags.has("meter:studio_build") && tags.has("meter:studio_photos"), "v175: the build's costs are tagged to the Studio build and its photos");
 console.log("v164 Studio builds: all passed");
 process.exit(0);

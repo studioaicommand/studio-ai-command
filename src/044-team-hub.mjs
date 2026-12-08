@@ -1461,7 +1461,7 @@ async function inboxReview(env, contactId, settings) {
   return { queued: true, review: true };
 }
 
-return { TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic };
+return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic };
 })();
 // ── end Executive Team ──
 

@@ -2884,7 +2884,7 @@ async function wsdImagesFixV58(env, spec, { name, industry, area, website, origi
   const n = made.filter(Boolean).length;
   if (n) {
     spec.ai_images = n;
-    await insert(env, "team_usage", [{ department: "head_of_marketing", source: "demo_images", model: made.find(Boolean).model, calls: n, cost_usd: +(n * 0.03).toFixed(3), cost_aud: +(n * 0.046).toFixed(3) }]).catch(() => {});
+    await insert(env, "team_usage", [{ department: "head_of_marketing", source: "demo_images", model: made.find(Boolean).model, calls: n, cost_usd: globalThis.__sfMeterOn ? 0 : +(n * 0.03).toFixed(3), cost_aud: globalThis.__sfMeterOn ? 0 : +(n * 0.046).toFixed(3) }]).catch(() => {});
   }
   return { removed: bad.size, generated: n };
 }
@@ -3639,7 +3639,7 @@ async function wsdImagesFix(env, spec, { name, industry, area, website, origin }
   const n = made.filter(Boolean).length;
   if (n) {
     spec.ai_images = (+spec.ai_images || 0) + n;
-    await insert(env, "team_usage", [{ department: "head_of_marketing", source: "demo_images", model: made.find(Boolean).model, calls: n, cost_usd: +(n * 0.03).toFixed(3), cost_aud: +(n * 0.046).toFixed(3) }]).catch(() => {});
+    await insert(env, "team_usage", [{ department: "head_of_marketing", source: "demo_images", model: made.find(Boolean).model, calls: n, cost_usd: globalThis.__sfMeterOn ? 0 : +(n * 0.03).toFixed(3), cost_aud: globalThis.__sfMeterOn ? 0 : +(n * 0.046).toFixed(3) }]).catch(() => {});
   }
   return { removed: bad.size, duplicates: dupes, generated: n };
 }

@@ -1148,11 +1148,14 @@ async function sfClientKeys(env) {
 }
 export default {
   ...SF_APP,
-  async scheduled(event, env, ctx) { aigInstall(env); env = await sfClientKeys(env); return SF_APP.scheduled(event, env, ctx); },
-  async queue(batch, env, ctx) { aigInstall(env); env = await sfClientKeys(env); return SF_APP.queue(batch, env, ctx); },
+  async scheduled(event, env, ctx) { meterInstall(env); aigInstall(env); env = await sfClientKeys(env); globalThis.__sfMeterEnv = teamEnv(env); try { return await SF_APP.scheduled(event, env, ctx); } finally { meterSettle(ctx); } },
+  async queue(batch, env, ctx) { meterInstall(env); aigInstall(env); env = await sfClientKeys(env); globalThis.__sfMeterEnv = teamEnv(env); try { return await SF_APP.queue(batch, env, ctx); } finally { meterSettle(ctx); } },
   async fetch(request, env, ctx) {
+    meterInstall(env);
     aigInstall(env);
     env = await sfClientKeys(env);
+    globalThis.__sfMeterEnv = teamEnv(env);
+    meterSettle(ctx);
     globalThis.__SF_TRANSCRIBE = env.TRANSCRIBE_MODEL || "";
     if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
     if (await sfRateLimited(request).catch(() => false)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "Too many requests. Please wait a few minutes and try again." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "600" } }), request);

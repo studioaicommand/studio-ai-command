@@ -1426,6 +1426,23 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         '</div></section><section class="card c5"><h3>Prices used</h3><p class="mu xs">Edit these to match your Anthropic invoice.</p><div class="stack sm" style="margin-top:10px">' +
         [["Input, per 1M tokens (USD)", pr.input_per_m], ["Output, per 1M tokens (USD)", pr.output_per_m], ["Web search, per 1,000 (USD)", pr.web_search_per_k], ["USD \u2192 AUD", pr.usd_aud], ["Per email sent (AUD)", pr.email_aud]].map(([l, v]) => '<div class="row sp"><span class="mu">' + l + '</span><b class="pv">' + esc(v) + "</b></div>").join("") +
         '</div><div class="row" style="margin-top:14px"><button class="btn sm" id="cPr">' + ic("sliders") + 'Edit prices</button></div><p class="mu2 xs" style="margin-top:12px">' + esc(C.note || "") + "</p></section></div>";
+      // v175 exact costs from the meter
+      const X = C.exact || {};
+      const m4 = (v) => (v == null ? "\u2013" : "$" + Number(v).toFixed(v < 0.1 ? 4 : v < 10 ? 2 : 0));
+      const nf = (v) => Number(v || 0).toLocaleString();
+      if (X.rows) {
+        const P = X.per_lead || {}, S = X.studio_builds || {}, B = X.billed;
+        const tile = (l, v, sub) => '<div class="c2 card cost"><div class="lab">' + l + '</div><b class="pv">' + m4(v) + '</b><div class="mu sm">' + sub + '</div></div>';
+        body.insertAdjacentHTML("beforeend", '<h2 style="margin:22px 0 10px">Exact AI costs</h2><p class="mu sm" style="margin-bottom:12px">Every Claude call metered at the published price of the exact model used, since ' + esc(new Date(X.since).toLocaleDateString("en-AU", { day: "numeric", month: "short" })) + ' (' + nf(X.rows) + ' calls). Amounts in AUD at ' + esc(X.usd_aud) + ' per US dollar.</p>' +
+          '<div class="grid">' + tile("All AI", X.total_aud, "total") + tile("Per lead found", P.finding_per_researched_lead, "finding + report + demo prep") + tile("Writing, per lead contacted", P.outreach_per_contacted, "outreach writing") + tile("Per reply", P.acquisition_per_reply, "all sales AI") + tile("Per booked call", P.acquisition_per_booked_call, "all sales AI") + tile("Per client", P.acquisition_per_client, "all sales AI") + '</div>' +
+          '<div class="grid" style="margin-top:14px"><section class="card c7"><h3>By model</h3><div class="stack sm" style="margin-top:10px">' +
+          Object.entries(X.by_model || {}).sort((a, b) => b[1].aud - a[1].aud).map(([k, v]) => '<div class="item"><div class="row sp"><b>' + esc(k) + '</b><b>' + m4(v.aud) + '</b></div><div class="mu xs">' + nf(v.calls) + ' calls \u00b7 ' + nf(v.input) + ' in \u00b7 ' + nf(v.output) + ' out \u00b7 ' + nf(v.cache_write) + ' cache written \u00b7 ' + nf(v.cache_read) + ' cache read' + (v.web_searches ? ' \u00b7 ' + nf(v.web_searches) + ' web searches' : '') + '</div>' + (v.rates ? '<div class="mu2 xs">US$ per 1M tokens: ' + v.rates.input + ' in, ' + v.rates.output + ' out, ' + v.rates.cache_write_5m + ' cache write, ' + v.rates.cache_read + ' cache read</div>' : '') + '</div>').join('') +
+          '</div></section><section class="card c5"><h3>By job</h3><div class="stack sm" style="margin-top:10px">' +
+          Object.entries(X.by_stage || {}).sort((a, b) => b[1].aud - a[1].aud).map(([k, v]) => '<div class="row sp sm"><span>' + esc(k.replace(/_/g, " ")) + ' <span class="mu2">\u00b7 ' + nf(v.calls) + ' calls</span></span><b>' + m4(v.aud) + '</b></div>').join('') +
+          '</div><p class="sm" style="margin-top:14px"><b>Studio builds:</b> ' + esc(S.by_claude || 0) + ' by Claude on your subscription' + (S.claude_avg_aud != null ? ' (avg ' + m4(S.claude_avg_aud) + ' for research and photos)' : '') + ', ' + esc(S.by_api || 0) + ' by Command' + (S.api_avg_aud != null ? ' (avg ' + m4(S.api_avg_aud) + ' each)' : '') + '.</p>' +
+          (B ? '<p class="sm" style="margin-top:8px"><b>Check against Anthropic:</b> billed US$' + esc(B.anthropic_usd) + ', metered US$' + esc(B.metered_usd) + (B.coverage != null ? ' (' + esc(B.coverage) + '% matched)' : '') + '.</p>' : '<p class="mu xs" style="margin-top:8px">Add an Anthropic Admin key to check these against what Anthropic actually billed.</p>') +
+          '</section></div>');
+      } else if (X.on) body.insertAdjacentHTML("beforeend", '<p class="mu sm" style="margin-top:18px">' + esc(X.note || "The exact cost meter is on. Figures build up from here.") + '</p>');
       $("#cPr", body).onclick = async () => {
         const v = await modal({ title: "Prices for cost tracking", ok: "Save", fields: [
           { id: "input_per_m", label: "Input, USD per 1M tokens", type: "number", value: pr.input_per_m, step: 0.01 },
