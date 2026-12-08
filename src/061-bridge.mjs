@@ -74,6 +74,7 @@ async function brDeliver(env, b) {
 // After a page is ready (from Claude or the backup): link it to their pack, send the concept-ready email, tell Ty.
 async function brFinish(env, it, r, by) {
   await secPut(env, "packbuild:" + it.token, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud, slug: r.slug, studio: true, by });
+  if (it.manual) { await notify(env, "\u2728 <b>Upgraded " + esc(it.name) + "</b> (by " + by + ", " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ").\n" + esc(r.preview)).catch(() => {}); return; }
   const act = await sbFollowup(env, { p: it.p, name: it.name, url: r.url }).catch(() => null);
   await notify(env, "\u{1F3E0} <b>" + esc(it.name) + " opened their Growth Pack, so their homepage concept is built</b> (by " + by + ", " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + (r.cost_aud ? ", $" + r.cost_aud.toFixed(2) : "") + ").\n" + esc(r.preview) + (act ? (act.status === "done" ? "\nThe “your concept is ready” email went to them automatically." : "\nThe “your concept is ready” email goes out automatically at 7am.") : "") + (it.p && it.p.phone ? "\nGood moment to call: " + esc(it.p.phone) : "")).catch(() => {});
 }
@@ -85,7 +86,7 @@ async function brBackup(env) {
   const h = brisbaneNow().hour;
   if (h < 9 || h >= 22) return 0;
   const q = await brQueue(env);
-  const late = q.filter((x) => Date.now() - Date.parse(x.at || 0) > win).slice(0, 2);
+  const late = q.filter((x) => !x.manual && Date.now() - Date.parse(x.at || 0) > win).slice(0, 2);
   let n = 0;
   for (const it of late) {
     await brSave(env, (await brQueue(env)).filter((x) => x.slug !== it.slug));

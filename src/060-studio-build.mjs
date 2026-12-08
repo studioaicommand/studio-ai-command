@@ -295,11 +295,12 @@ async function sbUpgradeDrafts(env) {
   let i = 0;
   for (const it of todo) {
     await secPut(env, "packbuild:" + it.token, { status: "requested", at: new Date().toISOString(), manual: true });
-    await env.COMMAND_QUEUE.send({ kind: "pack_concept", token: it.token, manual: true }, { delaySeconds: Math.min(43200, i * 420) });
+    await env.COMMAND_QUEUE.send({ kind: "pack_concept", token: it.token, manual: true }, { delaySeconds: Math.min(43200, i * (((await sbBudget(env).catch(() => ({}))).builder || "claude") === "claude" ? 90 : 420)) });
     i++;
   }
   await audit(env, { actor: "owner", action: "studio_upgrade_drafts", target_type: "demos", target_id: "drafts", summary: "Queued " + todo.length + " drafts for Studio builds" }).catch(() => {});
-  return { ok: true, queued: todo.length, names: todo.map((x) => x.name), minutes: todo.length * 7, note: "One every 7 minutes; each link comes to Telegram as it's done." };
+  const viaClaude = ((await sbBudget(env).catch(() => ({}))).builder || "claude") === "claude";
+  return { ok: true, queued: todo.length, names: todo.map((x) => x.name), via: viaClaude ? "Claude (Ty's subscription)" : "Command (API)", note: viaClaude ? "Each is researched (about 1.5 minutes apart), then written by Claude in its hourly runs, 7am to 8pm, up to 6 an hour. Each link comes to Telegram. Nothing is sent to the businesses." : "One every 7 minutes; each link comes to Telegram as it's done." };
 }
 
 // v170 Cancel queued draft upgrades (anything not built yet goes back to "build when they open it").

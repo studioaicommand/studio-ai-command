@@ -406,14 +406,14 @@ async function packConceptBuild(env, token, { manual = false } = {}) {
     }
     // v171 Claude builds it (Ty's subscription): Command does the research and photos, then queues the page for the
     // scheduled Claude session. Command builds it itself if Claude hasn't within the backup window.
-    if (!manual && (bud.builder || "claude") === "claude") {
+    if ((bud.builder || "claude") === "claude") {
       try {
         const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
         await sbPhotos(env, s0.slug).catch(() => null);
-        await brEnqueue(env, { slug: s0.slug, token, name: nm, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status } : null });
+        await brEnqueue(env, { slug: s0.slug, token, name: nm, manual, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status } : null });
         await secPut(env, k, { status: "waiting_claude", at: new Date().toISOString(), slug: s0.slug });
         await dropQ();
-        await notify(env, "\u{1F440} <b>" + esc6(nm) + " opened their Growth Pack.</b> Their concept is researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+        if (!manual) await notify(env, "\u{1F440} <b>" + esc6(nm) + " wants their homepage.</b> It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
         return { queued_for_claude: true, slug: s0.slug };
       } catch (e) {
         await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
