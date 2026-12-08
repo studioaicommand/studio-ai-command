@@ -1,5 +1,5 @@
 // v153 Logins stay: sign in once in a normal (not automated) Chrome window on Command Chrome's profile, saved with the Mac's Keychain.
-let AG = "7";
+let AG = "8";
 import crypto from "node:crypto";
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };

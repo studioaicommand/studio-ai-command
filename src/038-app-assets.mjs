@@ -794,7 +794,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       '<section class="card convo"><div class="welcome"' + (CHAT.length ? " hidden" : "") + '><h2>' + greeting() + ", Ty.</h2><p>Ask anything about the business, or tell the team what to do.</p>" +
       '<div class="sugg">' + (INST && INST.custom ? ["Brief me on the business today", "What needs my approval?", "Who enquired this week and did they book?", "How are we tracking to the monthly target?", "Draft a win-back message for past clients", "What did the team do overnight?"] : SUGG).map((s) => "<button type=\\"button\\">" + esc(s) + "</button>").join("") + "</div></div>" +
       '<div class="msgs" id="msgs" aria-live="polite">' + CHAT.map((m, i) => '<div data-mid="' + i + '">' + msgHtml(m) + "</div>").join("") + "</div>" +
-      '<form class="composer" id="composer"><textarea id="cin" rows="1" placeholder="Message Studio AI\u2026" aria-label="Message Studio AI"></textarea><button class="btn icon ghost" type="button" data-vtoggle aria-label="Voice">' + ic("mic") + '</button><button class="btn pri icon" type="submit" aria-label="Send">' + ic("send") + "</button></form></section></div>";
+      '<div class="v162files" id="cfiles" hidden></div><form class="composer" id="composer"><button class="btn icon ghost" type="button" id="cattach" aria-label="Attach files" title="Attach files (photos, PDFs, spreadsheets, text)">' + ic("plus") + '</button><input type="file" id="cfile" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.csv,.txt,.md,.json,.html,.tsv,text/*"><textarea id="cin" rows="1" placeholder="Message Studio AI\u2026" aria-label="Message Studio AI"></textarea><button class="btn icon ghost" type="button" data-vtoggle aria-label="Voice">' + ic("mic") + '</button><button class="btn pri icon" type="submit" aria-label="Send">' + ic("send") + "</button></form></section></div>";
     window.SFOrb.attach($("#studioOrb", el));
     compactStudio();
     VOICE.paint();
@@ -805,13 +805,32 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !isPhone()) { e.preventDefault(); $("#composer", el).requestSubmit(); } });
     $("#composer", el).onsubmit = (e) => { e.preventDefault(); const v = ta.value; ta.value = ""; fit(); sendChat(v); };
     $("[data-vtoggle]", el).onclick = () => (VOICE.on ? VOICE.stop() : VOICE.start());
+    // v162 attach files to a chat message (up to 5, about 10MB in all).
+    const fin = $("#cfile", el), fbox = $("#cfiles", el);
+    const paintFiles = () => { fbox.hidden = !CHAT_FILES.length; fbox.innerHTML = CHAT_FILES.map((f, i) => '<span class="chip">' + esc(f.name) + ' <button type="button" data-rmf="' + i + '" aria-label="Remove">\u00d7</button></span>').join(""); $$("[data-rmf]", fbox).forEach((b) => (b.onclick = () => { CHAT_FILES.splice(+b.dataset.rmf, 1); paintFiles(); })); };
+    $("#cattach", el).onclick = () => fin.click();
+    fin.onchange = async () => {
+      for (const f of [...fin.files]) {
+        if (CHAT_FILES.length >= 5) { toast("Up to 5 files per message."); break; }
+        if (CHAT_FILES.reduce((a, x) => a + x.size, 0) + f.size > 10e6) { toast(f.name + " is too big (10MB in all)."); continue; }
+        const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = no; r.readAsDataURL(f); }).catch(() => "");
+        if (data) CHAT_FILES.push({ name: f.name, type: f.type || (/\\.csv$/i.test(f.name) ? "text/csv" : "text/plain"), size: f.size, data });
+      }
+      fin.value = ""; paintFiles();
+    };
+    paintFiles();
     if (CHAT.length) setTimeout(scrollChat, 50);
     else if (!isPhone()) ta.focus({ preventScroll: true });
   };
 
+  var CHAT_FILES = [];
   async function sendChat(text) {
     text = String(text || "").trim();
+    if (!text && CHAT_FILES.length) text = "Have a look at the attached file" + (CHAT_FILES.length > 1 ? "s" : "") + ".";
     if (!text || chatBusy) return;
+    const files = CHAT_FILES.splice(0);
+    const fb = $("#cfiles"); if (fb) { fb.hidden = true; fb.innerHTML = ""; }
+    if (files.length) text += "\\n\\n(Attached: " + files.map((f) => f.name).join(", ") + ")";
     const w = $(".welcome"); if (w) w.hidden = true;
     pushMsg({ role: "u", text });
     if (VOICE.channelOpen()) { VOICE.sendText(text); return; }
@@ -821,7 +840,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     box && box.insertAdjacentHTML("beforeend", '<div class="think" id="think"><i></i>Studio is working on it\u2026</div>');
     scrollChat();
     try {
-      const d = await op("/chat", { method: "POST", body: { message: text, history: chatHistory.slice(-20),request_id:crypto.randomUUID(),session_id:recordSession }, long: true });
+      const d = await op("/chat", { method: "POST", body: { message: text, files: files.length ? files.map(({ name, type, data }) => ({ name, type, data })) : undefined, history: chatHistory.slice(-20),request_id:crypto.randomUUID(),session_id:recordSession }, long: true });
       chatHistory.push({ role: "user", content: text }, { role: "assistant", content: d.reply });
       chatHistory = chatHistory.slice(-20);
       pushMsg({ role: "a", text: d.reply, tools: [...new Set(d.tools_used || [])] });
@@ -1012,7 +1031,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
 
   // \u2500\u2500 Approvals \u2500\u2500
   const FIELDS = { ghl_reply: [["message", "textarea"]], ghl_followup: [["subject", "input"], ["message", "textarea"]], ghl_email: [["subject", "input"], ["body", "textarea"]], ghl_sms: [["message", "textarea"]], ghl_note: [["note", "textarea"]], ghl_task: [["title", "input"], ["details", "textarea"]], owner_task: [["title", "input"], ["details", "textarea"]], outreach_email: [["subject", "input"], ["body", "textarea"]], campaign_enrol: [["subject", "input"], ["body", "textarea"], ["follow_up_1", "textarea"], ["follow_up_2", "textarea"]] };
-  const TYPE_NAMES = { support_reply: "Support reply", finder_email: "Email (ideal client)", ghl_invoice: "Invoice (GHL)", ghl_reply: "Message reply", ghl_followup: "Follow-up", ghl_sms: "SMS", ghl_email: "Email", ghl_note: "CRM note", ghl_task: "CRM task", ghl_tags: "CRM tags", ghl_opportunity_status: "Pipeline update", owner_task: "Your task", campaign_enrol: "Outreach", outreach_email: "Outreach email", stripe_draft_invoice: "Invoice" };
+  const TYPE_NAMES = { mac_task: "Use your Mac", support_reply: "Support reply", finder_email: "Email (ideal client)", ghl_invoice: "Invoice (GHL)", ghl_reply: "Message reply", ghl_followup: "Follow-up", ghl_sms: "SMS", ghl_email: "Email", ghl_note: "CRM note", ghl_task: "CRM task", ghl_tags: "CRM tags", ghl_opportunity_status: "Pipeline update", owner_task: "Your task", campaign_enrol: "Outreach", outreach_email: "Outreach email", stripe_draft_invoice: "Invoice" };
   const LABEL = { message: "What Command will send (edit before approving)", follow_up_1: "email 02 (follow-up)", follow_up_2: "email 03 (final)", body: "body", subject: "subject" };
   const PREVIEW = { ghl_email: false, outreach_email: true };
   const KIND = (t) => (t === "campaign_enrol" || t === "outreach_email" ? "outreach" : /^ghl_(email|sms|reply|followup)/.test(t) ? "messages" : /stripe|invoice/.test(t) ? "money" : /task/.test(t) ? "tasks" : "other");
@@ -3775,6 +3794,7 @@ label.lab{display:block;font-size:11px;font-weight:600;letter-spacing:.1em;text-
 .composer{display:flex;gap:10px;align-items:flex-end;padding:10px;border-radius:18px;border:1px solid var(--ln2);background:rgba(3,12,26,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 40px rgba(0,0,0,.4)}
 .composer textarea{flex:1;min-height:42px;max-height:180px;border:0;background:transparent;resize:none;padding:10px 6px;font-size:15px;line-height:1.45;outline:none}
 .composer .btn{flex:none}
+.v162files{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.v162files .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--ln2);font-size:13px}.v162files .chip button{background:none;border:0;color:inherit;cursor:pointer;font-size:15px;line-height:1}
 .sugg{display:flex;gap:8px;flex-wrap:wrap}
 .sugg button{padding:8px 12px;border-radius:99px;border:1px solid var(--ln2);background:rgba(10,26,52,.6);font-size:12.5px;color:var(--c2);transition:background .2s,border-color .2s}
 .sugg button:hover{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.5)}

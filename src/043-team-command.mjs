@@ -631,16 +631,23 @@ function cmdCacheTail(messages) {
 function cmdStripLong(body) {
   return JSON.parse(JSON.stringify(body).replace(/,"ttl":"1h"/g, ""));
 }
-async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true }) {
+// v162 Command works more like Claude: reads web pages, runs code for sums and data, plans, checks its own work.
+var CMD_BETA = "web-fetch-2025-09-10,code-execution-2025-08-25";
+var CMD_BETA_TOOLS = [{ type: "web_fetch_20250910", name: "web_fetch", max_uses: 5 }, { type: "code_execution_20250825", name: "code_execution" }];
+function cmdNoBeta(b) { return { ...b, tools: (b.tools || []).filter((t) => !CMD_BETA_TOOLS.some((x) => x.name === t.name)) }; }
+var CMD_WORKSTYLE = "\n\nHOW YOU WORK: For a job with more than two steps, start your reply with a one-line plan (\"Plan: 1) … 2) … 3) …\") then do it. Look things up rather than guessing: web_search to find, web_fetch to read a page in full, code_execution for any sum, percentage, table or data file (never do maths in your head). Check your numbers against the tool results before you answer. If something didn't work, say so plainly.";
+var CMD_AGENT_STYLE = "\nYou can also: work_in_background for long jobs, schedule_task for later or repeating jobs, research_in_parallel for several questions at once, playbooks (use_playbook before a recurring kind of job; save_playbook when Ty explains how he wants one done), and publish_report to give Ty a private link to a long report. You can also use Ty's Mac (use_my_mac) when a job truly needs his computer, such as a desktop app or a site with no connection; it's slow, so prefer the connections you have. Ty OKs each Mac job on Telegram.";
+async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
-    { type: "text", text: commandSnapshotText(snapshot2) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT)) + "\n\n" + await memoryBlock(env, "command", message).catch(() => "") + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." }
+    { type: "text", text: commandSnapshotText(snapshot2) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT)) + "\n\n" + await memoryBlock(env, "command", message).catch(() => "") + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." + CMD_WORKSTYLE + (agent ? CMD_AGENT_STYLE : "") }
   ];
   const lastQ = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
   const learnP = !learn ? Promise.resolve(null) : learnFromTy(env, message, { source: "studio_ai", asked: lastQ && /\?\s*$/.test(lastQ.content.trim()) ? "The assistant had just asked: " + lastQ.content.slice(-300) : "" }).catch(() => null);
   const fnTools = allTools.map(toClaude);
   if (fnTools.length) fnTools[fnTools.length - 1] = { ...fnTools[fnTools.length - 1], cache_control: cmdCacheCtl(true) };
-  const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 3, user_location: { type: "approximate", country: "AU", city: "Brisbane", timezone: "Australia/Brisbane" } }];
+  if (agent) for (const t of agToolDefs()) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
+  const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: { type: "approximate", country: "AU", city: "Brisbane", timezone: "Australia/Brisbane" } }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
   const messages = [];
   for (const m of history.slice(-20)) {
     if (!["user", "assistant"].includes(m.role) || typeof m.content !== "string" || !m.content.trim()) continue;
@@ -650,15 +657,17 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   }
   while (messages.length && messages[0].role !== "user") messages.shift();
   if (messages.length && messages[messages.length - 1].role === "user") messages.pop();
-  messages.push({ role: "user", content: message });
-  const used = [], displays = [];
-  for (let round2 = 0; round2 < 10; round2++) {
+  const fileBlocks = agFileBlocks(files);
+  messages.push({ role: "user", content: fileBlocks.length ? [...fileBlocks, { type: "text", text: message }] : message });
+  const used = [], displays = [], evidence = [];
+  let checked = false;
+  for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify(b),
-      signal: AbortSignal.timeout(12e4)
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json", ...(globalThis.__sfNoBeta ? {} : { "anthropic-beta": CMD_BETA }) },
+      body: JSON.stringify(globalThis.__sfNoBeta ? cmdNoBeta(b) : b),
+      signal: AbortSignal.timeout(scheduled ? 3e5 : 15e4)
     });
     let r = await send(globalThis.__sfNoLongCache ? cmdStripLong(reqBody) : reqBody);
     let d = await r.json().catch(() => ({}));
@@ -667,6 +676,13 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
       globalThis.__sfNoLongCache = true;
       console.error("Command: 1-hour cache refused, using 5-minute cache:", String(d.error?.message || "").slice(0, 200));
       r = await send(cmdStripLong(reqBody));
+      d = await r.json().catch(() => ({}));
+    }
+    // v162 If the API refuses web fetch or code running (older account or beta switched off), carry on without them.
+    if (r.status === 400 && !globalThis.__sfNoBeta && /web_fetch|code_execution|beta|tool.*type|anthropic-beta/i.test(d.error?.message || "")) {
+      globalThis.__sfNoBeta = true;
+      console.error("Command: web fetch / code tools refused, carrying on without them:", String(d.error?.message || "").slice(0, 200));
+      r = await send(globalThis.__sfNoLongCache ? cmdStripLong(reqBody) : reqBody);
       d = await r.json().catch(() => ({}));
     }
     if (!r.ok) throw new Error(r.status < 500 && AI_CAP_RE.test(d.error?.message || "") ? await aiCapped(env, d.error.message) : d.error?.message || `Claude returned HTTP ${r.status}`);
@@ -687,6 +703,15 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         const more = (dd.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
         if (more) reply = keep.length ? reply + "\n" + more : more;
       }
+      // v162 self-check: read the answer back against the raw tool results once; fix it if anything doesn't match.
+      if (!checked && reply && evidence.length) {
+        checked = true;
+        const issues = await agSelfCheck(env, reply, evidence).catch(() => null);
+        if (issues) {
+          messages.push({ role: "user", content: "Before this goes to Ty: a check of your answer against the tool results found these problems:\n" + issues + "\nCheck them. If they're right, rewrite the full answer corrected (you may use tools to confirm). If the check is wrong, give the same answer again. Don't mention the check." });
+          continue;
+        }
+      }
       const fallback = used.length ? "I ran " + [...new Set(used)].join(", ") + " but didn't write a result. Please check Approvals / AI Jobs before treating it as done." : "I didn't take any action on that. Can you say it another way?";
       const ln = learnNote(await learnP);
       return { reply: (reply || fallback) + (ln ? "\n\n" + ln : ""), tools_used: used, displays, ...(ln ? { learned: ln } : {}) };
@@ -695,7 +720,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
     for (const c of calls) {
       let out;
       try {
-        out = await runAny(c.name, c.input || {});
+        out = agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}) : await runAny(c.name, c.input || {});
         used.push(c.name);
       } catch (e) {
         out = { ok: false, error: String(e.message || e).slice(0, 300) };
@@ -704,7 +729,9 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         displays.push(out.display);
         out = { ...out, display: "shown on Ty's screen" };
       }
-      results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(out).slice(0, 2e4) });
+      const txt = JSON.stringify(out).slice(0, 2e4);
+      evidence.push(c.name + ": " + txt.slice(0, 6e3));
+      results.push({ type: "tool_result", tool_use_id: c.id, content: txt });
     }
     messages.push({ role: "user", content: results });
   }

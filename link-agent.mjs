@@ -13,12 +13,15 @@
 //    encryption), not Playwright's stand-in key, and closes cleanly before a restart so nothing is lost. "Log in to my
 //    accounts" opens the same profile as a normal Chrome window (not automated), so Google and the socials let Ty sign in;
 //    when he closes that window, the helper picks the logins up. Its folder is readable by Ty's Mac account only.
+// 7) v8: desktop control on a Mac (only jobs Ty OKs on Telegram). Screenshots of the whole screen, then clicks and typing
+//    in any app, decided by Command in the cloud. Stops the moment Ty moves the mouse himself, refuses Terminal and
+//    password apps, never types anything that looks like a password or card number, and has a step and time limit.
 import { chromium } from 'playwright-core';
 import { execFile } from 'node:child_process';
-import { writeFileSync, existsSync, lstatSync, chmodSync } from 'node:fs';
+import { writeFileSync, existsSync, lstatSync, chmodSync, readFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const T = process.env.SF_T, O = process.env.SF_O, DIR = process.env.SF_DIR;
-const H = { Authorization: 'Bearer ' + T, 'X-SF-Agent': '7', 'X-SF-OS': process.platform, 'Content-Type': 'application/json' };
+const H = { Authorization: 'Bearer ' + T, 'X-SF-Agent': '8', 'X-SF-OS': process.platform, 'Content-Type': 'application/json' };
 const RISKY = /\b(send|submit|pay|purchase|buy|checkout|delete|remove|post|publish|confirm|approve|sign up|subscribe|transfer|place order)\b/i;
 const CURSOR = `(() => { if (window.__sfc) return; window.__sfc = 1; const add = () => { if (!document.body || document.getElementById('sf-cur')) return; const c = document.createElement('div'); c.id = 'sf-cur'; c.style.cssText = 'position:fixed;left:-40px;top:-40px;width:26px;height:26px;z-index:2147483647;pointer-events:none;transition:left .45s cubic-bezier(.2,.7,.2,1),top .45s cubic-bezier(.2,.7,.2,1);filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))'; c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 10-6.5 1.4L16 21l-3 1.4-3.6-7.6L4 19z" fill="#22d3ee" stroke="#04131f" stroke-width="1.4" stroke-linejoin="round"/></svg>'; const b = document.createElement('div'); b.id = 'sf-say'; b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483647;pointer-events:none;max-width:360px;padding:9px 13px;border-radius:12px;background:rgba(4,19,31,.9);color:#e6f7ff;font:500 13px/1.35 -apple-system,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);border:1px solid rgba(34,211,238,.35);display:none'; document.body.append(c, b); }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add(); window.__sfMove = (x, y) => { add(); const c = document.getElementById('sf-cur'); if (c) { c.style.left = (x - 3) + 'px'; c.style.top = (y - 2) + 'px'; } }; window.__sfTap = (x, y) => { const r = document.createElement('div'); r.style.cssText = 'position:fixed;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;border-radius:50%;border:2px solid #22d3ee;z-index:2147483646;pointer-events:none;transition:transform .5s,opacity .5s'; document.body.append(r); requestAnimationFrame(() => { r.style.transform = 'scale(2)'; r.style.opacity = '0'; }); setTimeout(() => r.remove(), 600); }; window.__sfSay = (t) => { add(); const b = document.getElementById('sf-say'); if (b) { b.textContent = t ? 'Command: ' + t : ''; b.style.display = t ? 'block' : 'none'; } }; })();`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -419,6 +422,110 @@ async function runPlaybook(task) {
   }
   await api('/api/v1/link/pb', { task_id: task.id, fatal: 'Ran for three hours, so it stopped.' });
 }
+// ── v8 Desktop control (Mac). Mouse and keys go through macOS's own scripting (JavaScript for Automation), no extra installs.
+const DESK_JXA = `ObjC.import('CoreGraphics'); ObjC.import('AppKit'); try { ObjC.import('ApplicationServices'); } catch (e) {}
+function run(argv) {
+  const a = JSON.parse(argv[0]);
+  const P = (x, y) => $.CGPointMake(x, y);
+  const mouse = (type, x, y, btn, clicks) => { const e = $.CGEventCreateMouseEvent(null, type, P(x, y), btn || 0); if (clicks) $.CGEventSetIntegerValueField(e, 1, clicks); $.CGEventPost(0, e); };
+  const pause = (s) => delay(s);
+  const se = Application('System Events');
+  if (a.op === 'info') {
+    const f = $.NSScreen.mainScreen.frame; const loc = $.CGEventGetLocation($.CGEventCreate(null)); let front = '';
+    try { front = se.processes.whose({ frontmost: true })[0].name(); } catch (e) {}
+    return JSON.stringify({ w: f.size.width, h: f.size.height, x: loc.x, y: loc.y, front: front, trusted: (() => { try { return !!$.AXIsProcessTrusted(); } catch (e) { return null; } })() });
+  }
+  if (a.op === 'move') { mouse(5, a.x, a.y); return 'ok'; }
+  if (a.op === 'click') {
+    const r = !!a.right, dn = r ? 3 : 1, up = r ? 4 : 2, b = r ? 1 : 0;
+    mouse(5, a.x, a.y); pause(0.05);
+    for (let i = 1; i <= (a.n || 1); i++) { mouse(dn, a.x, a.y, b, i); mouse(up, a.x, a.y, b, i); pause(0.04); }
+    return 'ok';
+  }
+  if (a.op === 'drag') {
+    mouse(5, a.x, a.y); mouse(1, a.x, a.y, 0, 1);
+    for (let i = 1; i <= 12; i++) { mouse(6, a.x + (a.x2 - a.x) * i / 12, a.y + (a.y2 - a.y) * i / 12); pause(0.02); }
+    mouse(2, a.x2, a.y2, 0, 1); return 'ok';
+  }
+  if (a.op === 'scroll') {
+    if (a.x != null) mouse(5, a.x, a.y);
+    const dy = a.dir === 'up' ? 1 : a.dir === 'down' ? -1 : 0, dx = a.dir === 'left' ? 1 : a.dir === 'right' ? -1 : 0;
+    for (let i = 0; i < (a.n || 3); i++) { const e = $.CGEventCreateScrollWheelEvent2(null, 1, 2, dy * 3, dx * 3, 0); $.CGEventPost(0, e); pause(0.03); }
+    return 'ok';
+  }
+  if (a.op === 'type') { se.keystroke(a.text); return 'ok'; }
+  if (a.op === 'key') {
+    const CODES = { return: 36, enter: 36, kp_enter: 76, tab: 48, space: 49, escape: 53, esc: 53, backspace: 51, delete: 51, forwarddelete: 117, up: 126, down: 125, left: 123, right: 124, page_up: 116, prior: 116, page_down: 121, next: 121, home: 115, end: 119, f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97, f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111 };
+    const MODS = { cmd: 'command down', command: 'command down', super: 'command down', meta: 'command down', ctrl: 'control down', control: 'control down', alt: 'option down', option: 'option down', shift: 'shift down', fn: 'function down' };
+    for (const combo of String(a.keys).split(' ').filter(Boolean)) {
+      const parts = combo.split('+'); const k = parts.pop(); const using = parts.map((m) => MODS[m.toLowerCase()]).filter(Boolean);
+      const code = CODES[k.toLowerCase().replace(/^arrow/, '')];
+      if (code != null) se.keyCode(code, { using: using }); else se.keystroke(k.length === 1 ? k.toLowerCase() : k, { using: using });
+      pause(0.05);
+    }
+    return 'ok';
+  }
+  return 'unknown';
+}`;
+function jxa(arg) {
+  return new Promise((ok, no) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', DESK_JXA, JSON.stringify(arg)], { timeout: 20000 }, (e, out, err) => e ? no(new Error(String(err || e.message).trim().slice(0, 200))) : ok(String(out).trim())));
+}
+function run(file, args) { return new Promise((ok, no) => execFile(file, args, { timeout: 20000 }, (e, out) => e ? no(e) : ok(String(out)))); }
+const SECRETISH = /\b(password|passcode|pin)\b|\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}\b/i;
+async function deskShot() {
+  const f = DIR + '/desk.jpg';
+  await run('/usr/sbin/screencapture', ['-x', '-C', '-t', 'jpg', f]);
+  await run('/usr/bin/sips', ['-Z', '1280', '-s', 'formatOptions', '60', f]);
+  const dims = await run('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', f]);
+  const w = +(/pixelWidth: (\d+)/.exec(dims) || [])[1], h = +(/pixelHeight: (\d+)/.exec(dims) || [])[1];
+  const data = readFileSync(f).toString('base64'); try { unlinkSync(f); } catch (e) {}
+  return { w, h, data };
+}
+async function runDesktop(job) {
+  const send = (b) => api('/api/v1/link/desk', { job_id: job.id, ...b });
+  if (process.platform !== 'darwin') return send({ abort: 'Desktop control works on a Mac only.' });
+  let info;
+  try { info = JSON.parse(await jxa({ op: 'info' })); } catch (e) { return send({ abort: 'This Mac needs to allow Command Link to control it: System Settings › Privacy & Security › Accessibility, and Screen Recording, then turn on "node". (' + e.message + ')' }); }
+  if (info.trusted === false) return send({ abort: 'This Mac needs to allow Command Link to control it: System Settings › Privacy & Security › Accessibility (and Screen Recording), turn on "node", then ask again.' });
+  const blocked = new Set((job.blocked_apps || []).map((x) => x.toLowerCase()));
+  let results = [], expect = null;
+  const until = Date.now() + 25 * 60000;
+  for (let step = 0; step < (job.max_steps || 60) + 2 && Date.now() < until; step++) {
+    info = JSON.parse(await jxa({ op: 'info' }).catch(() => '{}'));
+    // Ty moved the mouse himself: let go straight away.
+    if (expect && info.x != null && Math.hypot(info.x - expect.x, info.y - expect.y) > 40) return send({ abort: 'You moved the mouse, so I stopped and let go of the Mac.' });
+    if (info.front && blocked.has(String(info.front).toLowerCase())) return send({ abort: 'Stopped: ' + info.front + ' came to the front, and that app is off-limits.' });
+    let shot;
+    try { shot = await deskShot(); } catch (e) { return send({ abort: 'Couldn\'t take a screenshot. Turn on Screen Recording for "node" in System Settings › Privacy & Security. (' + String(e.message).slice(0, 120) + ')' }); }
+    const r = await send({ screenshot: shot.data, media_type: 'image/jpeg', width: shot.w, height: shot.h, front_app: info.front || '', results });
+    if (!r || r.stop || r.done || !Array.isArray(r.actions)) return;
+    const k = (info.w || shot.w) / shot.w; // screenshot pixels → screen points
+    const pt = (c) => ({ x: Math.round(+c[0] * k), y: Math.round(+c[1] * k) });
+    results = [];
+    for (const a of r.actions) {
+      try {
+        const c = Array.isArray(a.coordinate) ? pt(a.coordinate) : null;
+        const act = String(a.action || '');
+        if (act === 'screenshot' || act === 'cursor_position') { /* the next loop sends a fresh screenshot */ }
+        else if (act === 'wait') await sleep(Math.min(+a.duration || 2, 10) * 1000);
+        else if (act === 'mouse_move' && c) { await jxa({ op: 'move', ...c }); expect = c; }
+        else if (/^(left|right|double|triple|middle)_click$/.test(act)) {
+          const at = c || (expect || { x: info.x, y: info.y });
+          await jxa({ op: 'click', ...at, right: act === 'right_click', n: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 }); expect = at;
+        }
+        else if (act === 'left_click_drag' && c) { const s0 = Array.isArray(a.start_coordinate) ? pt(a.start_coordinate) : (expect || { x: info.x, y: info.y }); await jxa({ op: 'drag', x: s0.x, y: s0.y, x2: c.x, y2: c.y }); expect = c; }
+        else if (act === 'scroll') { await jxa({ op: 'scroll', ...(c || {}), dir: a.scroll_direction || 'down', n: Math.min(+a.scroll_amount || 3, 15) }); if (c) expect = c; }
+        else if (act === 'type') { if (SECRETISH.test(String(a.text || ''))) throw new Error('Refused: that looks like a password, PIN or card number.'); await jxa({ op: 'type', text: String(a.text || '').slice(0, 2000) }); }
+        else if (act === 'key') await jxa({ op: 'key', keys: String(a.text || '') });
+        else throw new Error('Not supported here: ' + act);
+        results.push({ id: a.id, ok: true });
+      } catch (e) { results.push({ id: a.id, error: String(e.message).slice(0, 200) }); }
+      await sleep(250);
+    }
+    await sleep(700); // let the screen settle before the next look
+  }
+  await send({ abort: 'Ran out of steps or time.' });
+}
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { closeBrowser().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 8000); });
 for (;;) {
   try {
@@ -435,6 +542,7 @@ for (;;) {
       }
     }
     if (r.signin) { await signIn(r.signin); continue; }
+    if (r.desktop) { await runDesktop(r.desktop).catch((e) => api('/api/v1/link/desk', { job_id: r.desktop.id, abort: 'The Mac helper hit a problem: ' + String(e.message).slice(0, 200) }).catch(() => {})); continue; }
     if (r.url && /^https?:\/\//i.test(r.url)) openInChrome(r.url);
     if (r.task) await runTask(r.task).catch((e) => api('/api/v1/link/step', { task_id: r.task.id, fatal: String(e.message).slice(0, 300) }).catch(() => {}));
   } catch (e) { /* offline: try again shortly */ }

@@ -18,6 +18,7 @@ function isTeamPath(pathname) {
   if (pathname === "/offers" || pathname === "/offers/") return true;
   if (pathname.startsWith("/api/v1/team")) return true;
   if (pathname.startsWith("/leak-report/")) return true;
+  if (pathname.startsWith("/r/")) return true;
   if (pathname.startsWith("/demo/") || pathname.startsWith("/demo-assets/") || pathname.startsWith("/api/v1/demo/")) return true;
   if (pathname.startsWith("/w/") || pathname.startsWith("/api/v1/w/")) return true;
   if (pathname === "/api/v1/telegram/hook") return true;
@@ -32,6 +33,7 @@ function teamFetch(request, env, ctx) {
   if (isAppAsset(url.pathname)) return appAsset(request);
   if (url.pathname === "/command-demo") return commandDemoShell(request, teamEnv(env));
   if (url.pathname.startsWith("/leak-report/")) return leakReport(request, teamEnv(env), url);
+  if (url.pathname.startsWith("/r/") && request.method === "GET") return agReportPage(teamEnv(env), url);
   if (url.pathname.startsWith("/w/") || url.pathname.startsWith("/api/v1/w/")) return widgetPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Unavailable.", { status: 503 }));
   if (url.pathname.startsWith("/demo/") || url.pathname.startsWith("/demo-assets/") || url.pathname.startsWith("/api/v1/demo/")) return demoPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Demo unavailable.", { status: 503 }));
   if (url.pathname === "/api/v1/telegram/hook") {
@@ -40,7 +42,7 @@ function teamFetch(request, env, ctx) {
       approveAction,
       rejectAction,
       digest,
-      command: async (en, text, history) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, runAny: (name, args) => commandTool(en, name, args, ctx) })).reply
+      command: async (en, text, history) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, agent: true, runAny: (name, args) => commandTool(en, name, args, ctx) })).reply
     });
   }
   if (SITE_PATHS.has(url.pathname)) {
@@ -170,6 +172,7 @@ async function teamScheduled(event, env) {
     ["Writing voice", ai(() => voiceWeekly(e)), { ms: 180000 }],
     ["After-hours check", out(() => ahTick(e)), { ms: 180000 }],
     ["Sub-account care", () => scTick(e), { ms: 240000 }],
+    ["Scheduled jobs", aiAny(() => agTick(e)), { ms: 600000 }],
     // 4. Housekeeping, then the Telegram digest always gets its turn.
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
@@ -454,7 +457,8 @@ async function commandRoute(request, env, ctx, url) {
       if (!r.ok) return jerr("OpenAI voice returned HTTP " + r.status + ". Check API billing and model access.", 502);
       return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store" } });
     }
-    const raw = await operatorBody(request, 64e3);
+    // v162 chat can carry up to 5 attached files (images, PDFs, text), about 10MB.
+    const raw = await operatorBody(request, 15e6);
 
     let b;
     try {
@@ -472,6 +476,8 @@ async function commandRoute(request, env, ctx, url) {
     const out = await commandChat(e, {
       message: memRoleNote(who) ? "[" + memRoleNote(who) + "]\n\n" + message : message,
       learn: !memRoleNote(who),
+      agent: !memRoleNote(who),
+      files: Array.isArray(b.files) ? b.files : null,
       history: Array.isArray(b.history) ? b.history : [],
       snapshot: memStripSnapshot(snap, who),
       allTools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),

@@ -273,6 +273,11 @@ async function handleUpdate(env, u, deps) {
     await sendApprovals(env, chatId);
     return;
   }
+  if (/^\/stopmac\b/.test(text)) {
+    const r = await macStopAll(env, await macCfg(env), "Stopped by Ty on Telegram").catch(() => ({ stopped: 0 }));
+    await tg(env, "sendMessage", { chat_id: chatId, text: r.stopped ? "🛑 Stopped. Command has let go of your Mac." : "Nothing was running on your Mac." }).catch(() => {});
+    return;
+  }
   if (/^\/support\b/.test(text)) {
     await tg(env, "sendMessage", { chat_id: chatId, text: "🩺 Looking into it now. I'll send what I find in a minute or two." }).catch(() => {});
     const err = await sctTelegram(env, text).catch((e) => String(e.message || e));
@@ -280,7 +285,7 @@ async function handleUpdate(env, u, deps) {
     return;
   }
   if (/^\/help\b/.test(text)) {
-    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/support Client: problem (look into a client's GoHighLevel)\n/approvals: what's waiting for your yes" });
+    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/support Client: problem (look into a client's GoHighLevel)\n/stopmac: stop anything Command is doing on your Mac\n/approvals: what's waiting for your yes" });
     return;
   }
   await tg(env, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {
