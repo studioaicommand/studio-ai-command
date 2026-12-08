@@ -9,7 +9,7 @@ const now = () => new Date().toISOString();
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_usage: [],
   agent_demos: [{ token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon", phone: "02 9111 1111" } }, { token: T2, prospect_id: "p2", business_name: "Shine Barbers", website: "https://shine.test", vertical: "other", quality: "good", kb: { clinic_name: "Shine Barbers" } }, { token: T3, prospect_id: "p3", business_name: "Reply Spa", website: "https://reply.test", vertical: "other", quality: "good", kb: { clinic_name: "Reply Spa" } }],
   agent_prospects: [{ id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", location: "Parramatta", report_token: "f".repeat(24), leak_report: { checks: [] }, status: "sent", demo_token: T1, updated_at: now() }, { id: "p2", business_name: "Shine Barbers", website: "https://shine.test", email: "x@shine.test", phone: "02 9222 2222", status: "sent", demo_token: T2, updated_at: now() }, { id: "p3", business_name: "Reply Spa", website: "https://reply.test", email: "y@reply.test", status: "replied", demo_token: T3, updated_at: now() }] };
-const tg = [], q = [], built = [];
+const tg = [], q = [], built = [], sent = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m = v.match(/^eq\.(.*)$/); if (m) return String(r[k] ?? "") === m[1]; m = v.match(/^gte\.(.*)$/); if (m) return String(r[k] ?? "") >= m[1]; if (v === "not.is.null") return r[k] != null; if (v === "is.null") return r[k] == null; return true; });
 const J = (o) => Response.json(o);
 globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = (init.method || "GET").toUpperCase(); let body; try { body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch {}
@@ -30,6 +30,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
     return J({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn", usage: { input_tokens: 9, output_tokens: 9 } });
   }
   if (u.includes("api.openai.com/v1/images")) return J({ data: [{ b64_json: Buffer.from("img").toString("base64") }] });
+  if (u.includes("/conversations/messages") && m === "POST") { sent.push(body); return J({ messageId: "m" + sent.length }); }
   if (u.includes("/contacts/search/duplicate")) return J({ contact: { id: "c-" + (/sarah/.test(u) ? "sarah" : "other") } });
   if (u.includes("api.telegram.org")) { tg.push(body?.text || ""); return J({ ok: true, result: { message_id: 1 } }); }
   if (/\.test\//.test(u) || /\.test$/.test(u)) return new Response("<html><title>Biz</title><body>Hi</body></html>", { headers: { "content-type": "text/html" } });
@@ -49,8 +50,9 @@ const st = DB.team_settings.find((s) => s.key === "packbuild:" + T1)?.value;
 assert(st && st.status === "done" && st.studio && st.slug, "It's built as a Studio build (" + JSON.stringify(st) + ")");
 assert(built.length === 1, "The page was written by the Studio designer");
 const act = DB.team_actions.find((a) => a.type === "ghl_email" && a.params.source === "studio_followup");
-assert(act && act.status === "pending" && act.params.contact_id === "c-sarah" && /Hi Sarah,/.test(act.params.body) && act.params.body.includes(O + "/demo/" + st.slug) && !/\$/.test(act.params.body) && !/ - | — /.test(act.params.body) && /concept is ready/.test(act.params.body) && /easier to find/.test(act.params.body), "A friendly follow-up with the link waits for Ty's OK (no prices, no dashes)");
-assert(tg.some((t) => /Glow Salon opened their Growth Pack, so I built their homepage concept/.test(t) && /Good moment to call: 02 9111 1111/.test(t) && /waiting for your OK/.test(t)), "Ty is pinged with the link, the cost, and to call");
+assert(act && act.status === "done" && sent.length === 1 && sent[0].emailFrom === "Ty Brazel <ty@outreach.studioflowandsystems.com>" && sent[0].contactId === "c-sarah", "v167: the concept-ready email sends on its own, from the outreach address only");
+assert(act && act.params.contact_id === "c-sarah" && /Hi Sarah,/.test(act.params.body) && act.params.body.includes(O + "/demo/" + st.slug) && !/\$/.test(act.params.body) && !/ - | — /.test(act.params.body) && /concept is ready/.test(act.params.body) && /easier to find/.test(act.params.body), "A friendly follow-up with the link, about being found and more clients (no prices, no dashes)");
+assert(tg.some((t) => /Glow Salon opened their Growth Pack, so I built their homepage concept/.test(t) && /Good moment to call: 02 9111 1111/.test(t) && /went to them automatically/.test(t)), "Ty is pinged with the link, the cost, and to call");
 r = await open(T1);
 const html = await r.text();
 assert(html.includes(O + "/demo/" + st.slug) && !/Being designed for you right now/.test(html), "Their pack now links to the finished concept");

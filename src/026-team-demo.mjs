@@ -365,7 +365,7 @@ async function packConceptBuild(env, token) {
   if ((await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
   await secPut(env, k, { status: "building", at: new Date().toISOString() });
   const [d] = await select(env, "agent_demos", "token=eq." + token + "&select=token,prospect_id,business_name,website,vertical,quality,kb&limit=1").catch(() => []);
-  const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone&limit=1").catch(() => []) : [];
+  const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone,email,decision_maker,status&limit=1").catch(() => []) : [];
   const website = (p && p.website) || (d && d.website);
   if (!d || !website) { await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: "no website" }); await dropQ(); return { skipped: "no website" }; }
   // v165 Studio quality on interest: a hand-made page with their own photos, inside a monthly budget.
@@ -384,7 +384,7 @@ async function packConceptBuild(env, token) {
       await secPut(env, k, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud, slug: r.slug, studio: true });
       await dropQ();
       const act = await sbFollowup(env, { p, name: nm, url: r.url }).catch(() => null);
-      await notify(env, "\u{1F3E0} <b>" + esc6(nm) + " opened their Growth Pack, so I built their homepage concept</b> (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? "\nA follow-up email with the link is waiting for your OK." : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+      await notify(env, "\u{1F3E0} <b>" + esc6(nm) + " opened their Growth Pack, so I built their homepage concept</b> (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? (act.status === "done" ? "\nThe \u201Cyour concept is ready\u201D email went to them automatically." : "\nThe \u201Cyour concept is ready\u201D email goes out automatically at 7am.") : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
       return { built: true, studio: true, cost_aud: r.cost_aud };
     } catch (e) {
       await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();

@@ -219,20 +219,50 @@ async function sbSpend(env, aud) {
   await secPut(env, "studio_build_budget", c);
 }
 // v165 The follow-up once a concept is built for someone who showed interest: drafted in Ty's voice, waits for his OK.
+// v167 Ty said: send these on their own. Sent from the outreach address only, never to anyone who opted out, between
+// 7am and 9pm Brisbane (outside that, held and sent at 7am), at most 15 a day. Each one is logged as a done action.
+var SB_FROM = "Ty Brazel <ty@outreach.studioflowandsystems.com>";
+var sendEmailFrom = (env, contactId, subject, html, emailFrom) => req(env, "POST", "/conversations/messages", { type: "Email", contactId, subject, html, emailFrom }, "2021-04-15");
 async function sbFollowup(env, { p, name, url }) {
-  if (!p || !p.email) return null;
+  if (!p || !p.email || ["do_not_contact", "lost", "won"].includes(p.status)) return null;
   const c = await findByEmail(env, p.email).catch(() => null);
   if (!c || !c.id) return null;
   const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
   const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nYour homepage concept is ready. I built it around " + name + ", with your own photos where I could find them:\n\n" + url + "\n\nIt's designed to do one job: make you easier to find on Google, Maps and AI search, and turn more of those visitors into bookings. More people finding you, fewer enquiries slipping away, more clients.\n\nIt's yours to look at, no obligation. If you'd like, I can walk you through it and what it would take to go live on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
-  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. This sends them the link.", params: { contact_id: c.id, subject: "Your homepage concept is ready, " + name, body, source: "studio_followup" }, status: "pending" }]);
-  if (row) await askTy(env, row).catch(() => {});
-  return row || null;
+  const params = { contact_id: c.id, subject: "Your homepage concept is ready, " + name, body, source: "studio_followup", auto: true, prospect_id: p.id || null, email: p.email };
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. Sent automatically (Ty's rule).", params, status: "pending" }]);
+  if (!row) return null;
+  return (await sbSendFollowup(env, row).catch(() => null)) || row;
+}
+async function sbSendFollowup(env, row) {
+  const h = brisbaneNow().hour;
+  if (h < 7 || h >= 21) return { ...row, status: "pending", held: true };
+  const day = brisbaneNow().date, k = "sb_auto_sent";
+  const st = (await secGet(env, k).catch(() => null)) || {};
+  if (st.day === day && (st.n || 0) >= 15) return { ...row, status: "pending", held: true };
+  const p = row.params || {};
+  await sendEmailFrom(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN, cold: true }), SB_FROM);
+  await secPut(env, k, { day, n: (st.day === day ? st.n || 0 : 0) + 1 });
+  await update(env, "team_actions", "id=eq." + encodeURIComponent(row.id), { status: "done", result: { sent_at: new Date().toISOString(), auto: true, from: SB_FROM } }).catch(() => {});
+  await audit(env, { actor: "Studio AI Command", action: "concept_email_auto", target_type: "prospect", target_id: p.prospect_id || "", summary: "Sent \u201Cyour concept is ready\u201D to " + (p.email || "") }).catch(() => {});
+  return { ...row, status: "done" };
+}
+async function sbSendHeld(env) {
+  const rows = await select(env, "team_actions", "status=eq.pending&type=eq.ghl_email&select=id,params,created_at&order=created_at.asc&limit=30").catch(() => []);
+  let n = 0;
+  for (const r of rows || []) {
+    if (!r.params || r.params.source !== "studio_followup" || !r.params.auto) continue;
+    if (Date.now() - Date.parse(r.created_at || 0) > 3 * 864e5) { await update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { status: "rejected", result: { reason: "Too old to send automatically." } }).catch(() => {}); continue; }
+    const out = await sbSendFollowup(env, r).catch(() => null);
+    if (out && out.status === "done") n++; else break;
+  }
+  return n;
 }
 // v165 Replies count as interest too: anyone who replied in the last 3 days gets their concept built (inside the budget).
 async function sbInterestTick(env) {
   const bud = await sbBudget(env).catch(() => null);
-  if (!bud || !bud.on_interest) return CRON_NOT_DUE;
+  const sentHeld = await sbSendHeld(env).catch(() => 0);
+  if (!bud || !bud.on_interest) return sentHeld ? { sent: sentHeld } : CRON_NOT_DUE;
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
   const P = await select(env, "agent_prospects", "status=eq.replied&demo_token=not.is.null&updated_at=gte." + since + "&select=id,demo_token&limit=20").catch(() => []);
   let n = 0;
@@ -242,5 +272,5 @@ async function sbInterestTick(env) {
     if (st && ["done", "requested", "building", "skipped_budget"].includes(st.status)) continue;
     await packConceptRequest(env, p.demo_token).catch(() => {}); n++;
   }
-  return n ? { requested: n } : CRON_NOT_DUE;
+  return n || sentHeld ? { requested: n, sent: sentHeld } : CRON_NOT_DUE;
 }
