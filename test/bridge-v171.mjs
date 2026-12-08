@@ -5,16 +5,16 @@ import crypto from "node:crypto";
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
-const T1 = "a".repeat(40), T2 = "b".repeat(40);
+const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40);
 const now = () => new Date().toISOString();
 const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256", use: "sig" };
 const b64u = (b) => Buffer.from(b).toString("base64url");
 const jwt = (claims) => { const h = b64u(JSON.stringify({ alg: "RS256", kid: "k1", typ: "JWT" })), p = b64u(JSON.stringify(claims)); return h + "." + p + "." + b64u(crypto.sign("sha256", Buffer.from(h + "." + p), privateKey)); };
 const good = { iss: "https://token.actions.githubusercontent.com", aud: "studio-command", exp: Math.floor(Date.now() / 1e3) + 600, repository: "studioaicommand/studio-ai-command", workflow_ref: "studioaicommand/studio-ai-command/.github/workflows/studio-bridge.yml@refs/heads/main" };
-const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_usage: [],
-  agent_demos: [{ token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon" } }, { token: T2, prospect_id: "p2", business_name: "Late Barbers", website: "https://late.test", vertical: "other", quality: "good", kb: { clinic_name: "Late Barbers" } }],
-  agent_prospects: [{ id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", status: "sent", demo_token: T1 }, { id: "p2", business_name: "Late Barbers", website: "https://late.test", email: "x@late.test", status: "sent", demo_token: T2 }] };
+const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }, { key: "wsd_index", value: { items: [{ token: T3, name: "Draft Physio", status: "draft" }] } }], team_actions: [], team_audit: [], team_usage: [],
+  agent_demos: [{ token: T3, prospect_id: "p3", business_name: "Draft Physio", website: "https://draftphysio.test", vertical: "other", quality: "good", kb: { clinic_name: "Draft Physio" } }, { token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon" } }, { token: T2, prospect_id: "p2", business_name: "Late Barbers", website: "https://late.test", vertical: "other", quality: "good", kb: { clinic_name: "Late Barbers" } }],
+  agent_prospects: [{ id: "p3", business_name: "Draft Physio", website: "https://draftphysio.test", email: "amy@draftphysio.test", decision_maker: "Amy Chen", status: "to_send", demo_token: T3, leak_report: { checks: [{ confidence: "confirmed", finding: "We rang at 6:10pm on Tuesday as a test and it went to voicemail." }] } }, { id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", status: "sent", demo_token: T1 }, { id: "p2", business_name: "Late Barbers", website: "https://late.test", email: "x@late.test", status: "sent", demo_token: T2 }] };
 const tg = [], q = [], sent = [], designer = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { const m = v.match(/^eq\.(.*)$/); return !m || String(r[k] ?? "") === m[1]; });
 const J = (o, s = 200) => Response.json(o, { status: s });
@@ -82,6 +82,19 @@ qv.items.forEach((x) => (x.at = new Date(Date.now() - 2 * 36e5).toISOString()));
 const jobs = []; await w.scheduled({ cron: "0 * * * *", scheduledTime: Date.now() }, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs);
 const st3 = DB.team_settings.find((s) => s.key === "packbuild:" + T2)?.value;
 assert(st3 && st3.status === "done" && st3.by === "Command (backup)" && designer.length === 1, "After the backup window, Command builds it itself so no lead waits");
+// v174 Upgrading drafts with "send them out": Claude builds each, then the business gets a cold intro.
+const up = await w.fetch(new Request(O + "/api/v1/team/studio-builds/upgrade-drafts", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer k" }, body: JSON.stringify({ send: true }) }), env, { waitUntil() {} }).then((r) => r.json());
+assert(up.queued === 1 && /Claude/.test(up.via), "Drafts are queued for Claude, with sending switched on");
+await runQueue();
+const qj = await bridge("/queue", jwt(good));
+const job = qj.j.jobs.find((j) => /Draft Physio/.test(j.brief));
+assert(job, "The draft's brief reaches the Claude builder");
+const n0 = sent.length;
+await bridge("/deliver", jwt(good), { slug: job.slug, html: "<!doctype html><html><body><h1>Draft Physio</h1>" + "q".repeat(5000) + "</body></html>" });
+const cold = sent.slice(n0).find((x) => /A new homepage for Draft Physio/.test(x.subject || ""));
+assert(cold && cold.emailFrom === "Ty Brazel <ty@outreach.studioflowandsystems.com>" && /Hi Amy,/.test(cold.html) && /\/demo\/c{40}\/pack/.test(cold.html) && /went to voicemail/.test(cold.html), "Once built, the business gets a cold intro from the outreach address, with their pack link and a real finding");
+assert(DB.agent_prospects.find((x) => x.id === "p3").status === "sent", "They're marked as contacted so nothing else emails them twice");
+assert(tg.some((t) => /Upgraded Draft Physio/.test(t) && /Cold intro sent to amy@draftphysio.test/.test(t)), "Ty sees it was built and sent");
 const src = (await import("fs")).readFileSync(new URL("../.github/workflows/studio-bridge.yml", import.meta.url), "utf8");
 assert(/id-token: write/.test(src) && /audience=studio-command/.test(src) && !/secrets\./.test(src), "The workflow uses GitHub's signed token, with no stored secret");
 console.log("v171 Claude bridge: all passed");

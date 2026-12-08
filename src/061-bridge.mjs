@@ -74,7 +74,11 @@ async function brDeliver(env, b) {
 // After a page is ready (from Claude or the backup): link it to their pack, send the concept-ready email, tell Ty.
 async function brFinish(env, it, r, by) {
   await secPut(env, "packbuild:" + it.token, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud, slug: r.slug, studio: true, by });
-  if (it.manual) { await notify(env, "\u2728 <b>Upgraded " + esc(it.name) + "</b> (by " + by + ", " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ").\n" + esc(r.preview)).catch(() => {}); return; }
+  if (it.manual) {
+    const cold = it.send ? await sbColdIntro(env, it, r).catch((e) => ({ error: String(e.message || e).slice(0, 120) })) : null;
+    await notify(env, "\u2728 <b>Upgraded " + esc(it.name) + "</b> (by " + by + ", " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ").\n" + esc(r.preview) + (cold ? "\n" + (cold.status === "done" ? "\u2709\uFE0F Cold intro sent to " + esc(it.p.email) + "." : cold.held ? "\u2709\uFE0F Cold intro goes out at 7am." : cold.skipped ? "No email sent: " + esc(cold.skipped) + "." : "Email failed: " + esc(cold.error || "unknown")) : "")).catch(() => {});
+    return;
+  }
   const act = await sbFollowup(env, { p: it.p, name: it.name, url: r.url }).catch(() => null);
   await notify(env, "\u{1F3E0} <b>" + esc(it.name) + " opened their Growth Pack, so their homepage concept is built</b> (by " + by + ", " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + (r.cost_aud ? ", $" + r.cost_aud.toFixed(2) : "") + ").\n" + esc(r.preview) + (act ? (act.status === "done" ? "\nThe “your concept is ready” email went to them automatically." : "\nThe “your concept is ready” email goes out automatically at 7am.") : "") + (it.p && it.p.phone ? "\nGood moment to call: " + esc(it.p.phone) : "")).catch(() => {});
 }

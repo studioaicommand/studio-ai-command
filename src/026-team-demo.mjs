@@ -381,7 +381,7 @@ async function packConceptRequest(env, token) {
   if (env.COMMAND_QUEUE && env.COMMAND_QUEUE.send) await env.COMMAND_QUEUE.send({ kind: "pack_concept", token }).catch((e) => console.error("pack concept queue:", e.message));
   return next;
 }
-async function packConceptBuild(env, token, { manual = false } = {}) {
+async function packConceptBuild(env, token, { manual = false, send = false } = {}) {
   const k = "packbuild:" + token, st = (await secGet(env, k).catch(() => null)) || {};
   // v170 a queued manual upgrade only runs if it's still wanted (Ty can cancel them).
   if (manual && !(st.status === "requested" && st.manual)) return { skipped: "cancelled" };
@@ -392,7 +392,7 @@ async function packConceptBuild(env, token, { manual = false } = {}) {
   if (!onInt && !manual && (await wsdGet(env, token).catch(() => null))?.spec) { await secPut(env, k, { status: "done", at: new Date().toISOString() }); await dropQ(); return { skipped: "already built" }; }
   await secPut(env, k, { status: "building", at: new Date().toISOString() });
   const [d] = await select(env, "agent_demos", "token=eq." + token + "&select=token,prospect_id,business_name,website,vertical,quality,kb&limit=1").catch(() => []);
-  const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone,email,decision_maker,status&limit=1").catch(() => []) : [];
+  const [p] = d && d.prospect_id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,website,vertical,location,phone,email,decision_maker,status,leak_report&limit=1").catch(() => []) : [];
   const website = (p && p.website) || (d && d.website);
   if (!d || !website) { await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: "no website" }); await dropQ(); return { skipped: "no website" }; }
   // v165 Studio quality on interest: a hand-made page with their own photos, inside a monthly budget.
@@ -410,7 +410,8 @@ async function packConceptBuild(env, token, { manual = false } = {}) {
       try {
         const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
         await sbPhotos(env, s0.slug).catch(() => null);
-        await brEnqueue(env, { slug: s0.slug, token, name: nm, manual, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status } : null });
+        const lead = (p && p.leak_report && Array.isArray(p.leak_report.checks) ? p.leak_report.checks : []).find((c) => c && c.confidence === "confirmed" && c.finding) || null;
+        await brEnqueue(env, { slug: s0.slug, token, name: nm, manual, send: manual && send, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status, finding: lead ? String(lead.finding).slice(0, 220) : "" } : null });
         await secPut(env, k, { status: "waiting_claude", at: new Date().toISOString(), slug: s0.slug });
         await dropQ();
         if (!manual) await notify(env, "\u{1F440} <b>" + esc6(nm) + " wants their homepage.</b> It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});

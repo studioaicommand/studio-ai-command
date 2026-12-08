@@ -120,7 +120,7 @@ async function sbSave(env, slug, draft, html, review, costAud, { manual = false,
 async function sbRoute(p, m, body, env) {
   if (p === "/studio-builds" && m === "GET") return json({ ok: true, items: await sbIndex(env) });
   if (p === "/studio-builds" && m === "POST") { if (!env.ANTHROPIC_API_KEY) return json({ ok: false, error: "The AI isn't connected yet." }, 503); return json(await sbStart(env, body || {})); }
-  if (p === "/studio-builds/upgrade-drafts" && m === "POST") return json(await sbUpgradeDrafts(env));
+  if (p === "/studio-builds/upgrade-drafts" && m === "POST") return json(await sbUpgradeDrafts(env, { send: !!(body && body.send) }));
   if (p === "/studio-builds/upgrade-drafts/cancel" && m === "POST") return json(await sbCancelUpgrades(env));
   if (p === "/studio-builds/settings" && m === "GET") return json({ ok: true, ...(await sbBudget(env)) });
   if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; if (["claude", "api"].includes(body.builder)) c.builder = body.builder; if (body.fallback_min != null) c.fallback_min = Math.max(20, Math.min(720, Math.round(+body.fallback_min || 90))); await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
@@ -260,7 +260,7 @@ async function sbSendHeld(env) {
   const rows = await select(env, "team_actions", "status=eq.pending&type=eq.ghl_email&select=id,params,created_at&order=created_at.asc&limit=30").catch(() => []);
   let n = 0;
   for (const r of rows || []) {
-    if (!r.params || r.params.source !== "studio_followup" || !r.params.auto) continue;
+    if (!r.params || !["studio_followup", "studio_cold"].includes(r.params.source) || !r.params.auto) continue;
     if (Date.now() - Date.parse(r.created_at || 0) > 3 * 864e5) { await update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { status: "rejected", result: { reason: "Too old to send automatically." } }).catch(() => {}); continue; }
     const out = await sbSendFollowup(env, r).catch(() => null);
     if (out && out.status === "done") n++; else break;
@@ -286,7 +286,7 @@ async function sbInterestTick(env) {
 }
 
 // v169 Upgrade the unsent template drafts to Studio builds (Ty asked). One build every 7 minutes through the job queue.
-async function sbUpgradeDrafts(env) {
+async function sbUpgradeDrafts(env, { send = false } = {}) {
   const items = (await wsdIndex(env)).filter((x) => x.status === "draft" && x.token);
   const todo = [];
   for (const it of items) { const st = await secGet(env, "packbuild:" + it.token).catch(() => null); if (!(st && st.studio)) todo.push(it); }
@@ -295,7 +295,7 @@ async function sbUpgradeDrafts(env) {
   let i = 0;
   for (const it of todo) {
     await secPut(env, "packbuild:" + it.token, { status: "requested", at: new Date().toISOString(), manual: true });
-    await env.COMMAND_QUEUE.send({ kind: "pack_concept", token: it.token, manual: true }, { delaySeconds: Math.min(43200, i * (((await sbBudget(env).catch(() => ({}))).builder || "claude") === "claude" ? 90 : 420)) });
+    await env.COMMAND_QUEUE.send({ kind: "pack_concept", token: it.token, manual: true, send: !!send }, { delaySeconds: Math.min(43200, i * (((await sbBudget(env).catch(() => ({}))).builder || "claude") === "claude" ? 90 : 420)) });
     i++;
   }
   await audit(env, { actor: "owner", action: "studio_upgrade_drafts", target_type: "demos", target_id: "drafts", summary: "Queued " + todo.length + " drafts for Studio builds" }).catch(() => {});
@@ -312,4 +312,26 @@ async function sbCancelUpgrades(env) {
     if (st && st.manual && st.status === "requested") { await secPut(env, "packbuild:" + it.token, { status: "none", at: new Date().toISOString(), cancelled: true }); cancelled.push(it.name); }
   }
   return { ok: true, cancelled: cancelled.length, names: cancelled, note: "These will be built only if the business opens its Growth Pack." };
+}
+
+// v174 Ty said: once a draft is rebuilt, send the business a cold intro. Same safety as the concept email: outreach
+// address only, never to anyone opted out or already contacted, 7am to 9pm (held to 7am), at most 15 a day.
+async function sbColdIntro(env, it, r) {
+  const p = it.p;
+  if (!p || !p.email) return { skipped: "no email address on file" };
+  const [fresh] = p.id ? await select(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id) + "&select=status,email&limit=1").catch(() => []) : [];
+  const status = (fresh && fresh.status) || p.status || "";
+  if (["do_not_contact", "won", "lost", "replied", "sent", "enrolled", "skipped"].includes(status)) return { skipped: "already contacted or opted out (" + status + ")" };
+  let c = await findByEmail(env, p.email).catch(() => null);
+  if (!c || !c.id) { const id = await upsertContact(env, { email: p.email, firstName: p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : undefined, companyName: it.name, tags: ["outreach-prospect", "studio-build"], source: "Studio outreach (Studio build)" }).catch(() => null); c = id ? { id } : null; }
+  if (!c || !c.id) return { skipped: "couldn't add them to GoHighLevel" };
+  const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
+  const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nI'm Ty from Studio Flow & Systems. I put together a homepage concept for " + it.name + ", built around one thing: making you easier to find on Google, Maps and AI search, and turning more of those visitors into bookings.\n\n" + o + "/demo/" + it.token + "/pack\n\n" + (p.finding ? "When I looked at how people find and reach you, one thing stood out: " + p.finding.replace(/\.?$/, ".") + "\n\n" : "") + "In there you'll find the concept, a short visibility report, and a front desk that answers your enquiries day and night, trained on your own website. It's yours to look at, no cost and no obligation.\n\nIf it's useful, I'm happy to walk you through it on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
+  const params = { contact_id: c.id, subject: "A new homepage for " + it.name, body, source: "studio_cold", auto: true, prospect_id: p.id || null, email: p.email };
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Cold intro: " + it.name).slice(0, 200), reason: "Ty asked for the rebuilt drafts to go out cold.", params, status: "pending" }]);
+  if (!row) return { error: "couldn't save the email" };
+  const out = await sbSendFollowup(env, row);
+  if (p.id && out && (out.status === "done" || out.held)) await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { status: "sent", enrolled_at: new Date().toISOString() }).catch(() => {});
+  return out;
 }
