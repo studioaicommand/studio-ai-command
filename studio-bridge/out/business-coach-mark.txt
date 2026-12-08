@@ -1,0 +1,2 @@
+Concept: "Four Pillars" in navy and brass, with a CSS-art temple whose Running pillar falls short in the hero, a tap-to-pick weakest-pillar check that leads to the free 15-minute Discovery Call, honest who-it's-for section, no-lock-in process, real reviews, free eBooks, FAQ and enquiry form (no photos supplied, so all CSS art).
+Checks: rendered at 390px and 1440px with no sideways scroll; booking CTA and call above the fold, sticky Call/Book bar on mobile; every fact, review quote and the booking URL re-checked against the brief, nothing invented.
