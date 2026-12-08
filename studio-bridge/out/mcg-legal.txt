@@ -1,0 +1,2 @@
+Concept: "Counsel, personally led" — deep navy/teal editorial law-firm page in Lora + Manrope from their brand, real building photo hero, free initial consultation as the main action (form hands off to their contact page), numbered practice-area index, fixed-fee conveyancing and family-law features, 3-step consultation, principal Matt Gill, 5 real reviews word for word, FAQ.
+Checks: rendered at 390px and 1440px (no sideways scroll, one h1, sticky Call/Free consultation bar on mobile, 44px+ taps); every fact re-checked against the brief, no invented prices, names or numbers.
