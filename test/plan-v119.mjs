@@ -4,7 +4,8 @@ const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1);
 const O = "https://studioflowandsystems.app";
 const T1 = "1".repeat(40), T2 = "2".repeat(40);
 const old = new Date(Date.now() - 40 * 864e5).toISOString(), now = new Date().toISOString();
-const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }, { key: "dm_queue", value: { cfg: {}, items: [{ id: "q1", status: "ready", channel: "instagram" }, { id: "q2", status: "ready", channel: "facebook" }, { id: "q3", status: "sent", channel: "facebook" }] } }],
+// v168: covers the template concept path, which runs with "build on interest" off (interest-v165 covers it on).
+const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }, { key: "studio_build_budget", value: { on_interest: false, monthly_aud: 50, spent: {} } }, { key: "dm_queue", value: { cfg: {}, items: [{ id: "q1", status: "ready", channel: "instagram" }, { id: "q2", status: "ready", channel: "facebook" }, { id: "q3", status: "sent", channel: "facebook" }] } }],
   agent_demos: [{ token: T1, prospect_id: "p1", business_name: "Cold Plumbing", website: "https://coldplumb.test", vertical: "trades", quality: "good", kb: {}, views: 0, chats: 0, created_at: old, last_view_at: null },
     { token: T2, prospect_id: "p2", business_name: "Warm Dental", website: "https://warm.test", vertical: "dental", quality: "good", kb: {}, views: 2, chats: 1, created_at: old, last_view_at: now, last_chat_at: now }],
   agent_prospects: [{ id: "p1", business_name: "Cold Plumbing", website: "https://coldplumb.test", email: "jobs@coldplumb.test", email_source_url: "https://coldplumb.test", phone: "07 3111 1111", status: "to_send", vertical: "trades", leak: "No after-hours option", leak_report: {}, score: 5 },
