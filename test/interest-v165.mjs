@@ -6,7 +6,7 @@ const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1);
 let seq = 0;
 const T5 = "e".repeat(40), T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40), T4 = "d".repeat(40);
 const now = () => new Date().toISOString();
-const DB = { team_settings: [{ key: "wsd_index", value: { items: [{ token: T5, name: "Draft Dental", status: "draft" }, { token: T4, name: "Old Template Dental", status: "approved" }] } }, { key: "wsd:" + T5, value: { name: "Draft Dental", spec: { sections: [] }, website: "https://draft.test" } }, { key: "telegram", value: { chat_id: "42" } }, { key: "wsd:" + T4, value: { name: "Old Template Dental", spec: { sections: [] }, website: "https://old.test" } }, { key: "packbuild:" + T4, value: { status: "done", at: "2026-11-01T00:00:00Z" } }], team_actions: [], team_audit: [], team_usage: [],
+const DB = { team_settings: [{ key: "studio_build_budget", value: { builder: "api", on_interest: true, monthly_aud: 50, spent: {} } }, { key: "wsd_index", value: { items: [{ token: T5, name: "Draft Dental", status: "draft" }, { token: T4, name: "Old Template Dental", status: "approved" }] } }, { key: "wsd:" + T5, value: { name: "Draft Dental", spec: { sections: [] }, website: "https://draft.test" } }, { key: "telegram", value: { chat_id: "42" } }, { key: "wsd:" + T4, value: { name: "Old Template Dental", spec: { sections: [] }, website: "https://old.test" } }, { key: "packbuild:" + T4, value: { status: "done", at: "2026-11-01T00:00:00Z" } }], team_actions: [], team_audit: [], team_usage: [],
   agent_demos: [{ token: T5, prospect_id: null, business_name: "Draft Dental", website: "https://draft.test", vertical: "other", quality: "good", kb: { clinic_name: "Draft Dental" } }, { token: T4, prospect_id: "p4", business_name: "Old Template Dental", website: "https://old.test", vertical: "other", quality: "good", kb: { clinic_name: "Old Template Dental" } }, { token: T1, prospect_id: "p1", business_name: "Glow Salon", website: "https://glow.test", vertical: "other", quality: "good", kb: { clinic_name: "Glow Salon", clinic_type: "hair salon", phone: "02 9111 1111" } }, { token: T2, prospect_id: "p2", business_name: "Shine Barbers", website: "https://shine.test", vertical: "other", quality: "good", kb: { clinic_name: "Shine Barbers" } }, { token: T3, prospect_id: "p3", business_name: "Reply Spa", website: "https://reply.test", vertical: "other", quality: "good", kb: { clinic_name: "Reply Spa" } }],
   agent_prospects: [{ id: "p4", business_name: "Old Template Dental", website: "https://old.test", email: "z@old.test", status: "sent", demo_token: T4, updated_at: now() }, { id: "p1", business_name: "Glow Salon", website: "https://glow.test", email: "sarah@glow.test", decision_maker: "Sarah Lee", phone: "02 9111 1111", location: "Parramatta", report_token: "f".repeat(24), leak_report: { checks: [] }, status: "sent", demo_token: T1, updated_at: now() }, { id: "p2", business_name: "Shine Barbers", website: "https://shine.test", email: "x@shine.test", phone: "02 9222 2222", status: "sent", demo_token: T2, updated_at: now() }, { id: "p3", business_name: "Reply Spa", website: "https://reply.test", email: "y@reply.test", status: "replied", demo_token: T3, updated_at: now() }] };
 const tg = [], q = [], built = [], sent = [];
@@ -41,10 +41,14 @@ const O = "https://studioflowandsystems.app";
 const env = { OPENAI_API_KEY: "o", COMMAND_2FA: "off", STUDIO_TEST_KEY: "k", SUPABASE_URL: "https://sb.test", SUPABASE_SECRET_KEY: "s", SUPABASE_SERVICE_ROLE_KEY: "s", ANTHROPIC_API_KEY: "a", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "42", GHL_TOKEN: "g", GHL_LOCATION_ID: "loc", PUBLIC_ORIGIN: O, COMMAND_QUEUE: { send: async (m) => q.push(m) } };
 const UA = { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" };
 const open = async (t) => { const jobs = []; const r = await w.fetch(new Request(O + "/demo/" + t + "/pack", { headers: UA }), env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); return r; };
+const press = async (t) => { const jobs = []; const r = await w.fetch(new Request(O + "/demo/" + t + "/pack/build", { method: "POST", headers: UA }), env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); return r; };
 const runQueue = async () => { const msgs = q.splice(0).map((body) => ({ body, ack() {}, retry() {} })); const jobs = []; await w.queue({ messages: msgs }, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); };
 
 let r = await open(T1);
-assert(r.status === 200 && q.some((m) => m.kind === "pack_concept" && m.token === T1), "Opening the Growth Pack (a real click) asks for their concept to be built");
+let ph = await r.text();
+assert(r.status === 200 && !q.some((m) => m.kind === "pack_concept") && /Design my new homepage/.test(ph) && /action="\/demo\/a{40}\/pack\/build"/.test(ph), "v172: opening the pack shows a 'Design my new homepage' button, and nothing is built yet");
+r = await press(T1);
+assert(r.status === 303 && q.some((m) => m.kind === "pack_concept" && m.token === T1) && tg.some((t) => /pressed \u201CDesign my new homepage\u201D/.test(t) && /Call them: 02 9111 1111/.test(t)), "Pressing it starts the build and tells Ty to call");
 await runQueue();
 const st = DB.team_settings.find((s) => s.key === "packbuild:" + T1)?.value;
 assert(st && st.status === "done" && st.studio && st.slug, "It's built as a Studio build (" + JSON.stringify(st) + ")");
@@ -60,15 +64,12 @@ const budget = DB.team_settings.find((s) => s.key === "studio_build_budget")?.va
 const mo = Object.keys(budget.spent)[0];
 assert(budget.spent[mo] > 0, "The build's cost counts toward this month's budget ($" + budget.spent[mo].toFixed(2) + ")");
 
-// v168 An older template demo is upgraded to a Studio build the first time they open their pack.
+// v172 Older template demos are no longer rebuilt just because the pack was opened.
 await open(T4); await runQueue();
-const st4 = DB.team_settings.find((s) => s.key === "packbuild:" + T4)?.value;
-assert(st4 && st4.studio && st4.slug, "An old template concept is upgraded to a Studio build when they open their pack");
-const html4 = await (await open(T4)).text();
-assert(html4.includes(O + "/demo/" + st4.slug), "Their pack now points at the new Studio build");
+assert(!DB.team_settings.find((s) => s.key === "packbuild:" + T4)?.value?.studio, "An old template concept isn't rebuilt just because the pack was opened");
 // Budget used up: the next one isn't built, and Ty is told.
 DB.team_settings.find((s) => s.key === "studio_build_budget").value.monthly_aud = 1;
-await open(T2); await runQueue();
+await open(T2); await press(T2); await runQueue();
 const st2 = DB.team_settings.find((s) => s.key === "packbuild:" + T2)?.value;
 assert(st2 && st2.status === "skipped_budget" && tg.some((t) => /budget is used up/.test(t) && /Shine Barbers/.test(t)), "Once the monthly budget is used, nothing more is built and Ty is told");
 const html2 = await (await open(T2)).text();

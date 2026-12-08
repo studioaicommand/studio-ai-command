@@ -1,0 +1,67 @@
+# Claude bridge (v171). Carries Studio build jobs from Command to Ty's scheduled Claude session, and the finished
+# pages back. Command checks GitHub's signed OIDC token (audience "studio-command"), so no secret is stored here.
+#   pull:    Command's job queue  -> branch studio-bridge, file studio-bridge/queue.json
+#   deliver: studio-bridge/out/<slug>.html (+ optional <slug>.txt summary) -> Command, then removed from the branch
+name: Studio bridge
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "pull or deliver"
+        required: true
+        default: pull
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: studio-bridge
+  cancel-in-progress: false
+env:
+  ORIGIN: https://studioflowandsystems.app
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Get the signed GitHub token for Command
+        run: |
+          T=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=studio-command" | jq -r .value)
+          echo "::add-mask::$T"
+          echo "OIDC=$T" >> "$GITHUB_ENV"
+      - name: Switch to the studio-bridge branch
+        run: |
+          git config user.name "Studio AI Command"
+          git config user.email "noreply@anthropic.com"
+          if git ls-remote --exit-code --heads origin studio-bridge >/dev/null; then
+            git checkout -B studio-bridge origin/studio-bridge
+          else
+            git checkout --orphan studio-bridge && git rm -rq --cached . && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+            mkdir -p studio-bridge/out && echo "Claude bridge data. Not code." > studio-bridge/README.md
+            git add studio-bridge && git commit -qm "Start the studio-bridge branch"
+          fi
+          mkdir -p studio-bridge/out
+      - name: Pull jobs from Command
+        if: inputs.action == 'pull'
+        run: |
+          curl -sf -H "Authorization: Bearer $OIDC" "$ORIGIN/api/v1/bridge/queue" -o studio-bridge/queue.json
+          jq '{jobs: [.jobs[] | {slug, name, queued_at}]}' studio-bridge/queue.json
+          git add studio-bridge/queue.json
+          git diff --cached --quiet || git commit -qm "Jobs from Command"
+          git push -q origin studio-bridge
+      - name: Deliver finished pages to Command
+        if: inputs.action == 'deliver'
+        run: |
+          shopt -s nullglob
+          for f in studio-bridge/out/*.html; do
+            slug=$(basename "$f" .html)
+            sum=""; [ -f "studio-bridge/out/$slug.txt" ] && sum=$(cat "studio-bridge/out/$slug.txt")
+            res=$(jq -n --arg slug "$slug" --arg summary "$sum" --rawfile html "$f" '{slug:$slug, html:$html, summary:$summary}' | curl -s -X POST -H "Authorization: Bearer $OIDC" -H "Content-Type: application/json" --data-binary @- "$ORIGIN/api/v1/bridge/deliver")
+            echo "$slug: $res"
+            echo "$(date -u +%FT%TZ) $slug $res" >> studio-bridge/delivered.log
+            if echo "$res" | jq -e '.ok == true or ((.error // "") | test("waiting"))' >/dev/null; then git rm -q "$f"; [ -f "studio-bridge/out/$slug.txt" ] && git rm -q "studio-bridge/out/$slug.txt"; fi
+          done
+          git add -A studio-bridge
+          git diff --cached --quiet || git commit -qm "Delivered to Command"
+          git push -q origin studio-bridge

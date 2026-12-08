@@ -286,14 +286,18 @@ async function packData(env, token) {
   const [w, pr] = await Promise.all([wsdGet(env, token).catch(() => null), d.prospect_id ? select(env, "agent_prospects", "id=eq." + encodeURIComponent(d.prospect_id) + "&select=id,business_name,report_token,leak,leak_report,vertical,decision_maker,email,website&limit=1").then((r) => r[0] || null).catch(() => null) : null]);
   const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
   const pb = await secGet(env, "packbuild:" + token).catch(() => null);
-  const studioSite = pb && pb.slug ? o + "/demo/" + pb.slug : null;
+  const studioSite = pb && pb.slug && pb.status === "done" ? o + "/demo/" + pb.slug : null;
   const site = !!(w && w.spec) || !!studioSite;
   const report = w && w.spec ? o + "/demo/" + token + "/report" : pr && pr.report_token ? o + "/leak-report/" + pr.report_token : null;
   const lt = pr && pr.leak_report && pr.leak_report.live_test;
   const canBuild = !site && !(pb && pb.status === "skipped_budget") && !!((pr && pr.website) || d.website);
   // v168 an older template concept is upgraded to a Studio build the first time they open the pack (inside the budget).
   const upgrade = !!(w && w.spec) && !studioSite && !(pb && ["skipped_budget", "failed"].includes(pb.status)) && !!((pr && pr.website) || d.website);
-  return { d, p: pr, canBuild, upgrade, name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: studioSite || (site ? o + "/demo/" + token + "/site" : null), report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
+  // v172 "Press to build": with build-on-interest on, the concept is designed when they press the button (the clearest
+  // sign of interest), not just because the page was opened.
+  const askFirst = !!(await sbBudget(env).catch(() => ({}))).on_interest;
+  const requested = !!(pb && ["requested", "building", "waiting_claude"].includes(pb.status));
+  return { d, p: pr, canBuild, upgrade, askFirst, requested, waitLong: !!(pb && pb.status === "waiting_claude") || (askFirst && requested), name: (w && w.name) || d.business_name || (pr && pr.business_name) || "your business", site: studioSite || (site ? o + "/demo/" + token + "/site" : null), report, desk: !d.quality || d.quality === "good" ? o + "/demo/" + token : null, check: lt && lt.result && lt.result !== "waiting" ? lt : null };
 }
 function packComplete(pd) { return !!(pd && pd.site && pd.report && pd.desk); }
 function packPage(pd, { ty = false } = {}) {
@@ -303,7 +307,8 @@ function packPage(pd, { ty = false } = {}) {
   let i = 0;
   if (pd.report) cards.push(card(++i, "WHERE YOU\u2019RE LOSING CLIENTS", "Your visibility and leak report", "How easy " + name + " is to find on Google, Maps and AI search, and where enquiries slip away (mobile, booking, after-hours). Plain English, with what to fix first.", pd.report, "Read the report"));
   if (pd.site) cards.push(card(++i, "MORE VISITORS INTO CLIENTS", "Your homepage concept", "What your homepage could look like: built to be found on Google and AI search, in your own style with your own photos, and made to turn visitors into bookings.", pd.site, "See the concept"));
-  else if (pd.canBuild) cards.push('<div class="c wait"><span class="n">' + (++i) + '</span><span class="k">MORE VISITORS INTO CLIENTS</span><h2>Your homepage concept</h2><p>Being designed for you right now, in your own style with your own photos, built to be found on Google and AI search. It\u2019s ready in a few minutes, and I\u2019ll email you the link as soon as it is.</p><span class="go">Designing now\u2026</span></div>');
+  else if (pd.canBuild && pd.askFirst && !pd.requested) cards.push('<div class="c wait"><span class="n">' + (++i) + '</span><span class="k">MORE VISITORS INTO CLIENTS</span><h2>Your new homepage, designed for you</h2><p>Want to see what your homepage could look like? Press the button and I\u2019ll design it for you: built to be found on Google and AI search, in your own style with your own photos, made to turn visitors into bookings. It\u2019s ready later today and I\u2019ll email you the link. No cost, no obligation.</p><form method="post" action="/demo/' + esc6(pd.d.token) + '/pack/build"><button class="btn" type="submit">Design my new homepage</button></form></div>');
+  else if (pd.canBuild) cards.push('<div class="c wait"><span class="n">' + (++i) + '</span><span class="k">MORE VISITORS INTO CLIENTS</span><h2>Your homepage concept</h2><p>Being designed for you right now, in your own style with your own photos, built to be found on Google and AI search. It\u2019s ' + (pd.waitLong ? 'ready later today' : 'ready in a few minutes') + ', and I\u2019ll email you the link as soon as it is.</p><span class="go">Designing now\u2026</span></div>');
   if (pd.desk) cards.push(card(++i, "NEVER MISS AN ENQUIRY", "Your front desk, day and night", "Try it as one of your customers would. Ask about hours, services or booking. It answers from your own website and hands anything tricky to your team.", pd.desk, "Try it now"));
   const chk = pd.check ? '<div class="chk"><span class="k">THE RESPONSE TIME CHECK</span><p>' + esc6(pd.check.summary || (pd.check.result === "replied" ? "You replied to our enquiry in " + leakTestWords(pd.check.reply_minutes || 0) + "." : "Our enquiry didn't get a reply within 48 hours.")) + '</p><small>I sent ' + name + ' an honest enquiry (from me, Ty) and timed the reply. People who enquire usually book with whoever answers first.</small></div>' : "";
   return '<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' + name + ' · Growth Pack</title><style>' +
@@ -311,7 +316,7 @@ function packPage(pd, { ty = false } = {}) {
     '.bar{border-bottom:1px solid var(--line);background:rgba(5,11,22,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);position:sticky;top:0;z-index:2}.bar .in{max-width:1080px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}.bar img{height:30px;width:auto;display:block}.tag{font-size:12.5px;background:rgba(59,140,255,.1);border:1px solid rgba(59,140,255,.35);color:#CFE3FF;padding:6px 11px;border-radius:99px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.wrap{max-width:1080px;margin:0 auto;padding:44px 16px 56px}.eb{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--sky);margin:0 0 12px}h1{font-size:clamp(30px,4.6vw,48px);line-height:1.08;letter-spacing:-.03em;margin:0 0 14px}h1 span{background:linear-gradient(90deg,#7FB4FF,var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}.lead{color:var(--mu);font-size:18px;max-width:700px;margin:0 0 30px}' +
     '.chk{border:1px solid rgba(22,193,243,.35);border-left:3px solid var(--sky);background:rgba(22,193,243,.07);border-radius:16px;padding:16px 18px;margin:0 0 26px;max-width:760px}.chk p{margin:6px 0 4px;font-size:18px;font-weight:700}.chk small{color:var(--mu)}' +
-    '.g{display:grid;grid-template-columns:repeat(' + Math.max(1, cards.length) + ',1fr);gap:16px}@media(max-width:860px){.g{grid-template-columns:1fr}}.c{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;transition:transform .2s,border-color .2s}.c:hover{transform:translateY(-3px);border-color:rgba(59,140,255,.55)}.n{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));font-weight:800;margin:0 0 14px}.k{font-size:11.5px;font-weight:700;letter-spacing:.12em;color:var(--sky)}.c h2{font-size:21px;margin:6px 0 8px;letter-spacing:-.01em}.c p{color:var(--mu);margin:0 0 16px;flex:1}.go{font-weight:700;color:#CFE3FF}.c.wait{border-style:dashed}.c.wait .go{color:var(--sky)}' +
+    '.g{display:grid;grid-template-columns:repeat(' + Math.max(1, cards.length) + ',1fr);gap:16px}@media(max-width:860px){.g{grid-template-columns:1fr}}.c{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;transition:transform .2s,border-color .2s}.c:hover{transform:translateY(-3px);border-color:rgba(59,140,255,.55)}.n{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));font-weight:800;margin:0 0 14px}.k{font-size:11.5px;font-weight:700;letter-spacing:.12em;color:var(--sky)}.c h2{font-size:21px;margin:6px 0 8px;letter-spacing:-.01em}.c p{color:var(--mu);margin:0 0 16px;flex:1}.go{font-weight:700;color:#CFE3FF}.c.wait{border-style:dashed}.c form{margin-top:16px}.c form .btn{border:0;cursor:pointer;font:inherit;font-weight:800;min-height:44px}.c.wait .go{color:var(--sky)}' +
     '.cta{margin-top:34px;background:linear-gradient(160deg,rgba(14,34,64,.9),rgba(8,18,36,.9));border:1px solid var(--line);border-radius:22px;padding:26px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}.cta h3{margin:0 0 4px;font-size:22px}.cta p{margin:0;color:var(--mu)}.btn{display:inline-block;background:linear-gradient(135deg,var(--acc),var(--sky));color:#fff;font-weight:800;padding:13px 20px;border-radius:99px;white-space:nowrap}' +
     '.fine{color:var(--mu);font-size:13px;margin-top:22px;max-width:760px}footer{color:var(--mu);font-size:13px;text-align:center;padding:24px 16px 40px}</style></head><body>' +
     '<header class="bar"><div class="in"><img src="/demo-assets/logo.png" alt="Studio Flow &amp; Systems" width="125" height="30"><div class="tag">Built for ' + name + '</div></div></header>' +
@@ -337,13 +342,29 @@ async function packSeen(env, token, pd, request, url) {
   }
   await secPut(env, k, v);
 }
+// v172 They pressed "Design my new homepage": the strongest sign of interest. Start the build and tell Ty straight away.
+async function packBuildPress(request, env, url, ctx, token) {
+  if (request.method !== "POST") return Response.redirect(url.origin + "/demo/" + token + "/pack", 303);
+  const pd = await packData(env, token);
+  if (!pd) return notFound();
+  const ty = await tyView(request, env, url);
+  if (!ty && pd.canBuild && !pd.requested && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "")) {
+    const work = (async () => {
+      await packConceptRequest(env, token);
+      await notify(env, "\u{1F525} <b>" + esc6(pd.name) + " pressed \u201CDesign my new homepage\u201D</b> on their Growth Pack. They want to see it: it's being built now." + (pd.p && pd.p.phone ? "\nCall them: " + esc6(pd.p.phone) : ""), { urgent: true }).catch(() => {});
+      await audit(env, { actor: "Prospect", action: "concept_requested", target_type: "prospect", target_id: (pd.p && pd.p.id) || "", summary: pd.name + " asked for their homepage concept" }).catch(() => {});
+    })().catch(() => {});
+    ctx?.waitUntil ? ctx.waitUntil(work) : await work;
+  }
+  return Response.redirect(url.origin + "/demo/" + token + "/pack?asked=1", 303);
+}
 async function packPublic(request, env, url, ctx, token) {
   if (request.method !== "GET" && request.method !== "HEAD") return notFound();
   const pd = await packData(env, token);
   if (!pd) return notFound();
   const ty = await tyView(request, env, url);
   const human = !ty && url.searchParams.get("preview") !== "1" && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "");
-  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && (pd.canBuild || pd.upgrade) ? packConceptRequest(env, token).catch(() => {}) : null]);
+  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && !pd.askFirst && pd.canBuild ? packConceptRequest(env, token).catch(() => {}) : null]);
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
   return new Response(tyDecorate(packPage(pd, { ty }), ty), { headers: { ...(await tyCookieHeader(env, url)), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "strict-origin-when-cross-origin" } });
 }
@@ -352,7 +373,7 @@ async function packPublic(request, env, url, ctx, token) {
 // pay for concepts people actually look at. Warm or top-scoring businesses still get theirs built up front. ──
 async function packConceptRequest(env, token) {
   const k = "packbuild:" + token, st = await secGet(env, k).catch(() => null);
-  if (st && ((st.status === "done" && (st.studio || !(await sbBudget(env).catch(() => ({}))).on_interest)) || st.status === "skipped_budget" || (["requested", "building"].includes(st.status) && Date.now() - Date.parse(st.at || 0) < 2 * 36e5))) return st;
+  if (st && ((st.status === "done" && (st.studio || !(await sbBudget(env).catch(() => ({}))).on_interest)) || st.status === "skipped_budget" || st.status === "waiting_claude" || (["requested", "building"].includes(st.status) && Date.now() - Date.parse(st.at || 0) < 2 * 36e5))) return st;
   const next = { status: "requested", at: new Date().toISOString() };
   await secPut(env, k, next);
   const q = (await secGet(env, "pack_build_queue").catch(() => null)) || { tokens: [] };
@@ -382,6 +403,22 @@ async function packConceptBuild(env, token, { manual = false } = {}) {
       await secPut(env, k, { status: "skipped_budget", at: new Date().toISOString() }); await dropQ();
       await notify(env, "💸 <b>" + esc6(nm) + " opened their Growth Pack</b>, but this month's Studio build budget is used up, so no concept was built. Raise it in Website demos › Studio builds if you want it." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
       return { skipped: "budget" };
+    }
+    // v171 Claude builds it (Ty's subscription): Command does the research and photos, then queues the page for the
+    // scheduled Claude session. Command builds it itself if Claude hasn't within the backup window.
+    if (!manual && (bud.builder || "claude") === "claude") {
+      try {
+        const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
+        await sbPhotos(env, s0.slug).catch(() => null);
+        await brEnqueue(env, { slug: s0.slug, token, name: nm, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status } : null });
+        await secPut(env, k, { status: "waiting_claude", at: new Date().toISOString(), slug: s0.slug });
+        await dropQ();
+        await notify(env, "\u{1F440} <b>" + esc6(nm) + " opened their Growth Pack.</b> Their concept is researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+        return { queued_for_claude: true, slug: s0.slug };
+      } catch (e) {
+        await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
+        return { error: String(e.message).slice(0, 160) };
+      }
     }
     try {
       const s0 = await sbStart(env, { website, name: nm, industry: (p && p.vertical) || d.vertical, area: p && p.location, lead_id: p && p.id, reuse_demo: d.kb ? { token, kb: d.kb, quality: d.quality } : null });
@@ -429,6 +466,7 @@ async function demoPublic(request, env, url, ctx) {
   if (parts[0] === "demo" && parts[1] && !tokenOk(parts[1]) && /^[a-z0-9-]{2,60}$/.test(parts[1])) { const sb = await sbGet(env, parts[1]).catch(() => null); if (sb) return siteDemoResponse(request, env, url, ctx, parts, sb); }
   if (parts[0] === "demo" && tokenOk(parts[1]) && (parts[2] === "site" || parts[2] === "report") && !parts[3]) return wsdPublic(request, env, url, ctx, parts);
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && !parts[3]) return packPublic(request, env, url, ctx, parts[1]);
+  if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && parts[3] === "build" && !parts[4]) return packBuildPress(request, env, url, ctx, parts[1]);
   if (parts[0] === "demo-assets") {
     const a = DEMO_ASSETS[parts[1]];
     if (!a || request.method !== "GET") return notFound();

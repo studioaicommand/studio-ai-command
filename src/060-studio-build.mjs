@@ -71,11 +71,8 @@ async function sbAsk(env, body, cost) {
   return d;
 }
 // Step 2: write the page, have it reviewed, apply the fixes, save it (a few minutes).
-async function sbBuild(env, slug, { manual = false } = {}) {
-  const draft = await secGet(env, "sbuild_draft:" + slug).catch(() => null);
-  if (!draft) throw new Error("Start the build first (research step).");
-  const ref = SITE_DEMOS["playball-sunny-coast"].page;
-  const brief = `BUSINESS: ${draft.name}${draft.industry ? " (" + draft.industry + ")" : ""}${draft.area ? ", " + draft.area : ""}
+function sbBrief(draft) {
+  return `BUSINESS: ${draft.name}${draft.industry ? " (" + draft.industry + ")" : ""}${draft.area ? ", " + draft.area : ""}
 Their current site: ${draft.website || "none"}
 ${draft.direction ? "TY'S DIRECTION: " + draft.direction + "\n" : ""}
 FACTS (the only facts you may use):
@@ -85,6 +82,12 @@ THEIR LOOK: brand ${JSON.stringify(draft.look.brand || {}).slice(0, 600)}; colou
 PHOTOS (use only these, exact URLs): ${draft.photos ? JSON.stringify(draft.photos.map((x) => ({ url: x.url, kind: x.real ? "THEIR PHOTO" : "CONCEPT", shows: x.shows, role: x.role }))).slice(0, 5000) : JSON.stringify((draft.look.images || []).map((x) => ({ url: x.src || x, kind: "THEIR PHOTO (from their site)", shows: x.alt || "" }))).slice(0, 4000)}
 REAL REVIEWS (word for word, or leave reviews out): ${JSON.stringify(draft.reviews).slice(0, 3000)}
 WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringify(draft.leaks || {}).slice(0, 2500)}`;
+}
+async function sbBuild(env, slug, { manual = false } = {}) {
+  const draft = await secGet(env, "sbuild_draft:" + slug).catch(() => null);
+  if (!draft) throw new Error("Start the build first (research step).");
+  const ref = SITE_DEMOS["playball-sunny-coast"].page;
+  const brief = sbBrief(draft);
   const system = [{ type: "text", text: SB_RULES + "\n\nREFERENCE PAGE (match this standard of craft, not its look or content):\n" + ref, cache_control: { type: "ephemeral" } }];
   const cost = { aud: 0 };
   const d1 = await sbAsk(env, { max_tokens: 32000, system, messages: [{ role: "user", content: brief + "\n\nFirst decide the concept in two sentences inside an HTML comment at the top, then build the page." }] }, cost);
@@ -98,10 +101,14 @@ WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringi
   } catch (e) { review = { summary: "Review skipped: " + String(e.message).slice(0, 120), edits: [] }; }
   let applied = 0;
   for (const e of (review?.edits || [])) { if (e.find && html.split(e.find).length === 2) { html = html.replace(e.find, () => String(e.replace ?? "")); applied++; } }
-  html = html.replace(/<script[^>]+src=["'](?!https:\/\/fonts\.)[^"']*["'][^>]*><\/script>/gi, "");
-  const total = Math.round(((+draft.cost_aud || 0) + cost.aud) * 100) / 100;
+  return sbSave(env, slug, draft, html, review ? { scores: review.scores || null, applied, summary: String(review.summary || "").slice(0, 600) } : null, cost.aud, { manual });
+}
+// Save a finished page (from the API build or from a Claude session) and list it.
+async function sbSave(env, slug, draft, html, review, costAud, { manual = false, by = "api" } = {}) {
+  html = String(html).replace(/<script[^>]+src=["'](?!https:\/\/fonts\.)[^"']*["'][^>]*><\/script>/gi, "");
+  const total = Math.round(((+draft.cost_aud || 0) + (+costAud || 0)) * 100) / 100;
   if (!manual) await sbSpend(env, total).catch(() => {});
-  const rec = { cost_aud: total, photos: (draft.photos || []).map((x) => ({ real: x.real, source: x.source || null })), name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review: review ? { scores: review.scores || null, applied, summary: String(review.summary || "").slice(0, 600) } : null, lead_id: draft.lead_id };
+  const rec = { cost_aud: total, photos: (draft.photos || []).map((x) => ({ real: x.real, source: x.source || null })), name: draft.name, page: html, report: null, kb: { ...draft.kb, clinic_name: draft.kb.clinic_name || draft.name, suggested_questions: draft.kb.suggested_questions || ["What do you offer?", "How do I book?", "Where are you?", "What are your hours?"] }, extra: "", accent: (draft.look.brand && (draft.look.brand.primary || draft.look.brand.accent)) || (draft.look.colours || [])[0] || "#2F6FEB", website: draft.website, built_at: new Date().toISOString(), review, lead_id: draft.lead_id, built_by: by };
   await secPut(env, "sbuild:" + slug, rec);
   const idx = (await sbIndex(env)).filter((x) => x.slug !== slug);
   idx.unshift({ slug, name: draft.name, website: draft.website, status: "built", at: rec.built_at, lead_id: draft.lead_id, scores: rec.review?.scores || null, cost_aud: total, real_photos: (draft.photos || []).filter((x) => x.real).length, concept_photos: (draft.photos || []).filter((x) => !x.real).length, demo_token: draft.demo_token || null });
@@ -116,7 +123,7 @@ async function sbRoute(p, m, body, env) {
   if (p === "/studio-builds/upgrade-drafts" && m === "POST") return json(await sbUpgradeDrafts(env));
   if (p === "/studio-builds/upgrade-drafts/cancel" && m === "POST") return json(await sbCancelUpgrades(env));
   if (p === "/studio-builds/settings" && m === "GET") return json({ ok: true, ...(await sbBudget(env)) });
-  if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
+  if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; if (["claude", "api"].includes(body.builder)) c.builder = body.builder; if (body.fallback_min != null) c.fallback_min = Math.max(20, Math.min(720, Math.round(+body.fallback_min || 90))); await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
   const mm = p.match(/^\/studio-builds\/([a-z0-9-]{2,60})\/(photos|build|remove)$/);
   if (mm && m === "POST" && mm[2] === "photos") return json(await sbPhotos(env, mm[1]));
   if (mm && m === "POST" && mm[2] === "build") return json(await sbBuild(env, mm[1]));
@@ -210,7 +217,7 @@ function sbUsageAud(u, tier) {
 
 // ── v165 Budget: a monthly cap on automatic Studio builds (Ty's own builds from the form always run, and count). ──
 async function sbBudget(env) {
-  const c = { monthly_aud: 50, on_interest: true, spent: {}, ...((await secGet(env, "studio_build_budget").catch(() => null)) || {}) };
+  const c = { monthly_aud: 50, on_interest: true, builder: "claude", fallback_min: 90, spent: {}, ...((await secGet(env, "studio_build_budget").catch(() => null)) || {}) };
   const mo = brisbaneNow().date.slice(0, 7);
   return { ...c, month: mo, spent_this_month: Math.round((+c.spent[mo] || 0) * 100) / 100, left: Math.max(0, Math.round((c.monthly_aud - (+c.spent[mo] || 0)) * 100) / 100) };
 }
@@ -264,7 +271,8 @@ async function sbSendHeld(env) {
 async function sbInterestTick(env) {
   const bud = await sbBudget(env).catch(() => null);
   const sentHeld = await sbSendHeld(env).catch(() => 0);
-  if (!bud || !bud.on_interest) return sentHeld ? { sent: sentHeld } : CRON_NOT_DUE;
+  const backup = await brBackup(env).catch(() => 0);
+  if (!bud || !bud.on_interest) return sentHeld || backup ? { sent: sentHeld, backup } : CRON_NOT_DUE;
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
   const P = await select(env, "agent_prospects", "status=eq.replied&demo_token=not.is.null&updated_at=gte." + since + "&select=id,demo_token&limit=20").catch(() => []);
   let n = 0;
@@ -274,7 +282,7 @@ async function sbInterestTick(env) {
     if (st && ["done", "requested", "building", "skipped_budget"].includes(st.status)) continue;
     await packConceptRequest(env, p.demo_token).catch(() => {}); n++;
   }
-  return n || sentHeld ? { requested: n, sent: sentHeld } : CRON_NOT_DUE;
+  return n || sentHeld || backup ? { requested: n, sent: sentHeld, backup } : CRON_NOT_DUE;
 }
 
 // v169 Upgrade the unsent template drafts to Studio builds (Ty asked). One build every 7 minutes through the job queue.
