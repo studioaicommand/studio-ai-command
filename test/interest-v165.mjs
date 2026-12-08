@@ -88,6 +88,13 @@ await runQueue();
 const st5 = DB.team_settings.find((s) => s.key === "packbuild:" + T5)?.value;
 assert(st5 && st5.studio && !sent.slice(before).some((x) => /Draft Dental/.test(JSON.stringify(x))) && tg.some((t) => /Upgraded Draft Dental to a Studio build/.test(t)), "Each draft is upgraded, nothing is emailed, and Ty gets the link");
 assert(JSON.stringify(DB.team_settings.find((s) => s.key === "studio_build_budget").value.spent) === spentBefore, "Upgrades Ty asks for don't use up the automatic monthly budget");
+// v170 Cancelling: queued upgrades that haven't run are dropped.
+DB.team_settings.find((s) => s.key === "wsd_index").value.items.push({ token: "9".repeat(40), name: "Later Draft", status: "draft" });
+DB.team_settings.push({ key: "packbuild:" + "9".repeat(40), value: { status: "requested", manual: true, at: now() } });
+const cx = await w.fetch(new Request(O + "/api/v1/team/studio-builds/upgrade-drafts/cancel", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer k" }, body: "{}" }), env, { waitUntil() {} }).then((r) => r.json());
+q.push({ kind: "pack_concept", token: "9".repeat(40), manual: true });
+const b0 = built.length; await runQueue();
+assert(cx.cancelled === 1 && built.length === b0, "Cancelled upgrades don't get built when their turn comes");
 const src = (await import("fs")).readFileSync(W, "utf8");
 assert(/no concepts are built up front for cold leads/.test(src), "Cold leads no longer get concepts built up front");
 console.log("v165 build on interest: all passed");

@@ -362,6 +362,8 @@ async function packConceptRequest(env, token) {
 }
 async function packConceptBuild(env, token, { manual = false } = {}) {
   const k = "packbuild:" + token, st = (await secGet(env, k).catch(() => null)) || {};
+  // v170 a queued manual upgrade only runs if it's still wanted (Ty can cancel them).
+  if (manual && !(st.status === "requested" && st.manual)) return { skipped: "cancelled" };
   const onInt = !!(await sbBudget(env).catch(() => ({}))).on_interest;
   // v168 an older template concept doesn't count as done when "build on interest" is on: it gets upgraded to a Studio build.
   if ((st.status === "done" && (st.studio || (!onInt && !manual))) || (st.status === "building" && Date.now() - Date.parse(st.at || 0) < 20 * 6e4)) return { skipped: st.status };

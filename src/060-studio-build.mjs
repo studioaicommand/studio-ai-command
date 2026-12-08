@@ -114,6 +114,7 @@ async function sbRoute(p, m, body, env) {
   if (p === "/studio-builds" && m === "GET") return json({ ok: true, items: await sbIndex(env) });
   if (p === "/studio-builds" && m === "POST") { if (!env.ANTHROPIC_API_KEY) return json({ ok: false, error: "The AI isn't connected yet." }, 503); return json(await sbStart(env, body || {})); }
   if (p === "/studio-builds/upgrade-drafts" && m === "POST") return json(await sbUpgradeDrafts(env));
+  if (p === "/studio-builds/upgrade-drafts/cancel" && m === "POST") return json(await sbCancelUpgrades(env));
   if (p === "/studio-builds/settings" && m === "GET") return json({ ok: true, ...(await sbBudget(env)) });
   if (p === "/studio-builds/settings" && m === "POST") { const c = await sbBudget(env); if (body.monthly_aud != null) c.monthly_aud = Math.max(0, Math.min(2000, Math.round(+body.monthly_aud || 0))); if (body.on_interest != null) c.on_interest = !!body.on_interest; await secPut(env, "studio_build_budget", c); return json({ ok: true, ...c }); }
   const mm = p.match(/^\/studio-builds\/([a-z0-9-]{2,60})\/(photos|build|remove)$/);
@@ -291,4 +292,15 @@ async function sbUpgradeDrafts(env) {
   }
   await audit(env, { actor: "owner", action: "studio_upgrade_drafts", target_type: "demos", target_id: "drafts", summary: "Queued " + todo.length + " drafts for Studio builds" }).catch(() => {});
   return { ok: true, queued: todo.length, names: todo.map((x) => x.name), minutes: todo.length * 7, note: "One every 7 minutes; each link comes to Telegram as it's done." };
+}
+
+// v170 Cancel queued draft upgrades (anything not built yet goes back to "build when they open it").
+async function sbCancelUpgrades(env) {
+  const items = (await wsdIndex(env)).filter((x) => x.token);
+  const cancelled = [];
+  for (const it of items) {
+    const st = await secGet(env, "packbuild:" + it.token).catch(() => null);
+    if (st && st.manual && st.status === "requested") { await secPut(env, "packbuild:" + it.token, { status: "none", at: new Date().toISOString(), cancelled: true }); cancelled.push(it.name); }
+  }
+  return { ok: true, cancelled: cancelled.length, names: cancelled, note: "These will be built only if the business opens its Growth Pack." };
 }
