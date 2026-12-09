@@ -28,7 +28,8 @@ async function tg(env, method, payload) {
   if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
   payload = tyPayload(payload);
   { const i128 = await instGet(env).catch(() => null); if (i128 && i128.custom && payload && typeof payload === "object") { payload = { ...payload }; for (const k of ["text", "caption"]) if (typeof payload[k] === "string") payload[k] = instRewrite(payload[k], i128); } }
-  const receipt=await prepareTelegramDelivery(env,method,payload);
+  // v197 the audit receipt is best-effort: a database outage must never stop a Telegram message (or the alert about the outage)
+  const receipt=await prepareTelegramDelivery(env,method,payload).catch((e)=>{console.error('Telegram receipt:',e.message);return null;});
   const r = await fetch(API2(env, method), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload || {}), signal: AbortSignal.timeout(15e3) });
   const j = await r.json().catch(() => ({}));
   if (!j.ok) throw new Error(`Telegram ${method}: ${j.description || r.status}`);
@@ -61,8 +62,32 @@ function tgPlain(t) {
   return String(t).replace(/\*\*([^*\n][^*]{0,200}?)\*\*/g, "<b>$1</b>").replace(/__([^_\n]{1,200}?)__/g, "$1")
     .replace(/(^|[\s(])\*([^*\s][^*\n]{0,200}?)\*(?=[\s).,!?:;]|$)/gm, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^(\s*)\*\s+/gm, "$1• ").replace(/`([^`\n]{1,200})`/g, "$1");
 }
+// v197 alerts still reach the owner when the database is down: the last linked chat is remembered (memory and
+// the edge cache), and ALERT_CHAT_ID (optional secret) is the fallback. Only urgent alerts use the fallback.
+var TG_ALERT_MEM = {};
+// The cache key is per Command (its own web address), so one client's chat can never be read by another copy.
+function tgAlertKey(env) { let h = "unknown"; try { h = new URL(env.PUBLIC_ORIGIN || "").hostname.toLowerCase() || h; } catch {} return "https://sf-alert.internal/chat/" + encodeURIComponent(h); }
+async function tgAlertRemember(env, chat) {
+  const k = tgAlertKey(env);
+  if (!chat || String(chat) === String(TG_ALERT_MEM[k])) return;
+  TG_ALERT_MEM[k] = String(chat);
+  try { if (globalThis.caches?.default) await caches.default.put(new Request(tgAlertKey(env)), new Response(String(chat), { headers: { "Cache-Control": "max-age=2592000" } })); } catch (e) {}
+}
+async function tgAlertChat(env) {
+  const k = tgAlertKey(env);
+  if (TG_ALERT_MEM[k]) return TG_ALERT_MEM[k];
+  try { const hit = globalThis.caches?.default ? await caches.default.match(new Request(tgAlertKey(env))) : null; if (hit) { const c = (await hit.text()).trim(); if (/^-?\d{1,20}$/.test(c)) return TG_ALERT_MEM[k] = c; } } catch (e) {}
+  const envChat = String(env.ALERT_CHAT_ID || "").trim();
+  return /^-?\d{1,20}$/.test(envChat) ? envChat : null;
+}
 async function notify(env, text, { buttons = null, urgent = false, settings = null } = {}) {
   settings = settings || await getSettings(env).catch(() => null);
+  if (telegramReady(env, settings)) await tgAlertRemember(env, settings.telegram.chat_id);
+  else if (urgent && env.TELEGRAM_BOT_TOKEN) {
+    const chat = await tgAlertChat(env);
+    if (!chat) return { sent: false, reason: "telegram not linked" };
+    settings = { ...settings || {}, telegram: { ...settings?.telegram || {}, chat_id: chat } };
+  }
   if (!telegramReady(env, settings)) return { sent: false, reason: "telegram not linked" };
   const h = brisbaneNow().hour;
   if (!urgent && (h >= 21 || h < 7)) return { sent: false, reason: "quiet hours" };

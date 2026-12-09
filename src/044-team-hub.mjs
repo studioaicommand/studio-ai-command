@@ -76,6 +76,48 @@ async function retryDemoShots(env) {
 var CRON_STEP_MS = 150000;
 var CRON_BUDGET_MS = 13 * 60000;
 var CRON_ALERT_STREAK = 3;
+// v197 Database down used to mean silence: every job failed, but the failure streaks live in the database, so no
+// alert ever fired. The hourly run now pings the database itself and sends an urgent alert straight away (through
+// the remembered chat or ALERT_CHAT_ID), repeats every 6 hours while it stays down, and says when it's back.
+var CRON_DB_MAP = {};
+var CRON_DB_REPEAT_MS = 6 * 36e5;
+async function cronDbPing(e) {
+  const s = secSb(e);
+  if (!s.url || !s.key) return { ok: true, skipped: true };
+  const ac = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 15000) : null;
+  try {
+    const r = await fetch(s.url + "/rest/v1/team_settings?select=key&limit=1", { headers: { apikey: s.key, Authorization: "Bearer " + s.key }, ...ac ? { signal: ac.signal } : {} });
+    return r.ok ? { ok: true } : { ok: false, err: "database answered " + r.status };
+  } catch (x) { return { ok: false, err: "database not reachable (" + String(x && x.message || x).slice(0, 80) + ")" }; }
+  finally { if (timer) clearTimeout(timer); }
+}
+async function cronDbCheck(e, now = Date.now()) {
+  const p = await cronDbPing(e);
+  if (p.skipped) return p;
+  const CRON_DB = CRON_DB_MAP[tgAlertKey(e)] || (CRON_DB_MAP[tgAlertKey(e)] = { down: 0, alerted_at: 0 });
+  const custom = !!e.FLEET_TOKEN && !(typeof sfStudioHost === "function" && sfStudioHost(e));
+  if (!p.ok) {
+    CRON_DB.down++;
+    if (!CRON_DB.alerted_at || now - CRON_DB.alerted_at >= CRON_DB_REPEAT_MS) {
+      const text = custom
+        ? "🛠 Your AI team can't reach its database right now, so background jobs are paused.\n\nStudio Flow's checks pick this up and it's fixed within 24 hours. You don't need to do anything."
+        : "🚨 Command can't reach its database (Supabase): " + p.err + ".\n\nEvery hourly job will fail until it's back, and failure alerts can't be stored. Check the Supabase project status and the SUPABASE_URL / key secrets.";
+      const r = await notify(e, text, { urgent: true, settings: {} }).catch(() => ({ sent: false }));
+      if (r && r.sent) CRON_DB.alerted_at = now;
+    }
+  } else {
+    // remember where alerts go while the database can still tell us, for the hour it can't
+    const st = await getSettings(e).catch(() => null);
+    if (telegramReady(e, st)) await tgAlertRemember(e, st.telegram.chat_id);
+  }
+  if (p.ok && CRON_DB.down) {
+    const was = CRON_DB.alerted_at;
+    CRON_DB.down = 0; CRON_DB.alerted_at = 0;
+    if (was) await notify(e, custom ? "✅ Your AI team's database is back and background jobs are running again." : "✅ Command's database is answering again. Hourly jobs are back to normal.", { urgent: true }).catch(() => {});
+  }
+  return p;
+}
 async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now() } = {}) {
   const t0 = now(), out = {};
   for (const [name, fn, o = {}] of steps) {
@@ -93,6 +135,7 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
       console.error(name + ":", out[name].err);
     } finally { clearTimeout(timer); }
   }
+  if (typeof cronDbCheck === "function") await cronDbCheck(e, now()).catch((x) => console.error("db check:", x && x.message));
   const prev = (await secGet(e, "cron_health").catch(() => null)) || {};
   const streaks = { ...(prev.streaks || {}) }, alerts = [];
   for (const [k, v] of Object.entries(out)) {
