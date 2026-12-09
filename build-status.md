@@ -2,7 +2,7 @@
 
 ## Needs Ty
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
-- Deploy the pushed versions (v181 onward): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
+- Deploy the pushed versions (v181 onward; v182 fixes client auto-sending, deploy soon): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
 - Billing decision for BLOCKER 13: charge clients through Stripe subscriptions or GHL payments? Then add that account's keys (Claude will say exactly which).
 
 ## Client readiness backlog (ranked)
@@ -16,15 +16,15 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 **Missing:** automated billing, ad-to-enrolment tracking, pipeline per offer, offers editor, Instagram/Gmail/phone setup steps, eject runbook, most Test Academy journeys.
 
 ### BLOCKER
-1. **IN PROGRESS (chat)** Autopilot can auto-send emails/SMS to a client's customers by default after 10 unedited approvals, including overnight, while Settings says "always asks". Make autopilot studio-only (off and unreachable on client copies unless the client switches a message type on), never first contact, never outside 7am to 9pm. `src/063-autopilot.mjs`, `src/028-team-policy.mjs:47,64`, `src/008-team-settings.mjs:8-11`.
-2. **IN PROGRESS (chat)** A client owner can turn their copy into "Studio's own Command" (`POST /instance {is_studio:true}`), which removes fair-use and trial limits and opens Studio features/data. Refuse it on any copy with FLEET_TOKEN or a non-studio host; remove the button. `src/024-team-instance.mjs:79-84`, `src/038-app-assets.mjs:2088`.
+1. **DONE v182** Autopilot can auto-send emails/SMS to a client's customers by default after 10 unedited approvals, including overnight, while Settings says "always asks". Make autopilot studio-only (off and unreachable on client copies unless the client switches a message type on), never first contact, never outside 7am to 9pm. `src/063-autopilot.mjs`, `src/028-team-policy.mjs:47,64`, `src/008-team-settings.mjs:8-11`.
+2. **DONE v182** A client owner can turn their copy into "Studio's own Command" (`POST /instance {is_studio:true}`), which removes fair-use and trial limits and opens Studio features/data. Refuse it on any copy with FLEET_TOKEN or a non-studio host; remove the button. `src/024-team-instance.mjs:79-84`, `src/038-app-assets.mjs:2088`.
 3. Studio-only routes are reachable on client copies: /outreach*, /outreach-chat, /nosite, /studio-builds, /afterhours, /autopilot, /mac-link, /browser, /owner-find, /growth-pack, /leak-scan, /outreach-scoreboard, /outreach-repair, plus public /api/v1/leak and /api/v1/onboard (handled before the gate). Gate them with a data-separation test. `src/041-team-api.mjs:45-103`, `src/045-team-members.mjs:590,968`.
 4. Client bookings use Studio's calendar IDs: add GHL_CALENDAR_ID (and calendar picker) to the kit and Get set up keys; never fall back to `CALENDARS` on a client copy. `src/006-config.mjs:14-18`, `src/028-team-policy.mjs:119`, `src/034-team-tools.mjs:1145,4014`, `src/030-team-campaign.mjs:921`, `src/045-team-members.mjs:1134`.
 5. Inbox reply and phone prompts are Studio-shaped ("sent to Studio Flow & Systems", "HAND TO TY", existing-client project talk) and ignore the owner's brief and offers. Route through instPrompt and feed the client's brief/offers. `src/044-team-hub.mjs:1186-1196,2315`, `src/059-mac.mjs:75`, `src/034-team-tools.mjs:869-874`, `src/045-team-members.mjs:538-552`.
 6. Morning brief on a client copy shows Studio outreach (researched/emailed/booked, "I'll run a clinic hunt", "Ty's calls"). Build a client brief: enquiries, replies waiting, approvals, bookings, enrolments, inbox. `src/028-team-policy.mjs:67-99`, `src/041-team-api.mjs:583-589`, `src/008-team-settings.mjs:32`, `src/024-team-instance.mjs:14`.
 7. Verify and fix: inbound emails are probably never drafted (sweep's channel check doesn't match GHL "TYPE_EMAIL"). `src/044-team-hub.mjs:509,543-551`.
 8. Foreground AI spend has no hard cap (Command chat, inbox, studio builds, voice): add a per-client monthly hard cap that pauses with a clear message and alerts Ty. `src/034-team-tools.mjs:870-890`, `src/060-studio-build.mjs:122`, `src/018-team-widget.mjs:209`.
-9. Fail closed: a database error makes a client copy behave as Studio for 30s (`src/045-team-members.mjs:494-497`); and Supabase down means no alerts anywhere (`src/044-team-hub.mjs:92-104`, `src/014-team-telegram.mjs:65`). With FLEET_TOKEN set, treat unknown as client; keep an env-level fallback alert path.
+9. (First half DONE v182: a client copy fails closed when its profile can't be read.) Fail closed: a database error makes a client copy behave as Studio for 30s (`src/045-team-members.mjs:494-497`); and Supabase down means no alerts anywhere (`src/044-team-hub.mjs:92-104`, `src/014-team-telegram.mjs:65`). With FLEET_TOKEN set, treat unknown as client; keep an env-level fallback alert path.
 10. Client updates are unsafe: "Update all clients" has no test, a shallow health check (brand endpoint only), updates a real client first, never applies install.sql migrations, and there is no client rollback after the run. Move it to a tested script in scripts/ with real health (database + hourly run), explicit canary, migrations and rollback. `kit/Update all clients.command:41-65`, `scripts/deploy.mjs`.
 11. Website receptionist for clients: the /w/ widget is off by default (receptionist_product) and its orb colour isn't the client's brand; website chat defaults to "approve" so visitors wait. Give each client their own branded website assistant that knows their offers. `kit/New client Command.command:120`, `src/045-team-members.mjs:592`, `src/018-team-widget.mjs:257-260`, `src/044-team-hub.mjs:511`.
 12. Verify the GHL key check: it calls GET /locations/{id} (needs locations.readonly) but the setup instructions don't list that scope. Fix the check or the instructions. `src/041-team-api.mjs:829,840`.
@@ -59,6 +59,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 5. "Update all clients": pick the canary explicitly, not any name with "test".
 
 ### Done
+- 9 Dec, v182: client copies never auto-send (autopilot and decision lists off unless the client opts in; never overnight); a client copy can't turn itself into Studio's; a client copy stays a client copy when its profile can't be read. Test: test/academy-safety-v182.mjs.
 - 9 Dec, v181: a background job that reports an error (expired GHL key, failed sync) now counts as failed, builds a streak and alerts; phone sync isn't flagged before Voice AI is set up; `Client setups/` ignored by git. Test: test/academy-ghl-expired-v181.mjs.
 
 ## QA log

@@ -76,6 +76,8 @@ async function instRoute(p, m, body, env, request) {
     if (body.colours) next.colours = { primary: /^#[0-9a-f]{6}$/i.test(body.colours.primary || "") ? body.colours.primary : raw.colours?.primary || null, accent: /^#[0-9a-f]{6}$/i.test(body.colours.accent || "") ? body.colours.accent : raw.colours?.accent || null , mode: body.colours.mode === "light" ? "light" : body.colours.mode === "dark" ? "dark" : raw.colours?.mode || "dark" };
     if (body.modules && typeof body.modules === "object") next.modules = Object.fromEntries(Object.keys(INST_MODULES).map((k) => [k, k === "outreach" ? false : k === "finder" ? body.modules[k] !== false : body.modules[k] === true]));
     if (next.modules && !body.is_studio) next.modules.outreach = false;
+    // v182 a client's copy can never turn itself into Studio's own Command (that would lift its limits and open Studio features)
+    if (body.is_studio && !instStudioMain(env, request)) return json({ ok: false, error: "This is a client's Command, so it can't become Studio Flow's own Command." }, 403);
     if (body.is_studio != null) next.is_studio = !!body.is_studio;
     if (next.is_studio) next.modules = Object.fromEntries(Object.keys(INST_MODULES).map((k) => [k, true]));
     if (!next.is_studio && !next.business_name) return json({ ok: false, error: "Add the business name." }, 400);

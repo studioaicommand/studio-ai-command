@@ -8,7 +8,16 @@ var AP_KEY = "autopilot";
 var AP_TYPES = new Set(["ghl_email", "ghl_sms", "ghl_reply", "ghl_followup", "support_reply"]);
 var AP_COLD = /cold|finder|nosite|outreach|growth_pack|enrol|prospect/i;
 var AP_DEFAULT = { on: true, streak_to_auto: 10, delay_min: 120, batch: true, kinds: {}, list_hours: [8, 12, 16] };
-async function apCfg(env) { const v = (await secGet(env, AP_KEY).catch(() => null)) || {}; return { ...AP_DEFAULT, ...v, kinds: { ...(v.kinds || {}) } }; }
+// v182 client copies: autopilot and the batched decision list are OFF unless the client switches them on themselves
+// (client_opt_in). Nothing reaches a client's customers without approval by default.
+async function apIsClient(env) { if (env.FLEET_TOKEN && !instStudioMain(env)) return true; const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null; return !!(i && i.custom); }
+async function apCfg(env) {
+  const v = (await secGet(env, AP_KEY).catch(() => null)) || {};
+  const client = await apIsClient(env);
+  const c = { ...AP_DEFAULT, ...v, kinds: { ...(v.kinds || {}) }, client };
+  if (client) { c.on = v.client_opt_in === true && v.on !== false; c.batch = v.client_batch_opt_in === true && v.batch !== false; }
+  return c;
+}
 async function apSave(env, c) { await secPut(env, AP_KEY, c); }
 function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
 function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
@@ -53,7 +62,9 @@ async function apTick(env) {
   const out = {};
   const due = await select(env, "team_actions", "status=eq.pending&result->>auto_at=lte." + encodeURIComponent(new Date().toISOString()) + "&select=id,type,title,params,result&limit=20").catch(() => []);
   let sent = 0;
-  for (const a of due || []) {
+  // v182 never send on autopilot overnight: due items wait until 7am
+  const hr = brisbaneNow().hour, quiet = hr < 7 || hr >= 21;
+  for (const a of quiet ? [] : due || []) {
     if (!a.result || !a.result.auto_at || !apEligible(a)) continue;
     const lv = c.kinds[apKind(a)];
     if (!c.on || !lv || lv.level !== "auto") { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { result: { ...a.result, auto_at: null } }).catch(() => {}); continue; }
@@ -101,8 +112,8 @@ async function apRoute(p, m, body, env) {
   const c = await apCfg(env);
   if (m === "GET") return json({ ok: true, ...c, kinds: Object.entries(c.kinds).map(([k, v]) => ({ kind: k, label: apLabel(k), ...v })) });
   if (m === "POST") {
-    if (body.on != null) c.on = !!body.on;
-    if (body.batch != null) c.batch = !!body.batch;
+    if (body.on != null) { c.on = !!body.on; if (c.client) c.client_opt_in = !!body.on; }
+    if (body.batch != null) { c.batch = !!body.batch; if (c.client) c.client_batch_opt_in = !!body.batch; }
     if (body.streak_to_auto != null) c.streak_to_auto = Math.max(3, Math.min(50, Math.round(+body.streak_to_auto || 10)));
     if (body.delay_min != null) c.delay_min = Math.max(15, Math.min(720, Math.round(+body.delay_min || 120)));
     if (body.kind && ["ask", "auto"].includes(body.level)) { const v = c.kinds[body.kind] || { streak: 0 }; v.level = body.level; v.locked = body.level === "ask" && !!body.lock; c.kinds[body.kind] = v; }

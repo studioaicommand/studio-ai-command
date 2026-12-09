@@ -491,14 +491,15 @@ var INST_CACHE = { at: 0, v: null };
 var INST_LAST = null;
 async function instGet(env, fresh) {
   if (!fresh && INST_CACHE.v && Date.now() - INST_CACHE.at < 30e3) return INST_CACHE.v;
-  const raw = await secGet(env, "instance").catch(() => null);
-  const custom = !!(raw && raw.business_name && !raw.is_studio);
+  const raw = (await secGet(env, "instance").catch(() => null)) || (env.FLEET_TOKEN && !instStudioMain(env) ? {} : null);
+  // v182 fail closed: a copy with a fleet link is always a client copy, even if the profile read fails
+  const custom = !!(raw && raw.business_name && !raw.is_studio) || (!!env.FLEET_TOKEN && !instStudioMain(env));
   const mods = {};
   for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && (k === "finder" ? raw?.modules?.[k] !== false : raw?.modules?.[k] === true) : raw?.modules?.[k] !== false;
   const v = {
     custom,
-    business_name: custom ? String(raw.business_name).slice(0, 80) : "Studio Flow & Systems",
-    product_name: custom ? String(raw.product_name || raw.business_name + " Command").slice(0, 60) : "Studio AI",
+    business_name: custom ? String(raw.business_name || "Your business").slice(0, 80) : "Studio Flow & Systems",
+    product_name: custom ? String(raw.product_name || (raw.business_name || "Your business") + " Command").slice(0, 60) : "Studio AI",
     owner_name: custom ? String(raw.owner_name || "").slice(0, 80) : "Ty Brazel",
     owner_first: custom ? String(raw.owner_first || String(raw.owner_name || "").split(" ")[0] || "the owner").slice(0, 40) : "Ty",
     industry: custom ? String(raw.industry || "").slice(0, 60) : "AI systems studio",

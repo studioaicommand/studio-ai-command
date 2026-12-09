@@ -55,8 +55,9 @@ assert(/THIS COMMAND BELONGS TO Sunny Paws Vet Clinic/.test(sys) && /Sunny Paws 
 x = await call("/api/v1/team/settings", { autopilot: {} }, "wrong-key");
 assert(x.s === 401, "Their copy has its own key");
 x = await call("/api/v1/team/instance", { is_studio: true });
+assert(x.s === 403, "v182: a client copy can't turn itself into Studio's own Command");
 x = await call("/api/v1/instance/brand", null, "");
-assert(!x.j.custom && x.j.modules.outreach, "Turning it back into Studio's own Command restores everything");
+assert(x.j.custom && !x.j.modules.outreach, "It stays the client's Command with outreach off");
 // one-time setup used by the new-client script
 DB.team_settings = []; env.SETUP_TOKEN = "setup-123";
 const setup = (tok, b) => w.fetch(new Request(O + "/api/v1/setup", { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify(b) }), env, ctx);

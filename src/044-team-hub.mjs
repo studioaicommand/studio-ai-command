@@ -975,6 +975,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 182, title: "Nothing goes to customers on its own", rules: [
+    { rule: "In a client's Command every message to a customer waits for the owner's approval. Approving many in a row never switches auto-sending on by itself; only the owner can turn autopilot on, and nothing is ever sent on autopilot between 9pm and 7am. Never tell an owner a message will send by itself unless autopilot is on.", applies_to: ["all"] }] },
   { v: 138, title: "Automatic replies are not replies", rules: [
     { rule: "An automatic reply (out of office, 'thanks for contacting us, we'll get back to you within 24 hours', a ticket number, an unmonitored inbox) is not a reply. Never draft a response to it, never mark the prospect as replied, and let the follow-ups carry on until a real person writes back.", applies_to: ["all"] }] },
   { v: 137, studio_only: true, voice_on: true, title: "The AI does the to-dos itself and tells Ty what it did", rules: [
