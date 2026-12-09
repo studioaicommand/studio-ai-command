@@ -83,7 +83,11 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
     const s0 = now(), ms = o.ms || CRON_STEP_MS; let timer;
     try {
       const r = await Promise.race([Promise.resolve().then(fn), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("still running after " + Math.round(ms / 1000) + "s, moved on")), ms); })]);
-      out[name] = r === CRON_NOT_DUE ? { s: "idle" } : { s: "ok", ms: now() - s0 };
+      // v181 a job that reports an error instead of throwing (an expired GHL key, a failed sync) is a failure too,
+      // so it builds a streak and alerts instead of showing as healthy
+      const rerr = r && typeof r === "object" && !Array.isArray(r) && typeof r.error === "string" && r.error.trim() ? r.error : "";
+      out[name] = r === CRON_NOT_DUE ? { s: "idle" } : rerr ? { s: "fail", ms: now() - s0, err: rerr.slice(0, 200) } : { s: "ok", ms: now() - s0 };
+      if (rerr) console.error(name + ":", out[name].err);
     } catch (x) {
       out[name] = { s: "fail", ms: now() - s0, err: String(x && x.message || x).slice(0, 200) };
       console.error(name + ":", out[name].err);

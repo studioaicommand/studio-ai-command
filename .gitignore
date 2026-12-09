@@ -4,3 +4,7 @@ backup/
 node_modules/
 *.log
 .DS_Store
+
+# Private per-client setup files (SEAL key, database password, connect code) written by the kit. Never commit.
+Client setups/
+kit/Client setups/
