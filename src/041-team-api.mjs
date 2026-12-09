@@ -578,14 +578,15 @@ ${r.content}`;
   return out;
 }
 async function dailyBriefing(env) {
+  const briefClient185 = typeof instGet === "function" ? !!((await instGet(env).catch(() => null)) || {}).custom : false;
   const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "long", day: "numeric", month: "long" });
   const { reply, run, stopped } = await runAgent(env, "chief_of_staff", {
     source: "morning_briefing",
     messages: [{
       role: "user",
       content: `It's the morning of ${date}. Write today's MORNING BRIEFING for the owner, using the briefing format in your playbook.
-Get what you need yourself first (outreach_snapshot, call_list or leads, mission progress, appointments). Consult another head only if
-something in their area looks urgent. Queue any follow-up that clearly needs doing today as an approval action. Keep it short: Ty reads it on his phone.`
+${briefClient185 ? "Get what you need yourself first (appointments, the inbox and replies waiting for approval, new enquiries and leads, mission progress). Never mention outreach, prospect hunts, demos or cold calls: this is the owner's own business." : "Get what you need yourself first (outreach_snapshot, call_list or leads, mission progress, appointments)."} Consult another head only if
+something in their area looks urgent. Queue any follow-up that clearly needs doing today as an approval action. Keep it short: the owner reads it on their phone.`
     }]
   });
   const [row] = await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "briefing", title: `Morning briefing \u2014 ${date}`, body: reply }]);

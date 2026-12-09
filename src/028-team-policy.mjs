@@ -64,7 +64,54 @@ async function route(env, action, opts = {}) {
   if (d.route === "ask" && telegramReady(env, settings) && !(await apOnAsk(env, action, { urgent: !!d.urgent, settings }).catch(() => false))) await askTy(env, action, { urgent: !!d.urgent, settings });
   return { route: d.route, why: d.why || null };
 }
+// v185 A client's morning brief is about THEIR business: bookings, new messages, replies waiting, tasks and
+// their monthly target. Never Studio's outreach numbers, call lists, demos or hunts.
+async function clientDigest(env, inst, { forTelegram = false } = {}) {
+  const settings = await getSettings(env).catch(() => ({}));
+  const tz = "Australia/Brisbane";
+  const wd = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: tz, weekday: "short" });
+  const bn = brisbaneNow(), dayStart = Date.parse(bn.date + "T00:00:00+10:00"), dayEnd = dayStart + 864e5, weekEnd = dayStart + 7 * 864e5;
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const cals = await calendarsFor(env).catch(() => []);
+  const today = []; let week = 0, calsKnown = !!cals.length;
+  for (const c of cals.slice(0, 8)) {
+    const d = await listEvents(env, dayStart, weekEnd, c.id).catch(() => { calsKnown = false; return null; });
+    for (const e of (d && d.events) || []) {
+      if (/cancel|noshow|invalid/i.test(String(e.appointmentStatus || e.status || ""))) continue;
+      week++;
+      const st = Date.parse(e.startTime || e.start || 0);
+      if (st >= dayStart && st < dayEnd) today.push({ t: st, title: String(e.title || c.name || "Booking").slice(0, 60) });
+    }
+  }
+  today.sort((a, b) => a.t - b.t);
+  const [mission, pending, tasks, fresh] = await Promise.all([
+    computeMission(env, settings).catch(() => null),
+    select(env, "team_actions", "status=eq.pending&type=neq.owner_task&select=id,type,title&order=created_at.asc&limit=50").catch(() => []),
+    select(env, "team_actions", "status=eq.pending&type=eq.owner_task&select=id,title,department,created_at&order=created_at.asc&limit=30").catch(() => []),
+    select(env, "team_actions", "created_at=gte." + encodeURIComponent(since) + "&type=in.(ghl_reply,ghl_sms,ghl_email,ghl_followup)&select=id,status&limit=500").catch(() => [])
+  ]);
+  const P = pending || [], F = fresh || [];
+  const replies = P.filter((a) => /^ghl_/.test(a.type)).length;
+  const hm = (ms) => new Date(ms).toLocaleTimeString("en-AU", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const first = String(inst.owner_first || "").trim();
+  const cal = calsKnown
+    ? (today.length ? "\u{1F4C5} <b>" + today.length + " booking" + (today.length > 1 ? "s" : "") + " today</b>\n" + today.slice(0, 6).map((x) => "• " + hm(x.t) + " " + esc2(x.title)).join("\n") + (week > today.length ? "\n" + week + " booked over the next 7 days." : "")
+      : "\u{1F4C5} No bookings today" + (week ? " · " + week + " over the next 7 days" : "") + ".")
+    : (cals.length ? "\u{1F4C5} I couldn't read your calendar this morning. I'll try again shortly." : "");
+  const L = [
+    "<b>Good morning" + (first ? ", " + esc2(first) : "") + ".</b> Here's " + esc2(inst.business_name) + " today.",
+    mission && mission.connected ? "\u{1F4B0} " + fmt(mission.revenue_month_to_date) + " of " + fmt(mission.target) + " this month" : "",
+    cal,
+    "\u{1F4E5} " + (F.length ? F.length + " message" + (F.length > 1 ? "s" : "") + " handled in the last day" : "No new messages in the last day") + (replies ? " · <b>" + replies + " repl" + (replies > 1 ? "ies" : "y") + " drafted, waiting for your OK</b>" : "") + ".",
+    P.length ? "✅ " + P.length + " waiting for your yes: /approvals" : "✅ Nothing waiting for your yes.",
+    (tasks || []).length ? "\u{1F4DD} Your tasks:\n" + dedupeTasks(tasks).slice(0, 6).map((x) => "• " + esc2(x)).join("\n") : "",
+    wd === "Sat" || wd === "Sun" ? "Enjoy your weekend. I'll keep an eye on messages." : ""
+  ].filter(Boolean).join("\n\n");
+  return forTelegram ? { text: L, parse_mode: "HTML", disable_web_page_preview: true } : L;
+}
 async function digest(env, { forTelegram = false } = {}) {
+  const inst185 = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  if (inst185 && inst185.custom) return clientDigest(env, inst185, { forTelegram });
   const settings = await getSettings(env);
   const wd = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short" });
   const weekend = wd === "Sat" || wd === "Sun";
