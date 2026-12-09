@@ -2,14 +2,64 @@
 
 ## Needs Ty
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
-- Deploy the pushed versions: GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
+- Deploy the pushed versions (v181 onward): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
+- Billing decision for BLOCKER 13: charge clients through Stripe subscriptions or GHL payments? Then add that account's keys (Claude will say exactly which).
 
 ## Client readiness backlog (ranked)
 _Worked through top to bottom by the "Command readiness build" scheduled task (every 2 hours). Rules: BROKEN items first, then BLOCKER, SHOULD, NICE. Skip items marked "Needs Ty" or "IN PROGRESS (chat)" (being built in Ty's chat session right now). Split big items. Mark done with date, version and test name._
 
 _Client-ready means: a new client is set up from kit/ in under an hour with no code edits, and runs safely without Ty watching. Full definition: docs/CLIENT-READY.md. QA: qa/QA-CHECKLIST.md._
 
-**Audit in progress (9 Dec, 4:20pm). The full ranked list replaces this line within the hour.**
+### Client Readiness Report (audit 9 Dec 2026)
+**Works today for a client Command:** each client gets its own worker, database and sealed keys (kit/New client Command, ~5 min, test/kit-v130). Auth on every team API, roles, passkeys. Studio outreach jobs, hunts, demos and showcases are off on client copies. Approvals in Telegram (approve, reject, reply in my words, change it) and the web Inbox. Drafts follow the client's writing voice; opt-outs stop everything. Messages, Telegram and emails are rebranded to the client. Good-fit lead finder from the client's brief. Per-client AI cost meter, fair-use cap on background AI, trial pause, Studio console sees each client's health and cost. Data export (/trust/export). Studio deploy has backup, health check and rollback.
+**Broken or half-built:** see BLOCKERs below (auto-send on clients, client can flip to Studio, Studio routes reachable, Studio calendars, Studio-shaped brief and reply prompts, uncapped foreground AI, silent failures, unsafe client updates, website receptionist off/untinted).
+**Missing:** automated billing, ad-to-enrolment tracking, pipeline per offer, offers editor, Instagram/Gmail/phone setup steps, eject runbook, most Test Academy journeys.
+
+### BLOCKER
+1. **IN PROGRESS (chat)** Autopilot can auto-send emails/SMS to a client's customers by default after 10 unedited approvals, including overnight, while Settings says "always asks". Make autopilot studio-only (off and unreachable on client copies unless the client switches a message type on), never first contact, never outside 7am to 9pm. `src/063-autopilot.mjs`, `src/028-team-policy.mjs:47,64`, `src/008-team-settings.mjs:8-11`.
+2. **IN PROGRESS (chat)** A client owner can turn their copy into "Studio's own Command" (`POST /instance {is_studio:true}`), which removes fair-use and trial limits and opens Studio features/data. Refuse it on any copy with FLEET_TOKEN or a non-studio host; remove the button. `src/024-team-instance.mjs:79-84`, `src/038-app-assets.mjs:2088`.
+3. Studio-only routes are reachable on client copies: /outreach*, /outreach-chat, /nosite, /studio-builds, /afterhours, /autopilot, /mac-link, /browser, /owner-find, /growth-pack, /leak-scan, /outreach-scoreboard, /outreach-repair, plus public /api/v1/leak and /api/v1/onboard (handled before the gate). Gate them with a data-separation test. `src/041-team-api.mjs:45-103`, `src/045-team-members.mjs:590,968`.
+4. Client bookings use Studio's calendar IDs: add GHL_CALENDAR_ID (and calendar picker) to the kit and Get set up keys; never fall back to `CALENDARS` on a client copy. `src/006-config.mjs:14-18`, `src/028-team-policy.mjs:119`, `src/034-team-tools.mjs:1145,4014`, `src/030-team-campaign.mjs:921`, `src/045-team-members.mjs:1134`.
+5. Inbox reply and phone prompts are Studio-shaped ("sent to Studio Flow & Systems", "HAND TO TY", existing-client project talk) and ignore the owner's brief and offers. Route through instPrompt and feed the client's brief/offers. `src/044-team-hub.mjs:1186-1196,2315`, `src/059-mac.mjs:75`, `src/034-team-tools.mjs:869-874`, `src/045-team-members.mjs:538-552`.
+6. Morning brief on a client copy shows Studio outreach (researched/emailed/booked, "I'll run a clinic hunt", "Ty's calls"). Build a client brief: enquiries, replies waiting, approvals, bookings, enrolments, inbox. `src/028-team-policy.mjs:67-99`, `src/041-team-api.mjs:583-589`, `src/008-team-settings.mjs:32`, `src/024-team-instance.mjs:14`.
+7. Verify and fix: inbound emails are probably never drafted (sweep's channel check doesn't match GHL "TYPE_EMAIL"). `src/044-team-hub.mjs:509,543-551`.
+8. Foreground AI spend has no hard cap (Command chat, inbox, studio builds, voice): add a per-client monthly hard cap that pauses with a clear message and alerts Ty. `src/034-team-tools.mjs:870-890`, `src/060-studio-build.mjs:122`, `src/018-team-widget.mjs:209`.
+9. Fail closed: a database error makes a client copy behave as Studio for 30s (`src/045-team-members.mjs:494-497`); and Supabase down means no alerts anywhere (`src/044-team-hub.mjs:92-104`, `src/014-team-telegram.mjs:65`). With FLEET_TOKEN set, treat unknown as client; keep an env-level fallback alert path.
+10. Client updates are unsafe: "Update all clients" has no test, a shallow health check (brand endpoint only), updates a real client first, never applies install.sql migrations, and there is no client rollback after the run. Move it to a tested script in scripts/ with real health (database + hourly run), explicit canary, migrations and rollback. `kit/Update all clients.command:41-65`, `scripts/deploy.mjs`.
+11. Website receptionist for clients: the /w/ widget is off by default (receptionist_product) and its orb colour isn't the client's brand; website chat defaults to "approve" so visitors wait. Give each client their own branded website assistant that knows their offers. `kit/New client Command.command:120`, `src/045-team-members.mjs:592`, `src/018-team-widget.mjs:257-260`, `src/044-team-hub.mjs:511`.
+12. Verify the GHL key check: it calls GET /locations/{id} (needs locations.readonly) but the setup instructions don't list that scope. Fix the check or the instructions. `src/041-team-api.mjs:829,840`.
+13. Billing: no automated charging or stopping of non-payers (manual "Mark paid"). Build the billing hook (Stripe subscription webhook or GHL payment event to plan status, with grace period and pause). Needs Ty: choose Stripe or GHL payments and add keys. `src/053-trial.mjs`, `src/003-lib-stripe.mjs`.
+14. Test Academy journeys: scripts/academy.sh plus tests for brief on a client copy, receptionist chat, phone, approve/edit/skip, Telegram down, Supabase down, Anthropic out of credit, bad data, limits hit. (Done so far: GHL key expired, test/academy-ghl-expired-v181.mjs.)
+
+### SHOULD
+1. brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
+2. Alerts that don't depend on Telegram: email fallback when Telegram fails, Telegram/email on deploy failure or rollback, an outside check that the Studio's own hourly run is alive. `src/014-team-telegram.mjs:73`, `.github/workflows/deploy.yml`.
+3. Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
+4. Deploy health check passes on a 401; call the real health check with a key plus a database check. `scripts/deploy.mjs:33`.
+5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
+6. Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
+7. Client-safe approval defaults: "Approve all" can send 10 customer messages in one tap; timed decision lists delay replies to 8am/12pm/4pm. `src/063-autopilot.mjs:62-93`.
+8. Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
+9. Setup steps for the GHL inbox webhook, Instagram (via GHL) and Gmail two-way sync, each checked, in Get set up and the SOP. `src/041-team-api.mjs:823-834`.
+10. Ad-to-enrolment tracking: capture UTM/fbclid/gclid, lead source, cost per enrolment.
+11. Pipeline view per offer (GHL pipelines).
+12. Phone receptionist: guided or automated setup instead of 8 manual GHL steps. `src/034-team-tools.mjs:775-782`.
+13. Per-client Anthropic key or AI Gateway metadata; meter OpenAI realtime and speech. `kit/New client Command.command:62`, `src/062-meter.mjs:96-98`.
+14. Eject: offboarding runbook (GHL sub-account transfer, database handover, worker move), export paging past 20,000 rows, include settings. `src/051-trust.mjs:131`.
+15. Client guide honesty: say plainly that Studio holds a backup key, owns the database org and has sub-account read access (or move databases to client-owned orgs). `kit/HOW TO SET UP A CLIENT.txt`, `src/057-subcare.mjs`.
+16. Online course / meditation school industry template (Zen Academy). `src/024-team-instance.mjs:3-12`.
+17. Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
+18. Kit: optional Queue/AI/Browser bindings; ask for logo and accent colour. `kit/New client Command.command:102`.
+
+### NICE
+1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
+2. Rate limits per client and not per data centre. `src/045-team-members.mjs:1101-1110`.
+3. Strip Studio showcase, brief and calendar data out of client builds. `src/065-command-showcases.mjs`, `src/006-config.mjs`.
+4. Fix kit doc mismatches (22 vs 27 tables, 11 vs 13 steps, Desktop paths). `kit/HOW TO SET UP A CLIENT.txt`.
+5. "Update all clients": pick the canary explicitly, not any name with "test".
+
+### Done
+- 9 Dec, v181: a background job that reports an error (expired GHL key, failed sync) now counts as failed, builds a streak and alerts; phone sync isn't flagged before Voice AI is set up; `Client setups/` ignored by git. Test: test/academy-ghl-expired-v181.mjs.
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
