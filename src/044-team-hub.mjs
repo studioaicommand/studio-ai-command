@@ -148,7 +148,7 @@ async function teamScheduled(event, env) {
     ["Free trial", () => trialTick(e)],
     ["Agent watch", () => agentWatch(e)],
     ["Setup nudge", () => setupNudge(e)],
-    ["Fleet fair use", out(() => fleetFairUseWatch(e))],
+    ["Fleet fair use", () => fleetFairUseWatch(e)], // v195 not tied to the outreach module
     ["Leak tests", out(() => leakTestExpire(e))],
     ["Leak watch", () => leakWatch(e)],
     ["Monday report", () => mondayReport(e)],

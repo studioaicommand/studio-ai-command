@@ -3,7 +3,7 @@
 ## Needs Ty
 - Make Test Academy (5 minutes): double-click kit/"New Test Academy.command". It asks only for your Supabase token, Cloudflare token and an Anthropic key (everything else is filled in) and makes command-test-academy at test-academy.studioflowandsystems.app. Leave GoHighLevel empty for now (or paste a GHL TEST sub-account key, never Studio's own or a real client's). Then connect it in your console with the code it prints. Supabase Pro adds about US$10 a month for its database.
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
-- Deploy the pushed versions (v181 onward; v182 fixes client auto-sending, deploy soon): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
+- Deploy anything pushed after the last deploy: GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
 - Billing decision for BLOCKER 13: charge clients through Stripe subscriptions or GHL payments? Then add that account's keys (Claude will say exactly which).
 
 ## Client readiness backlog (ranked)
@@ -35,7 +35,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 ### SHOULD
 1. **DONE v193** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram: email fallback when Telegram fails, Telegram/email on deploy failure or rollback, an outside check that the Studio's own hourly run is alive. `src/014-team-telegram.mjs:73`, `.github/workflows/deploy.yml`.
-3. **IN PROGRESS (chat)** Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
+3. **DONE v195** Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
 4. Deploy health check passes on a 401; call the real health check with a key plus a database check. `scripts/deploy.mjs:33`.
 5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
 6. **DONE v193** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
@@ -69,6 +69,8 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 6. Test harness (QA 9 Dec): 151 tests hard-code `/home/claude/w/worker.mjs`, so the suite only runs from that exact folder (150 false failures elsewhere). Default to the repo's own worker.mjs.
 
 ### Done
+- 9 Dec, v195: Studio checks every client Command hourly (was 6-hourly, and no longer only when outreach is on), flags a client whose hourly run has never run, and tells Ty when a client hits the monthly AI limit. Test: test/fleet-watch-v195.mjs.
+- 9 Dec: v181 to v194 deployed and live (deploy passed the new database health check).
 - 9 Dec: kit/"New Test Academy.command" makes Studio's test client in one step (only the keys are asked for). Test: test/kit-academy-v194.mjs.
 - 9 Dec, v194: client hard AI ceiling set to US$100 a month for now (Ty's call), converted at the meter's rate (A$155); a lower fair-use cap still applies at 125%. Test: test/academy-ai-limit-v187.mjs (updated).
 - 9 Dec (docs): client one-page guide updated (website receptionist, AI allowance, honest data access wording, leaving), and docs/RUNBOOK.md for Ty (24-hour fix promise, common problems, updating clients, support access, a client leaving). The health/status view is the Studio console's Client Commands page plus each copy's /api/v1/instance/health.
