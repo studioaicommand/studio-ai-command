@@ -532,7 +532,7 @@ async function inboxKey(env) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 28);
 }
-const INBOX_MODE_KEYS = ['sms', 'ig', 'fb', 'chat', 'followup', 'reviews'];
+const INBOX_MODE_KEYS = ['sms', 'ig', 'fb', 'chat', 'email', 'followup', 'reviews'];
 function inboxSettings(settings) {
   const v = settings?.inbox && typeof settings.inbox === 'object' ? settings.inbox : {};
   const out = { ...INBOX_DEFAULT, followup: 'approve', reviews: 'approve', sms_live: false, review_link: '' };
@@ -550,6 +550,7 @@ function inboxChannel(m) {
   if (/INSTAGRAM|^ig$/i.test(t)) return 'ig';
   if (/FACEBOOK|^fb$/i.test(t)) return 'fb';
   if (/LIVE_CHAT|WEBCHAT/i.test(t)) return 'chat';
+  if (/TYPE_EMAIL|^email$/i.test(t) || t === '3') return 'email'; // v186 GHL history calls it TYPE_EMAIL
   for (const [k, c] of Object.entries(INBOX_CHANNELS)) if (c.re.test(t)) return k;
   return null;
 }
@@ -874,11 +875,15 @@ async function inboxHandle(env, body) {
   const inbound = last || { body: payloadMsg.body, messageType: payloadMsg.type, id: null };
   const channel = inboxChannel(inbound) || inboxChannel(payloadMsg);
   if (!channel) return { skipped: 'channel not handled', type: String(inbound.messageType || payloadMsg.type || ''), history_error: histErr };
-  const mode = modes[channel];
-  if (mode === 'off') return { skipped: 'channel off' };
+  // v186 email: a client's inbox drafts email replies for approval by default; Studio's own Command leaves cold-outreach
+  // email replies to the reply watch unless Ty switches email on for the inbox.
+  let mode = modes[channel];
+  if (channel === 'email' && !((settings.inbox || {}).email)) { const ci186 = typeof instGet === 'function' ? await instGet(env).catch(() => null) : null; mode = ci186 && ci186.custom ? 'approve' : 'off'; }
+  if (mode === 'off' && channel !== 'email') return { skipped: 'channel off' };
   const text = inboxTxt(inbound.body || payloadMsg.body, 1500);
   if (!text) return { skipped: 'empty' };
   if (inboxIsOptOut(text)) return inboxOptOut(env, contactId, text, channel);
+  if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
   if (isAutoReply(text, inbound.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));
   if (body.event === 'sweep') { const lq = (await v101Get(env, 'inbox_quiet').catch(() => null)) || { items: [] }; if ((lq.items || []).some((x) => x.message_id === msgId)) return { skipped: 'already seen' }; }
@@ -919,7 +924,7 @@ async function inboxHandle(env, body) {
     return { handoff: true };
   }
 
-  const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ((draft.intent === 'hot' ? '\u{1F525} Hot lead: reply to ' : 'Reply to ') + name + ' on ' + label + (voice94 ? ' (as you)' : '')).slice(0, 200), reason: ('They wrote: "' + text.slice(0, 400) + '"').slice(0, 500), params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply, message_id: msgId, inbound: text.slice(0, 1000), ...(voice94 ? { voice: 'ty' } : {}) }, status: 'pending' }]);
+  const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ((draft.intent === 'hot' ? '\u{1F525} Hot lead: reply to ' : 'Reply to ') + name + ' on ' + label + (voice94 ? ' (as you)' : '')).slice(0, 200), reason: ('They wrote: "' + text.slice(0, 400) + '"').slice(0, 500), params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply, message_id: msgId, inbound: text.slice(0, 1000), ...(channel === 'email' ? { subject: String(inbound.subject || (inbound.meta && inbound.meta.email && inbound.meta.email.subject) || payloadMsg.subject || body.subject || '').slice(0, 150) } : {}), ...(voice94 ? { voice: 'ty' } : {}) }, status: 'pending' }]);
   if (!row) return { error: 'could not save' };
   if (mode === 'auto' && env.BRAIN_QA !== 'off') {
     const qaRow = await qaAttach(env, row).catch(() => row);

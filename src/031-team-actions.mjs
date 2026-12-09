@@ -27,6 +27,13 @@ async function execute(env, type, p) {
     }
     case "ghl_reply": {
       if (!p.message || !String(p.message).trim()) throw new Error("This one was handed to you: reply to them yourself in GHL Conversations, then reject this card.");
+      // v186 email replies need a subject and HTML body, threaded onto the customer's email when we know it
+      if (p.send_type === "Email") {
+        const msg = String(p.message).slice(0, 6000);
+        const html = msg.split(/\n{2,}/).map((para) => "<p>" + para.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]).replace(/\n/g, "<br>") + "</p>").join("");
+        const subj = String(p.subject || "your message").replace(/^(re:\s*)+/i, "");
+        return req(env, "POST", "/conversations/messages", { type: "Email", contactId: p.contact_id, subject: "Re: " + subj.slice(0, 150), html, message: msg, ...(p.message_id && !/^p-/.test(String(p.message_id)) ? { replyMessageId: p.message_id } : {}) }, "2021-04-15");
+      }
       return req(env, "POST", "/conversations/messages", { type: p.send_type || "SMS", contactId: p.contact_id, message: String(p.message).slice(0, 1600) }, "2021-04-15");
     }
     case "leak_test":
