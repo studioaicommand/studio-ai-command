@@ -35,7 +35,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 ### SHOULD
 1. **DONE v193** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram: email fallback when Telegram fails, Telegram/email on deploy failure or rollback, an outside check that the Studio's own hourly run is alive. `src/014-team-telegram.mjs:73`, `.github/workflows/deploy.yml`.
-3. Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
+3. **IN PROGRESS (chat)** Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
 4. Deploy health check passes on a 401; call the real health check with a key plus a database check. `scripts/deploy.mjs:33`.
 5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
 6. **DONE v193** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
