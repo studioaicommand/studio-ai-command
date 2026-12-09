@@ -491,9 +491,9 @@ var INST_CACHE = { at: 0, v: null };
 var INST_LAST = null;
 async function instGet(env, fresh) {
   if (!fresh && INST_CACHE.v && Date.now() - INST_CACHE.at < 30e3) return INST_CACHE.v;
-  const raw = (await secGet(env, "instance").catch(() => null)) || (env.FLEET_TOKEN && !instStudioMain(env) ? {} : null);
+  const raw = (await secGet(env, "instance").catch(() => null)) || (env.FLEET_TOKEN && !sfStudioHost(env) ? {} : null);
   // v182 fail closed: a copy with a fleet link is always a client copy, even if the profile read fails
-  const custom = !!(raw && raw.business_name && !raw.is_studio) || (!!env.FLEET_TOKEN && !instStudioMain(env));
+  const custom = !!(raw && raw.business_name && !raw.is_studio) || (!!env.FLEET_TOKEN && !sfStudioHost(env));
   const mods = {};
   for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && (k === "finder" ? raw?.modules?.[k] !== false : raw?.modules?.[k] === true) : raw?.modules?.[k] !== false;
   const v = {
@@ -587,6 +587,16 @@ async function instText(env, text) {
   return i && i.custom ? instBanner(i) + instRewrite(instSwapBrief(text, await instBrief(env, i)), i) : text;
 }
 // Features that are switched off for this copy answer "not found", on the API and in public.
+// v182 Studio-only features (outreach, demos, Mac and browser control, studio builds, the public leak test and
+// onboarding form) don't exist on a client's copy, whatever its modules say. Checked before anything else.
+function sfStudioHost(env) { let h = ""; try { h = new URL(env.PUBLIC_ORIGIN || "").hostname.toLowerCase(); } catch {} return h === "studioflowandsystems.app" || h === "www.studioflowandsystems.app"; }
+var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/leak(\/|$)|^\/leak\//;
+async function studioOnlyGate(request, env) {
+  let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
+  if (!STUDIO_ONLY_RE.test(p)) return null;
+  const client = (env.FLEET_TOKEN && !sfStudioHost(env)) || !!(await instGet(env).catch(() => ({ custom: !!env.FLEET_TOKEN }))).custom;
+  return client ? new Response(JSON.stringify({ ok: false, error: "This feature isn't part of this Command.", module: "studio_only" }), { status: 404, headers: { "content-type": "application/json" } }) : null;
+}
 var INST_RULES = [
   ["outreach", /^\/api\/v1\/team\/(prospects|hunt|campaign|calls|demos|demo-followups|website-demos|imports|replies|rescan|business|workday)(\/|$)|^\/(demo|demo-assets|leak-report)\/|^\/api\/v1\/demo\//],
   ["social_outreach", /^\/api\/v1\/team\/dm-queue(\/|$)/],
@@ -966,7 +976,7 @@ async function secGate(request, env) {
 
 var SF_APP = {
   async queue(batch,env,ctx) { globalThis.__SF_EMAIL_STYLE = env.EMAIL_STYLE || ""; return teamQueue(batch,env,ctx); },
-  async scheduled(event, env, ctx) { globalThis.__SF_EMAIL_STYLE = env.EMAIL_STYLE || ""; if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {}); ctx.waitUntil(teamScheduled(event, env)); }, async fetch(request, env, ctx) { globalThis.__SF_EMAIL_STYLE = env.EMAIL_STYLE || ""; if (/^\/(api\/v1\/link\/(next|step|pb|agent|signin|desk)|link\/install\/)/.test(new URL(request.url).pathname)) { const r54 = await macLinkPublic(request, teamEnv(env)).catch((e) => new Response(JSON.stringify({ ok: false, error: e.message }), { status: 500 })); if (r54) return r54; } if (/^\/(api\/v1\/leak$|leak\/[a-f0-9]{24}$)/.test(new URL(request.url).pathname)) { const r63 = await leakPublic(request, env, ctx).catch((e) => new Response(JSON.stringify({ ok: false, error: "Something went wrong. Please try again." }), { status: 500, headers: { "Content-Type": "application/json" } })); if (r63) return r63; } if (new URL(request.url).pathname === "/api/v1/onboard") { const r66 = await onboardPublic(request, env, ctx).catch(() => new Response(JSON.stringify({ ok: false, error: "Something went wrong. Please try again." }), { status: 500, headers: { "Content-Type": "application/json" } })); if (r66) return r66; } const mg = await memGate(request, env).catch((e) => secJson({ ok: false, error: "Login check failed: " + e.message }, 500)); if (mg instanceof Response) return mg; if (mg) request = mg; const ig = new URL(request.url).pathname.startsWith("/api/v1/fleet/") ? await fleetGate(request, env, ctx).catch((e) => secJson({ ok: false, error: String(e.message || e).slice(0, 200) }, 500)) : await instGate(request, env, ctx).catch((e) => secJson({ ok: false, error: String(e.message || e).slice(0, 200) }, 500)); if (ig) return ig; const sec2 = mg ? null : await secGate(request, env).catch((e) => secJson({ ok: false, error: "Login check failed: " + e.message }, 500)); if (sec2) return sec2; if (isTeamPath(new URL(request.url).pathname)) return teamFetch(request, env, ctx);
+  async scheduled(event, env, ctx) { globalThis.__SF_EMAIL_STYLE = env.EMAIL_STYLE || ""; if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {}); ctx.waitUntil(teamScheduled(event, env)); }, async fetch(request, env, ctx) { globalThis.__SF_EMAIL_STYLE = env.EMAIL_STYLE || ""; { const r182 = await studioOnlyGate(request, env); if (r182) return r182; } if (/^\/(api\/v1\/link\/(next|step|pb|agent|signin|desk)|link\/install\/)/.test(new URL(request.url).pathname)) { const r54 = await macLinkPublic(request, teamEnv(env)).catch((e) => new Response(JSON.stringify({ ok: false, error: e.message }), { status: 500 })); if (r54) return r54; } if (/^\/(api\/v1\/leak$|leak\/[a-f0-9]{24}$)/.test(new URL(request.url).pathname)) { const r63 = await leakPublic(request, env, ctx).catch((e) => new Response(JSON.stringify({ ok: false, error: "Something went wrong. Please try again." }), { status: 500, headers: { "Content-Type": "application/json" } })); if (r63) return r63; } if (new URL(request.url).pathname === "/api/v1/onboard") { const r66 = await onboardPublic(request, env, ctx).catch(() => new Response(JSON.stringify({ ok: false, error: "Something went wrong. Please try again." }), { status: 500, headers: { "Content-Type": "application/json" } })); if (r66) return r66; } const mg = await memGate(request, env).catch((e) => secJson({ ok: false, error: "Login check failed: " + e.message }, 500)); if (mg instanceof Response) return mg; if (mg) request = mg; const ig = new URL(request.url).pathname.startsWith("/api/v1/fleet/") ? await fleetGate(request, env, ctx).catch((e) => secJson({ ok: false, error: String(e.message || e).slice(0, 200) }, 500)) : await instGate(request, env, ctx).catch((e) => secJson({ ok: false, error: String(e.message || e).slice(0, 200) }, 500)); if (ig) return ig; const sec2 = mg ? null : await secGate(request, env).catch((e) => secJson({ ok: false, error: "Login check failed: " + e.message }, 500)); if (sec2) return sec2; if (isTeamPath(new URL(request.url).pathname)) return teamFetch(request, env, ctx);
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/v1/site/")) return siteAssistantRoute(request, env, ctx);
     if (url.pathname.startsWith("/api/v1/inbox/")) return inboxRoute(request, env, ctx);
