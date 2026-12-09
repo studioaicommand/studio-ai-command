@@ -870,6 +870,7 @@ async function aiBudgetCheck(env, settings) {
   return st;
 }
 // True when background AI work should wait: over the budget, or Anthropic's own limit was hit in the last hour.
+var FAIR_USE_HARD_DEFAULT_AUD = 250;
 async function fairUseCheck(env) {
   const i = await instGet(env).catch(() => null);
   if (!i || !i.custom) return null;
@@ -878,7 +879,14 @@ async function fairUseCheck(env) {
   const rows = await select(env, "team_usage", `created_at=gte.${start.toISOString()}&select=cost_aud&limit=5000`).catch(() => []);
   const spend = Math.round(rows.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100;
   const st = { month, cap_aud: cap || null, spend_aud: spend, pct: cap ? Math.round(spend / cap * 100) : null, paused: !!cap && spend >= cap, at: new Date().toISOString() };
+  // v187 hard stop for ALL AI (chat, inbox, website/phone answers, builds), not just background work: 125% of the
+  // fair-use cap, or A$250 a month when Studio hasn't set a cap. Resets on the 1st. The owner is told once.
+  st.hard_aud = cap ? Math.round(cap * 1.25) : FAIR_USE_HARD_DEFAULT_AUD;
+  st.hard = spend >= st.hard_aud;
+  const prev = (await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1").catch(() => []))?.[0]?.value || {};
+  if (st.hard && !(prev.hard && prev.month === month)) await notify(env, "\u23F8 <b>AI is paused for the rest of the month</b>\nYour Command has used its AI allowance for " + month + " (A$" + spend.toFixed(2) + "). Messages still arrive in your inbox and nothing is lost; AI replies and drafts start again on the 1st. Studio Flow has been told and can raise the limit.", { urgent: true }).catch(() => {});
   await saveSetting(env, "fair_use_status", st).catch(() => {});
+  globalThis.__sfHardStop = { at: Date.now(), v: !!st.hard };
   return st;
 }
 async function aiBackgroundPaused(env) {

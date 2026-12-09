@@ -82,6 +82,19 @@ async function meterDrain() {
   } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); }
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
+async function meterHardStop() {
+  const env = globalThis.__sfMeterEnv; if (!env) return false;
+  const c = globalThis.__sfHardStop;
+  if (c && Date.now() - c.at < 6e4) return c.v;
+  let v = false;
+  try {
+    const [row] = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1");
+    const fu = row && row.value; const m = new Date().toISOString().slice(0, 7);
+    v = !!(fu && fu.hard && String(fu.month || "") === m);
+  } catch { v = !!(c && c.v); }
+  globalThis.__sfHardStop = { at: Date.now(), v };
+  return v;
+}
 function meterInstall(env, ctx) {
   globalThis.__sfMeterEnv = env;
   if (globalThis.__sfMeterOn) return;
@@ -97,6 +110,8 @@ function meterInstall(env, ctx) {
     const isImg = /api\.openai\.com\/v1\/images\/(generations|edits)/.test(url);
     const isPlaces = /places\.googleapis\.com/.test(url);
     if (!isClaude && !isImg && !isPlaces) return orig(input, init);
+    // v187 a client's hard monthly AI limit stops every AI call, wherever it comes from
+    if ((isClaude || isImg) && await meterHardStop()) return new Response(JSON.stringify({ type: "error", error: { type: "permission_error", message: "This Command's AI allowance for the month has been reached. It resets on the 1st, or Studio Flow can raise it." } }), { status: 403, headers: { "content-type": "application/json" } });
     const who = meterStage();
     let model = "";
     try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
