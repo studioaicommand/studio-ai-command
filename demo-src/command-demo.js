@@ -66,15 +66,54 @@
     document.querySelectorAll('img[src*="/app/logo.webp"]').forEach(function (im) { im.src = LOGO; im.style.display = ""; });
     document.querySelectorAll('img[src*="/app/mark.webp"]').forEach(function (im) { im.src = MARK; im.style.display = ""; });
   }
+  // Branded opening screen: covers the sign-in gate while the app starts, with the real Command orb (never a flat ball).
+  function splash() {
+    if (!F.splash || document.getElementById("sfSplash")) return;
+    var acc = F.accent || "#1fb5a8", sp = document.createElement("div"); sp.id = "sfSplash";
+    sp.setAttribute("style", "position:fixed;inset:0;z-index:9998;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:radial-gradient(900px 600px at 50% 40%," + acc + "2b,transparent 65%),linear-gradient(180deg,#07110f,#04090a);transition:opacity .7s ease");
+    sp.innerHTML = '<img alt="" style="height:30px;width:auto" src="' + LOGO + '"><div class="orb-slot" id="sfSplashOrb" style="width:min(260px,60vw);height:min(260px,60vw);position:relative;border-radius:50%"></div><div style="font:600 12px/1 Montserrat,system-ui,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:' + acc + '">' + (F.splash_kicker || "Your Command") + '</div><div style="font:600 clamp(24px,4vw,34px)/1.15 Sora,Montserrat,system-ui,sans-serif;color:#f3f6f5;text-align:center;padding:0 24px">' + F.splash + '</div><div id="sfSplashDots" style="display:flex;gap:7px;height:6px"><i></i><i></i><i></i></div><style>#sfSplashDots i{width:6px;height:6px;border-radius:50%;background:' + acc + ';opacity:.3;animation:sfd 1.2s infinite}#sfSplashDots i:nth-child(2){animation-delay:.2s}#sfSplashDots i:nth-child(3){animation-delay:.4s}@keyframes sfd{50%{opacity:1}}@media (prefers-reduced-motion:reduce){#sfSplashDots i{animation:none;opacity:.7}}</style>';
+    (document.body || document.documentElement).appendChild(sp);
+    var t0 = Date.now(), slot = sp.querySelector("#sfSplashOrb"), finished = false;
+    function isOpen() { var app = document.getElementById("app"), gate = document.getElementById("gate"); return !!(app && !app.hidden && app.children.length && (!gate || gate.hidden)); }
+    (function hold() { // keep the orb on the opening screen until the app is open
+      if (finished) return;
+      if (window.SFOrb && window.SFOrb.ok && !slot.classList.contains("has-gl")) { try { window.SFOrb.attach(slot); } catch (e) {} }
+      setTimeout(hold, 120);
+    })();
+    (function done() {
+      if (isOpen() && Date.now() - t0 > 1400) {
+        finished = true;
+        var home = Array.prototype.filter.call(document.querySelectorAll("#app .orb-slot"), function (el) { var r = el.getBoundingClientRect(); return r.width > 20 && r.bottom > 0 && r.top < innerHeight; })[0];
+        if (home && window.SFOrb && window.SFOrb.attach) { try { window.SFOrb.attach(home); } catch (e) {} }
+        sp.style.opacity = "0"; sp.style.pointerEvents = "none"; setTimeout(function () { sp.remove(); }, 750);
+      } else setTimeout(done, 150);
+    })();
+  }
+  // If the app script was cut off on a cold first load, fetch it again rather than sit on a loading screen.
+  function watchdog() {
+    setTimeout(function () {
+      var msg = document.getElementById("gMsg");
+      if (!msg || !/Loading/.test(msg.textContent) || window.SF_DEMO_RELOADED) return;
+      var src = (document.querySelector('script[src*="/app/app.js"]') || {}).src || "/app/app.js";
+      var got = performance.getEntriesByType("resource").some(function (e) { return e.name === src && e.responseEnd > 0 && e.transferSize + e.decodedBodySize > 0; });
+      if (got) return;
+      window.SF_DEMO_RELOADED = true;
+      var sc = document.createElement("script"); sc.src = src + (src.indexOf("?") > 0 ? "&" : "?") + "r=" + Date.now(); document.head.appendChild(sc);
+    }, 3500);
+  }
+  var entered = false;
   function enter() {
-    var k = document.getElementById("gKey"), f = document.getElementById("gForm");
+    var k = document.getElementById("gKey"), f = document.getElementById("gForm"), msg = document.getElementById("gMsg");
     if (!k || !f) return;
     var gate = document.getElementById("gate");
     if (gate && gate.hidden) return;
+    if (msg && /Loading/.test(msg.textContent)) { setTimeout(enter, 150); return; } // app not started yet
+    if (entered && msg && /Checking/.test(msg.textContent)) return;
+    entered = true;
     k.value = "demo"; if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { cancelable: true }));
   }
   function start() {
-    banner(); logos(); setTimeout(enter, 60);
+    splash(); watchdog(); banner(); logos(); setTimeout(enter, 60);
     document.body.style.paddingBottom = "56px";
     new MutationObserver(function () { if (document.querySelector('img[src*="/app/logo.webp"],img[src*="/app/mark.webp"]')) logos(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
     var gate = document.getElementById("gate");

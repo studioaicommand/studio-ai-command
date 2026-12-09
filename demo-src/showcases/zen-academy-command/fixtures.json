@@ -1900,6 +1900,8 @@
  "initials": "ZA",
  "logo_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"100\" viewBox=\"0 0 640 100\"><text x=\"6\" y=\"66\" font-family=\"Montserrat,Arial,sans-serif\" font-size=\"52\" fill=\"#ffffff\" letter-spacing=\"1\"><tspan font-weight=\"800\">TOM</tspan><tspan font-weight=\"300\">CRONIN</tspan></text></svg>",
  "mark_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\" viewBox=\"0 0 100 100\"><rect x=\"4\" y=\"4\" width=\"92\" height=\"92\" rx=\"24\" fill=\"#00aea4\"/><text x=\"50\" y=\"63\" font-family=\"Montserrat,Arial,sans-serif\" font-size=\"34\" font-weight=\"800\" fill=\"#04131a\" text-anchor=\"middle\">TC</text></svg>",
+ "splash": "Opening your Command, Tom",
+ "splash_kicker": "The Zen Academy",
  "banner": "Preview of your Command, Tom, with sample data. Nothing you click is sent.",
  "banner_small": "Sample data · nothing is sent"
 }
