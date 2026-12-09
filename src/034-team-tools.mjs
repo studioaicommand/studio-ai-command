@@ -795,7 +795,8 @@ async function phoneScriptFor(env, clientId) {
   const i = await instGet(env).catch(() => null);
   const kb = await instKb(env).catch(() => null) || {};
   const name = i?.business_name || "Studio Flow & Systems";
-  const knowledge = !i?.custom && typeof BUSINESS_BRIEF === "string" ? { anything: BUSINESS_BRIEF.trim().slice(0, 3e3) } : {};
+  // v189 a client's phone receptionist knows the owner's own brief and offers, not just what was scraped from the site
+  const knowledge = !i?.custom && typeof BUSINESS_BRIEF === "string" ? { anything: BUSINESS_BRIEF.trim().slice(0, 3e3) } : i?.custom && typeof instBrief === "function" ? { anything: String(await instBrief(env, i).catch(() => "")).replace(/\nThis is [^\n]*own private Command[^\n]*/, "").trim().slice(0, 6e3) } : {};
   return { business: name, ...phoneScript({ name, ind: industryOf(kb, null, null), kb, knowledge, owner: i?.owner_name || (i?.custom ? "" : "Ty") }) };
 }
 async function phoneRoute(p, m, body, env, url) {
