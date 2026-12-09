@@ -72,6 +72,8 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 28. Voicemails and missed calls on a client's normal (non-AI) GHL phone line (found v200): v200 follows up calls the AI phone receptionist answered (GHL Voice AI call logs). A missed call or voicemail on the business's own number arrives as a GHL TYPE_CALL / voicemail message, which the inbox doesn't handle yet. Turn it into a "Call back" card (with the voicemail transcript when GHL has one) in the owner's approvals.
 29. Test gap (QA 9 Dec 23:15): inbox sweep loses a customer message on any error except "AI paused". `src/044-team-hub.mjs` inboxSweep marks the conversation seen even when inboxHandle returns `{error}` (a GHL read failure, a database insert failing, a bad payload), and the job still reports ok, so nothing is retried, no streak builds and nobody is alerted. No test feeds an erroring message through the sweep and checks it is kept for the next run (as v199 does for AI paused) or counted as a failure.
 30. Test gap (QA 9 Dec 23:15): billing desk goes silent when Stripe fails. `src/034-team-tools.mjs` billingDesk does `listInvoices(...).catch(() => null)`, so an expired or revoked Stripe key reads as "no unpaid invoices" and the hourly job reports ok forever; failed-payment chasing stops with no alert. No test for a Stripe error. Same pattern: heldApprovedTick and inboxFollowups treat a failed database read as an empty list (partly backstopped by v197's database ping).
+31. Kit doc out of date (QA 10 Dec 05:15): `kit/HOW TO SET UP A CLIENT.txt` "Update every client" step 3 says the update starts with "any client with \"test\" in its web name"; scripts/update-clients.mjs (v191) uses only CANARY or command-test-academy and refuses otherwise. Say "make Test Academy first (New Test Academy.command), or set CANARY", and fix "22 tables" (27) at the same time (NICE 4). Mark NICE 5 done (v191 already picks the canary explicitly).
+32. Test gap (QA 10 Dec 05:15): no test checks kit docs against the code (table count, Get set up step count, update canary rule), so docs drift silently each version.
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -111,6 +113,17 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
+### QA 10 Dec 2026 05:15 AEDT: 162/165, 0 broken
+- **Full suite** (`bash scripts/test-all.sh`, at v203): 162/165 passed. Build OK. Nothing newly broken (new since last run and passing: deploy-alert-v203, topup-v198, academy-alert-email-v201, academy-kit-alert-email-v202).
+- **Test Academy** (`bash scripts/academy.sh`): 18/18 journeys passed.
+- **Skipped: needs desktop Chrome / browser helper** (not broken; same failure as last run):
+  - test/chrome-v91.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent3.mjs` / `FAIL: Command Link 3 checks in`
+  - test/autopilot-v92.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent4.mjs` / `FAIL: Command Link 4+ checks in and the DM Desk sees it`
+  - test/browser-v55.mjs: `FAIL: The Mac helper checks in as a full browser agent`
+- **Harness note:** still needs the `/home/claude/w` link (NICE 6 open; 157 tests hard-code it now). The QA workspace clone had history unrelated to origin/main (main was rewritten upstream); QA reset its local copy to origin/main before testing.
+- **Exploratory (kit docs vs code):** "HOW TO SET UP A CLIENT.txt" still says "Update all clients" updates "any client with "test" in its web name" first; since v191 the script only uses CANARY or command-test-academy and stops with an error otherwise, so Ty following the doc before making Test Academy hits a confusing stop (SHOULD 31). Still says 22 tables (install.sql: 27; NICE 4). Client guide's AI allowance section doesn't mention the v198 "Add US$50 more AI" button. Secrets pattern scan (sk-, JWT, Slack, AWS): clean.
+- **Checklist:** new PASS lines for v198 top-up, v201 alert email, v202 kit alert email, v203 deploy alerts; new FAIL (docs) line for kit doc mismatch.
 
 ### QA 9 Dec 2026 23:15 AEDT: 159/162, 0 broken
 - **Full suite** (`bash scripts/test-all.sh`, at v200): 159/162 passed. Build OK. Nothing newly broken.
