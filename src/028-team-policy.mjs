@@ -116,7 +116,7 @@ async function cronNotify(env) {
   try {
     const seen = new Set(st.seen_events || []);
     const fresh = [];
-    for (const cal of env.GHL_CALENDAR_ID ? [{ id: env.GHL_CALENDAR_ID, name: "Calendar" }] : CALENDARS) {
+    for (const cal of await calendarsFor(env)) {
       const d = await listEvents(env, Date.now() - 36e5, Date.now() + 21 * 864e5, cal.id).catch(() => null);
       for (const e of d?.events || []) if (!seen.has(e.id)) {
         fresh.push({ ...e, cal: cal.name });

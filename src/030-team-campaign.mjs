@@ -918,7 +918,7 @@ async function sendDemoFollowup(env, params) {
     }
   }
   if (!originalFound) throw new Error("Original demo email not found in GHL history. Nothing sent.");
-  const calendars = env.GHL_CALENDAR_ID ? [{id:env.GHL_CALENDAR_ID}] : CALENDARS;
+  const calendars = await calendarsFor(env);
   if (!calendars.length) throw new Error("No booking calendar configured. Nothing sent.");
   for (const cal of calendars) {
     const result = await listEvents(env,sent,Date.now()+90*864e5,cal.id);

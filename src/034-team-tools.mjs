@@ -1145,7 +1145,7 @@ async function goalStatus(env, { fresh = false } = {}) {
   const cfg = await goalCfg(env);
   if (!cfg) return null;
   const ws = goalWeekStart(), we = ws + 7 * 864e5;
-  const cals = env.GHL_CALENDAR_ID ? [{ id: env.GHL_CALENDAR_ID }] : CALENDARS.filter((c) => !/onboarding/i.test(c.name));
+  const cals = (await calendarsFor(env)).filter((c) => !/onboarding/i.test(c.name));
   let booked = 0, known = true;
   const seen = new Set();
   for (const c of cals) {
@@ -1195,7 +1195,7 @@ async function leakInsideScan(env, { days = 30, save = true } = {}) {
     } catch (e) { M.enquiries_error = String(e.message).slice(0, 120); }
     // 2. Bookings: no-shows and cancellations
     try {
-      const cals = env.GHL_CALENDAR_ID ? [{ id: env.GHL_CALENDAR_ID }] : (typeof CALENDARS !== "undefined" ? CALENDARS : []);
+      const cals = await calendarsFor(env);
       let total = 0, noshow = 0, cancelled = 0; const seen = new Set();
       for (const c of cals.slice(0, 8)) {
         const d = await listEvents(env, since, now, c.id).catch(() => null);
@@ -1736,7 +1736,7 @@ async function noShowWatch(env) {
   const n = brisbaneNow();
   if (n.hour < 8 || n.hour > 18) return { skipped: "not working hours" };
   const w = await watchGet(env);
-  const cals = env.GHL_CALENDAR_ID ? [{ id: env.GHL_CALENDAR_ID }] : CALENDARS.filter((c) => !/onboarding/i.test(c.name));
+  const cals = (await calendarsFor(env)).filter((c) => !/onboarding/i.test(c.name));
   const from = Date.now() - 3 * 864e5, to = Date.now();
   const found = [];
   const ghlFlow = inboxSettings(await getSettings(env).catch(() => ({}))).noshow_flow !== "command";
@@ -4014,7 +4014,7 @@ async function runTool(name, input, ctx) {
     case "ghl_list_appointments": {
       const start = Date.now() - clamp(input.days_back, 0, 90, 0) * DAY * 1e3;
       const end = Date.now() + clamp(input.days_ahead, 0, 90, 7) * DAY * 1e3;
-      const cals = env.GHL_CALENDAR_ID ? [{ id: env.GHL_CALENDAR_ID, name: "Calendar" }] : CALENDARS;
+      const cals = await calendarsFor(env);
       const out = [];
       const errors = [];
       await Promise.all(cals.map(async (cal) => {
@@ -4144,7 +4144,7 @@ async function snapshot(env) {
   out.prospects_to_contact = prospects;
   out.waiting_on_owner = { approvals: pendingActions, dm_drafts: drafts, conversations_needing_owner: stages.human || 0 };
   out.agent_health = { failed_dms_7d: failed7d, dm_agent_mode: env.AGENT_MODE || "draft" };
-  out.connected = { ghl: enabled(env), stripe: enabled2(env), ghl_calendars: enabled(env) ? env.GHL_CALENDAR_ID ? 1 : CALENDARS.length : 0, web_search: env.ENABLE_WEB_SEARCH === "true" };
+  out.connected = { ghl: enabled(env), stripe: enabled2(env), ghl_calendars: enabled(env) ? (await calendarsFor(env).catch(() => [])).length : 0, web_search: env.ENABLE_WEB_SEARCH === "true" };
   return out;
 }
 async function revenueSummary(env, days) {
