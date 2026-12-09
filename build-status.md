@@ -1,7 +1,7 @@
 # Studio AI Intelligence: build status
 
 ## Needs Ty
-- Before the next client update: create a test client Command named "command-test-academy" with the kit (New client Command, name it Test Academy), so updates always go there first.
+- Make Test Academy (5 minutes): double-click kit/"New Test Academy.command". It asks only for your Supabase token, Cloudflare token and an Anthropic key (everything else is filled in) and makes command-test-academy at test-academy.studioflowandsystems.app. Leave GoHighLevel empty for now (or paste a GHL TEST sub-account key, never Studio's own or a real client's). Then connect it in your console with the code it prints. Supabase Pro adds about US$10 a month for its database.
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
 - Deploy the pushed versions (v181 onward; v182 fixes client auto-sending, deploy soon): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
 - Billing decision for BLOCKER 13: charge clients through Stripe subscriptions or GHL payments? Then add that account's keys (Claude will say exactly which).
@@ -69,6 +69,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 6. Test harness (QA 9 Dec): 151 tests hard-code `/home/claude/w/worker.mjs`, so the suite only runs from that exact folder (150 false failures elsewhere). Default to the repo's own worker.mjs.
 
 ### Done
+- 9 Dec: kit/"New Test Academy.command" makes Studio's test client in one step (only the keys are asked for). Test: test/kit-academy-v194.mjs.
 - 9 Dec, v194: client hard AI ceiling set to US$100 a month for now (Ty's call), converted at the meter's rate (A$155); a lower fair-use cap still applies at 125%. Test: test/academy-ai-limit-v187.mjs (updated).
 - 9 Dec (docs): client one-page guide updated (website receptionist, AI allowance, honest data access wording, leaving), and docs/RUNBOOK.md for Ty (24-hour fix promise, common problems, updating clients, support access, a client leaving). The health/status view is the Studio console's Client Commands page plus each copy's /api/v1/instance/health.
 - 9 Dec, v193: a client's AI team is never offered Studio's prospecting and demo tools (and they're refused if called); client emails are always in the client's brand, even straight after a restart (never Ty's signature). Test: test/academy-tools-v193.mjs.

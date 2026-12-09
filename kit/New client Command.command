@@ -23,6 +23,13 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT; chmod 700 "$TMP"
 say "New client Command"
 echo "  Every client gets their OWN separate Command: own database, own keys, own web address."
 echo "  It starts on exactly the version your own Command is running now."
+if [ "${TEST_ACADEMY:-}" = "1" ]; then
+  # v194 Test Academy: Studio's own test client (fake meditation school). Every client update goes here first.
+  say "Test Academy (your test client): only the keys are asked for"
+  BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="fitness_wellness"
+  INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
+  BRIEF="TEST CLIENT, not a real business. Test Academy runs a 6-week Beginners Meditation course for \$390, a Vedic meditation retreat in Bali each May, and corporate workshops. It helps busy over-50s learn to meditate."
+else
 BUSINESS="$(ask 'Business name (e.g. Harbour Physio)')"; [ -n "$BUSINESS" ] || die "Business name is needed."
 SUGGEST="$(printf '%s' "$BUSINESS" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g' | cut -c1-30)"
 SLUG="$(ask "Web name [$SUGGEST]")"; SLUG="${SLUG:-$SUGGEST}"
@@ -41,6 +48,7 @@ STAFF="$(ask 'Staff to invite now, as Name:role, comma separated (optional, e.g.
 PLAN="$(ask 'Plan: core or growth [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
 case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=company ;; *) die "Plan must be core or growth." ;; esac
 BRIEF="$(ask 'What the business does, in one or two sentences (services, prices, who they help)')"
+fi
 
 say "Keys (typed here, hidden, never saved in this window)"
 SBT="$(asks 'Supabase access token (Account > Access Tokens)')"; [ -n "$SBT" ] || die "Supabase token is needed."
