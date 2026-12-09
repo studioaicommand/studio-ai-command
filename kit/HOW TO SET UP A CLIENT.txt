@@ -43,6 +43,10 @@ Each new client:
      if they're stuck for 2 days (they get a gentle nudge too).
      They open the link in Safari, set up Face ID, then Share > Add to Home Screen.
   5. The private details are saved in "Client setups". Put them in Apple Passwords, then delete the file.
+     The kit also adds the client's web address to the hourly outside watch (the CLIENT_ORIGINS variable on
+     GitHub), using this Mac's GitHub CLI sign-in ("gh", once: brew install gh, then gh auth login). Without it the
+     kit prints the exact line to add by hand (GitHub > studio-ai-command > Settings > Secrets and variables >
+     Actions > Variables > CLIENT_ORIGINS). It only ever adds; it never removes anyone.
 
 Free trial (v156): on their card in Clients > Client Commands, tap "Start free trial" (30 days, the offer they move onto,
 and the payment link for the "Keep Command" button). Reminders go to them and to you at 7 days and 2 days left. If it ends

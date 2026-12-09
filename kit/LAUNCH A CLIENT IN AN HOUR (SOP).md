@@ -18,6 +18,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Copy the **connect code** it prints, then open your Command › Clients › Client Commands › Connect.
 - [ ] Check their card says **Up to date**, and Health shows the last hourly run.
 - [ ] Move the private details from "Client setups" into Apple Passwords, then delete the file.
+- [ ] Check the kit said "added to the hourly outside watch". If it printed "One more step", add the address to CLIENT_ORIGINS on GitHub as shown (2 minutes).
 
 ## Start the free trial (2 minutes)
 - [ ] On their card, tap **Start free trial**.

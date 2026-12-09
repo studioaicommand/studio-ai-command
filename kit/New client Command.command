@@ -150,7 +150,34 @@ LEARNED="$(echo "$R" | jq -r 'if .learned then "Learned \(.learned.services) ser
 [ -n "$LEARNED" ] && ok "$LEARNED"
 
 CONNECT="SFC1.$(jq -cn --arg h "https://$HOST" --arg t "$FLEET" --arg b "$BUSINESS" '{h:$h,t:$t,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
-say "5/5 Saving the private details"
+say "5/5 Hourly outside watch and the private details"
+# v206 (SHOULD 2f): add this client's web address to the CLIENT_ORIGINS variable the hourly GitHub "Health watch"
+# reads (v205), so Ty hears if the client is down from day one. Uses this Mac's own GitHub CLI sign-in (gh); no
+# token is asked for or saved. It only ever ADDS to the list: if the current list can't be read for sure, it changes
+# nothing and prints the exact step instead. A run against test servers (CF_API changed) never touches real GitHub
+# unless a GH_BIN is given. It never stops the kit.
+ORIGIN="https://$HOST"; WATCH_REPO="${WATCH_REPO:-studioaicommand/studio-ai-command}"
+GH="${GH_BIN:-}"; [ -z "$GH" ] && [ "$CF_API" = "https://api.cloudflare.com/client/v4" ] && GH=gh
+has_origin() { printf '%s' "$1" | tr ', \t\r' '\n\n\n\n' | sed -E 's#/+$##' | grep -ixF -e "$ORIGIN" -e "$HOST" >/dev/null; }
+add_watch() {
+  [ -n "$GH" ] && command -v "$GH" >/dev/null 2>&1 || return 1
+  "$GH" auth status >/dev/null 2>&1 || return 1
+  local names cur new
+  names="$("$GH" variable list -R "$WATCH_REPO" --json name -q '.[].name' 2>/dev/null)" || return 1
+  if printf '%s\n' "$names" | grep -x CLIENT_ORIGINS >/dev/null; then cur="$("$GH" variable get CLIENT_ORIGINS -R "$WATCH_REPO" 2>/dev/null)" || return 1; else cur=""; fi
+  if has_origin "$cur"; then WATCH_NOTE="already on the hourly outside watch"; return 0; fi
+  cur="$(printf '%s' "$cur" | sed -E 's/^[[:space:],]+|[[:space:],]+$//g')"
+  new="${cur:+$cur,}$ORIGIN"
+  "$GH" variable set CLIENT_ORIGINS -R "$WATCH_REPO" --body "$new" >/dev/null 2>&1 || return 1
+  cur="$("$GH" variable get CLIENT_ORIGINS -R "$WATCH_REPO" 2>/dev/null)" && has_origin "$cur" || return 1
+  WATCH_NOTE="added to the hourly outside watch (CLIENT_ORIGINS)"; return 0
+}
+WATCH_NOTE=""
+if add_watch; then ok "$ORIGIN $WATCH_NOTE"; WATCHED=1
+else
+  WATCHED=""; WATCH_NOTE="NOT YET: add $ORIGIN to CLIENT_ORIGINS (GitHub > studio-ai-command > Settings > Secrets and variables > Actions > Variables > CLIENT_ORIGINS > edit: add a comma, then $ORIGIN; or New repository variable CLIENT_ORIGINS if it isn't there)"
+  printf '  \033[33m!\033[0m Couldn'"'"'t add %s to the hourly outside watch by itself (GitHub CLI "gh" not installed or not signed in).\n' "$ORIGIN"
+fi
 mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
 {
   echo "$BUSINESS: Command copy (set up $(date '+%d %b %Y %H:%M'))"
@@ -160,6 +187,7 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo "Plan:               $( [ "$TIER" = company ] && echo Growth || echo Core )"
   echo "Supabase project:   command-$SLUG ($REF, Sydney)"
   echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
+  echo "Outside watch:      $WATCH_NOTE"
   echo
   echo "Sign-in links (Face ID / passkey, each works once, 7 days):"
   echo "$R" | jq -r '.invites[] | "  \(.name) (\(.role)): \(.link)"'
@@ -184,4 +212,11 @@ echo "  Open it on the owner's phone in Safari, set up Face ID, then Share > Add
 echo
 echo "  To see them in your Studio console: your Command > Clients > Client Commands > paste this connect code:"
 echo "  $CONNECT"
+if [ -z "$WATCHED" ]; then
+  echo
+  echo "  One more step so you hear if $BUSINESS's Command goes down (2 minutes):"
+  echo "  GitHub > studio-ai-command > Settings > Secrets and variables > Actions > Variables tab > CLIENT_ORIGINS > edit,"
+  echo "  add a comma and then:  $ORIGIN"
+  echo "  (No CLIENT_ORIGINS yet? New repository variable, name CLIENT_ORIGINS, value $ORIGIN.)"
+fi
 [ -n "${NO_OPEN:-}" ] || open "https://$HOST/command-next" 2>/dev/null || true
