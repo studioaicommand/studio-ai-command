@@ -681,8 +681,47 @@ async function phoneSave(env, log, { quiet = false } = {}) {
     const head = urgent ? "\u{1F6A8} <b>Urgent call: please follow up</b>" : booked ? "\u{1F4C5} <b>Phone AI booked someone in</b>" : "\u{1F4DE} <b>Phone AI took a call</b>";
     const line = [esc(who) + (biz ? " \xB7 " + esc(biz) : ""), [log.fromNumber ? esc(log.fromNumber) : "", Math.max(1, Math.round(mins)) + " min"].filter(Boolean).join(" \xB7 ")].join("\n");
     await notify(env, head + "\n" + line + (summary ? "\n“" + esc(summary.slice(0, 600)) + "”" : ""), { urgent: urgent || booked, settings }).catch(() => {});
+    // v200 a client's phone call that wasn't booked becomes a follow-up in the owner's approvals (never sent by itself)
+    await phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }).catch((e) => console.error("phone follow-up:", e.message));
   }
   return { new: true, who, booked, urgent };
+}
+// v200 Phone follow-ups on client copies: when the phone receptionist took a call but didn't book the caller in, Command
+// drafts a short text back in the client's voice, from the client's own brief and offers, and puts it in the owner's
+// approvals (Telegram and the Inbox). Urgent calls, or ones the AI can't answer safely, become a "call them back" card
+// with no words. Nothing is ever sent without the owner's OK. Studio's own Command is unchanged.
+var PHONE_FU_STOP = ["outreach-opted-out", "hold-do-not-send", "do-not-contact", "dnd"];
+async function phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }) {
+  if (booked || !log || !log.contactId) return { skipped: booked ? "booked" : "no contact" };
+  const ci = await instGet(env).catch(() => null);
+  if (!ci || !ci.custom) return { skipped: "studio" };
+  if (!c || !(c.phone || log.fromNumber)) return { skipped: "no number" };
+  const tags = (Array.isArray(c.tags) ? c.tags : []).map((t) => String(t).toLowerCase());
+  if (c.dnd === true || tags.some((t) => PHONE_FU_STOP.includes(t))) return { skipped: "asked not to be contacted" };
+  const msgId = "call:" + log.id;
+  const dupe = await select(env, "team_actions", "type=eq.ghl_reply&params->>message_id=eq." + encodeURIComponent(msgId) + "&select=id&limit=1").catch(() => []);
+  if (dupe.length) return { skipped: "duplicate" };
+  const todays = await select(env, "team_actions", "type=eq.ghl_reply&created_at=gte." + encodeURIComponent(new Date(Date.now() - 864e5).toISOString()) + "&select=id").catch(() => []);
+  if (todays.length >= INBOX_LIMITS.perDay) return { skipped: "daily cap" };
+  const said = ("Phone call to " + ci.business_name + " (answered by the phone receptionist, not booked in).\nSummary: " + (summary || "(none)") + (transcript ? "\nWhat was said:\n" + String(transcript).slice(-2500) : "")).slice(0, 4000);
+  const owner = ci.owner_first || ci.owner_name || "the owner";
+  const base = { contact_id: log.contactId, contact_name: who, channel: "sms", send_type: INBOX_CHANNELS.sms.send, message_id: msgId, inbound: said.slice(0, 1000), call_id: log.id };
+  let draft = null;
+  if (!urgent) {
+    try {
+      draft = await inboxWrite(env, "sms", c, [{ role: "user", content: said }], "", { task: "This person rang " + ci.business_name + " and spoke to the phone receptionist, but wasn't booked in. Write one short, warm text back: thank them for calling, answer what they asked using only the business facts you have (prices only if they are in your facts), and offer the easy next step. Don't repeat the whole call back to them. Hand it to " + owner + " if they asked for a person, a call back, or it's a complaint." });
+    } catch (e) {
+      draft = { reply: "", handoff: true, reason: /^AI paused/.test(String(e.message)) ? "the AI is paused, so " + owner + " should ring them back" : "couldn't write a safe text" };
+    }
+  }
+  const handoff = urgent || !draft || draft.handoff || !draft.reply;
+  const row = handoff
+    ? { department: "head_of_sales", type: "ghl_reply", title: ((urgent ? "\u{1F6A8} Call back: " : "Call back: ") + who + " (phone)").slice(0, 200), reason: ("They rang and weren't booked in" + (urgent ? ". It sounded urgent" : draft && draft.reason ? ": " + draft.reason : "") + ". " + (summary ? "Summary: “" + summary.slice(0, 300) + "”" : "")).slice(0, 420) + "\n\nRing them back, or reply to this message with what to text them.", params: { ...base, message: "", handoff: true }, status: "pending" }
+    : { department: "head_of_sales", type: "ghl_reply", title: ("Text back " + who + " after their call").slice(0, 200), reason: ("They rang and weren't booked in. " + (summary ? "Summary: “" + summary.slice(0, 380) + "”" : "")).slice(0, 500), params: { ...base, message: draft.reply }, status: "pending" };
+  const [saved] = await insert(env, "team_actions", [row]);
+  if (!saved) return { error: "could not save" };
+  await inboxRemember(env, saved, await askTy(env, saved, { urgent, settings }).catch(() => null));
+  return { queued: true, handoff };
 }
 async function phoneList(env, { days = 7, limit = 30 } = {}) {
   const since = new Date(Date.now() - clamp(days, 1, 90, 7) * 864e5).toISOString();
