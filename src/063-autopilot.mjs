@@ -1,0 +1,113 @@
+// v176 Autopilot levels. Each kind of message (a type plus where it came from, e.g. "Follow-up: review request")
+// earns trust: once Ty has approved 10 in a row without changing a word, new ones of that kind send on their own
+// about 2 hours after they're drafted, unless he taps Reject. One edit or rejection puts that kind back to asking.
+// Never automatic: first contact with someone new, invoices and money, cancelling or moving bookings, deleting,
+// rules, Mac jobs. Plus a daily decision list: non-urgent approvals are gathered into one Telegram message three
+// times a day (around 8am, 12pm and 4pm) instead of one ping each, with a one-tap "Approve all".
+var AP_KEY = "autopilot";
+var AP_TYPES = new Set(["ghl_email", "ghl_sms", "ghl_reply", "ghl_followup", "support_reply"]);
+var AP_COLD = /cold|finder|nosite|outreach|growth_pack|enrol|prospect/i;
+var AP_DEFAULT = { on: true, streak_to_auto: 10, delay_min: 120, batch: true, kinds: {}, list_hours: [8, 12, 16] };
+async function apCfg(env) { const v = (await secGet(env, AP_KEY).catch(() => null)) || {}; return { ...AP_DEFAULT, ...v, kinds: { ...(v.kinds || {}) } }; }
+async function apSave(env, c) { await secPut(env, AP_KEY, c); }
+function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
+function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
+function apLabel(kind) { const [t, s] = kind.split(":"); const T = { ghl_email: "Email", ghl_sms: "SMS", ghl_reply: "Message reply", ghl_followup: "Follow-up", support_reply: "Support reply" }[t] || t; return T + (s && s !== "general" ? " (" + s.replace(/_/g, " ") + ")" : ""); }
+// Called after Ty decides on an approval (not for ones Command sent by itself).
+async function apRecord(env, action, outcome) {
+  if (!apEligible(action)) return;
+  const c = await apCfg(env); if (!c.on) return;
+  const k = apKind(action), cur = c.kinds[k] || { streak: 0, level: "ask" };
+  if (outcome === "approved") {
+    cur.streak = (cur.streak || 0) + 1;
+    if (cur.level !== "auto" && !cur.locked && cur.streak >= c.streak_to_auto) {
+      cur.level = "auto"; cur.since = new Date().toISOString();
+      await notify(env, "\u{1F916} <b>Autopilot: " + esc(apLabel(k)) + "</b>\nYou've approved " + cur.streak + " of these in a row without changing a word, so from now on they send on their own about " + Math.round(c.delay_min / 60) + " hours after they're drafted. You still get each one first and can tap ✖ Reject to stop it.\nSend /autopilot to see or change this.").catch(() => {});
+    }
+  } else {
+    const was = cur.level;
+    cur.streak = 0; cur.level = "ask";
+    if (was === "auto") await notify(env, "\u{1F916} <b>Autopilot off: " + esc(apLabel(k)) + "</b>\nYou " + (outcome === "edited" ? "changed" : "turned down") + " one, so these go back to waiting for your OK until you've approved " + c.streak_to_auto + " in a row again.").catch(() => {});
+  }
+  cur.last = new Date().toISOString();
+  c.kinds[k] = cur; await apSave(env, c);
+}
+// Called instead of the usual approval card. Returns true when it has dealt with the card itself.
+async function apOnAsk(env, action, { urgent = false, settings = null } = {}) {
+  const c = await apCfg(env);
+  if (!c.on) return false;
+  const k = apKind(action), lv = c.kinds[k];
+  if (apEligible(action) && lv && lv.level === "auto") {
+    const at = new Date(Date.now() + c.delay_min * 6e4).toISOString();
+    await update(env, "team_actions", "id=eq." + encodeURIComponent(action.id), { result: { ...(action.result || {}), auto_at: at, autopilot: k } }).catch(() => {});
+    const t = new Date(Date.parse(at) + 10 * 36e5); let h = t.getUTCHours(); const mm = String(t.getUTCMinutes()).padStart(2, "0"); const ap = h >= 12 ? "pm" : "am"; h = h % 12 || 12;
+    await askTy(env, { ...action, reason: "\u{1F916} Autopilot: sends by itself at about " + h + ":" + mm + ap + " unless you tap ✖ Reject." + (action.reason ? "\n" + action.reason : "") }, { urgent: false, settings }).catch(() => {});
+    return true;
+  }
+  if (c.batch && !urgent && action.type !== "owner_task") return true; // waits for the next decision list
+  return false;
+}
+// Hourly: send autopilot items that are due, and post the decision list at its times.
+async function apTick(env) {
+  const c = await apCfg(env);
+  const out = {};
+  const due = await select(env, "team_actions", "status=eq.pending&result->>auto_at=lte." + encodeURIComponent(new Date().toISOString()) + "&select=id,type,title,params,result&limit=20").catch(() => []);
+  let sent = 0;
+  for (const a of due || []) {
+    if (!a.result || !a.result.auto_at || !apEligible(a)) continue;
+    const lv = c.kinds[apKind(a)];
+    if (!c.on || !lv || lv.level !== "auto") { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { result: { ...a.result, auto_at: null } }).catch(() => {}); continue; }
+    try { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { auto: true }); await approveAction(env, a.id); sent++; } catch {}
+  }
+  if (sent) out.autopilot_sent = sent;
+  const bn = brisbaneNow();
+  const slot = bn.date + "@" + bn.hour;
+  if (c.batch && (c.list_hours || []).includes(bn.hour) && c.last_list !== slot) {
+    c.last_list = slot; await apSave(env, c);
+    out.list = await apDecisionList(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  }
+  return Object.keys(out).length ? out : CRON_NOT_DUE;
+}
+async function apDecisionList(env) {
+  const rows = await select(env, "team_actions", "status=eq.pending&type=neq.owner_task&select=id,type,title,params,result,created_at&order=created_at.asc&limit=40").catch(() => []);
+  const ask = (rows || []).filter((a) => !(a.result && a.result.auto_at));
+  const auto = (rows || []).filter((a) => a.result && a.result.auto_at);
+  if (!ask.length && !auto.length) return { sent: false };
+  const list = ask.slice(0, 10);
+  await secPut(env, "ap_list", { ids: list.map((a) => a.id), at: new Date().toISOString() });
+  const lines = ["\u{1F4CB} <b>" + (ask.length ? ask.length + " thing" + (ask.length === 1 ? "" : "s") + " need" + (ask.length === 1 ? "s" : "") + " you" : "Nothing needs you") + "</b>"];
+  list.forEach((a, i) => lines.push((i + 1) + ". " + esc(String(a.title).slice(0, 110))));
+  if (ask.length > list.length) lines.push("…and " + (ask.length - list.length) + " more in Approvals.");
+  if (auto.length) lines.push("\n\u{1F916} " + auto.length + " will send on autopilot today unless you stop them.");
+  const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
+  if (list.length > 1) buttons.push([{ text: "✅ Approve all " + list.length, callback_data: "da:list" }]);
+  await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
+  return { sent: true, items: list.length };
+}
+// Telegram "Approve all" on a decision list.
+async function apApproveList(env) {
+  const l = (await secGet(env, "ap_list").catch(() => null)) || { ids: [] };
+  let ok = 0, held = 0;
+  for (const id of l.ids || []) { try { await approveAction(env, id); ok++; } catch { held++; } }
+  await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
+  return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "");
+}
+function apSummaryText(c) {
+  const ks = Object.entries(c.kinds).sort((a, b) => (b[1].streak || 0) - (a[1].streak || 0));
+  return "\u{1F916} <b>Autopilot</b> (" + (c.on ? "on" : "off") + ")\nA kind of message sends on its own after " + c.streak_to_auto + " approvals in a row without changes.\n" + (ks.length ? ks.map(([k, v]) => (v.level === "auto" ? "✅ " : "⏳ ") + esc(apLabel(k)) + ": " + (v.level === "auto" ? "automatic" : (v.streak || 0) + " of " + c.streak_to_auto)).join("\n") : "Nothing tracked yet.") + "\n\nDecision list: " + (c.batch ? "on, at " + "around " + (c.list_hours || []).map((h) => (h % 12 || 12) + (h >= 12 ? "pm" : "am")).join(", ") : "off (one card per approval)") + ".\nTo stop all autopilot: /autopilot off";
+}
+async function apRoute(p, m, body, env) {
+  if (p !== "/autopilot") return null;
+  const c = await apCfg(env);
+  if (m === "GET") return json({ ok: true, ...c, kinds: Object.entries(c.kinds).map(([k, v]) => ({ kind: k, label: apLabel(k), ...v })) });
+  if (m === "POST") {
+    if (body.on != null) c.on = !!body.on;
+    if (body.batch != null) c.batch = !!body.batch;
+    if (body.streak_to_auto != null) c.streak_to_auto = Math.max(3, Math.min(50, Math.round(+body.streak_to_auto || 10)));
+    if (body.delay_min != null) c.delay_min = Math.max(15, Math.min(720, Math.round(+body.delay_min || 120)));
+    if (body.kind && ["ask", "auto"].includes(body.level)) { const v = c.kinds[body.kind] || { streak: 0 }; v.level = body.level; v.locked = body.level === "ask" && !!body.lock; c.kinds[body.kind] = v; }
+    await apSave(env, c);
+    return json({ ok: true });
+  }
+  return null;
+}

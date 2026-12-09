@@ -725,6 +725,7 @@ async function approveAction(env, id, editedParams) {
     const result = await execute(env, action.type, params);
     const [row] = await update(env, "team_actions", `id=eq.${id}`, { status: "done", params, result: trim(result) });
     if (!action.auto && EX_SCOPE[action.type]) { const before = brainDraftText(action), after = brainDraftText({ params }); await exSave(env, edits.length && before !== after ? { kind: "edited", type: action.type, dept: action.department, title: action.title, before, after } : { kind: "approved", type: action.type, dept: action.department, title: action.title, text: after }).catch(() => {}); }
+    if (!action.auto) await apRecord(env, action, edits.length ? "edited" : "approved").catch(() => {});
     await audit(env, { actor: action.auto ? "autopilot" : "Ty", action: "approved", target_type: action.type, target_id: id, summary: `${action.title}${edits.length ? " (edited first)" : ""}`, details: edits.length ? { edits } : null });
     return row;
   } catch (e) {
@@ -742,6 +743,7 @@ async function rejectAction(env, id, note) {
   });
   if (!rows.length) throw new Error("This action isn't pending any more.");
   const a = rows[0];
+  await apRecord(env, a, "rejected").catch(() => {});
   if (EX_SCOPE[a.type]) await exSave(env, { kind: "rejected", type: a.type, dept: a.department, title: a.title, text: brainDraftText(a), note: note && !/^Rejected (on Telegram|in Command)$/i.test(String(note).trim()) ? String(note).replace(/^Ty asked for a change:\s*/i, "") : "" }).catch(() => {});
   await audit(env, { actor: "Ty", action: "rejected", target_type: a.type, target_id: id, summary: `${a.title}${note ? `: ${String(note).slice(0, 200)}` : ""}` });
   if (note && !/^Rejected (on Telegram|in Command)$/i.test(String(note).trim())) {

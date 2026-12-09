@@ -59,7 +59,8 @@ async function route(env, action, opts = {}) {
     await notify(env, `\u{1F4DD} <b>Task for you: ${esc2(action.title)}</b>${p.details ? "\n\n" + esc2(String(p.details).slice(0, 600)) : ""}${p.due_date ? "\n\nDue: " + esc2(p.due_date) : ""}${action.reason ? "\n\n<i>" + esc2(String(action.reason).slice(0, 300)) + "</i>" : ""}`,
       { buttons: [[{ text: "\u2705 Done", callback_data: `ap:${action.id}` }, { text: "\u2716 Not doing", callback_data: `rj:${action.id}` }]], settings }).catch(() => {});
   }
-  if (d.route === "ask" && telegramReady(env, settings)) await askTy(env, action, { urgent: !!d.urgent, settings });
+  // v176 autopilot levels and the daily decision list decide how Ty is asked.
+  if (d.route === "ask" && telegramReady(env, settings) && !(await apOnAsk(env, action, { urgent: !!d.urgent, settings }).catch(() => false))) await askTy(env, action, { urgent: !!d.urgent, settings });
   return { route: d.route, why: d.why || null };
 }
 async function digest(env, { forTelegram = false } = {}) {

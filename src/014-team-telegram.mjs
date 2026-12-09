@@ -182,7 +182,7 @@ async function telegramHook(request, env, ctx, deps) {
   const secret = await hookSecret(env);
   if (!secret || !sfKeyEq(String(request.headers.get("X-Telegram-Bot-Api-Secret-Token") || ""), String(secret))) return new Response("forbidden", { status: 403 });
   const u = await request.json().catch(() => ({}));
-  const cbq = u.callback_query, cbk = /^(ap|rj|pa):/.test(String(cbq?.data || "")) ? String(cbq.data).slice(0, 2) === "rj" ? "rj" : "ap" : null;
+  const cbq = u.callback_query, cbk = /^(ap|rj|pa|da):/.test(String(cbq?.data || "")) ? String(cbq.data).slice(0, 2) === "rj" ? "rj" : "ap" : null;
   if (cbk && ctx?.waitUntil) ctx.waitUntil(tgQuick(env, "answerCallbackQuery", { callback_query_id: cbq.id, text: cbk === "ap" ? "\u23F3 On it: approving now" : "\u23F3 Rejecting" }));
   try {
     const [stored]=await select(env,'team_settings','key=eq.telegram&limit=1'),t=stored?.value||{};
@@ -231,7 +231,10 @@ async function handleUpdate(env, u, deps) {
     const [kind, id] = String(u.callback_query.data || "").split(":");
     let note = "";
     try {
-      if (kind === "pa") {
+      if (kind === "da") {
+        note = await apApproveList(env);
+        await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: "decision_list", summary: note });
+      } else if (kind === "pa") {
         // v121: approve every Growth Pack email waiting, in one tap
         const rows = await select(env, "team_actions", "status=eq.pending&type=eq.outreach_email&params->>source=eq.growth_pack&select=id,title&order=created_at.asc&limit=20").catch(() => []);
         let ok = 0, held = 0;
@@ -273,6 +276,13 @@ async function handleUpdate(env, u, deps) {
     await sendApprovals(env, chatId);
     return;
   }
+  if (/^\/autopilot\b/.test(text)) {
+    const c = await apCfg(env);
+    if (/\boff\b/i.test(text)) { c.on = false; await apSave(env, c); }
+    else if (/\bon\b/i.test(text)) { c.on = true; await apSave(env, c); }
+    await tg(env, "sendMessage", { chat_id: chatId, text: apSummaryText(c), parse_mode: "HTML" }).catch(() => {});
+    return;
+  }
   if (/^\/stopmac\b/.test(text)) {
     const r = await macStopAll(env, await macCfg(env), "Stopped by Ty on Telegram").catch(() => ({ stopped: 0 }));
     await tg(env, "sendMessage", { chat_id: chatId, text: r.stopped ? "🛑 Stopped. Command has let go of your Mac." : "Nothing was running on your Mac." }).catch(() => {});
@@ -285,7 +295,7 @@ async function handleUpdate(env, u, deps) {
     return;
   }
   if (/^\/help\b/.test(text)) {
-    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/support Client: problem (look into a client's GoHighLevel)\n/stopmac: stop anything Command is doing on your Mac\n/approvals: what's waiting for your yes" });
+    await tg(env, "sendMessage", { chat_id: chatId, text: "Type anything to Studio AI Command (e.g. 'who should I call first?', 'run a dental hunt on the Gold Coast', 'how are we tracking?').\n/today: tasks and numbers\n/support Client: problem (look into a client's GoHighLevel)\n/stopmac: stop anything Command is doing on your Mac\n/autopilot: see what sends on its own (/autopilot off to stop it all)\n/approvals: what's waiting for your yes" });
     return;
   }
   await tg(env, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {

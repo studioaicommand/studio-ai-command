@@ -4,7 +4,8 @@
 import { readFileSync } from "node:fs";
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
-const DB = { team_settings: [], team_actions: [], agent_prospects: [], team_memory: [], team_audit: [], team_usage: [] }; let seq = 0;
+// v176: run with the v151 behaviour (no review minimum, no brand checks, concepts up front) so it still covers that path.
+const DB = { team_settings: [{ key: "nosite", value: { preset_v176: true, min_reviews: 0, min_rating: 0, brand_checks: 0, exclude: [] } }, { key: "studio_build_budget", value: { on_interest: false, builder: "api", monthly_aud: 50, spent: {} } }], team_actions: [], agent_prospects: [], team_memory: [], team_audit: [], team_usage: [] }; let seq = 0;
 const val = (r, k) => r[k] == null ? "" : String(r[k]);
 const one = (r, part) => { const i = part.indexOf("="); if (i < 0) return true; const k = part.slice(0, i), v = part.slice(i + 1); if (["select", "limit", "order", "offset", "on_conflict"].includes(k)) return true; let m;
   if ((m = v.match(/^eq\.(.*)$/))) return val(r, k) === m[1]; if ((m = v.match(/^in\.\((.*)\)$/))) return m[1].split(",").includes(val(r, k)); if (v === "is.null") return r[k] == null; if (v === "not.is.null") return r[k] != null; if ((m = v.match(/^gte\.(.*)$/))) return val(r, k) >= m[1]; return true; };
@@ -118,4 +119,4 @@ const src = readFileSync(W, "utf8");
 assert(/THIS CAMPAIGN SELLS STUDIO COMMAND/.test(src) && /job\.pitch === "command" (\|\| job\.pitch === "front_desk" )?\? outCommandDemo\(env\)/.test(src) && /pitch = OUT_PITCHES\[pitch\] \? pitch : \(await outCfg/.test(src), "Command campaign emails get the Command offer and the live demo link under email 1");
 assert(/\["No-website finder", out\(ai\(\(\) => noSiteStep\(e\)\)\)/.test(src) && /var ACQUIRE = \["find_no_website_businesses"/.test(src) && /"privacy_wording",\s*"find_no_website_businesses"/.test(src), "It runs every day by itself, and Studio AI and Sales can run it on request");
 const app = await (await w.fetch(new Request(O + "/app/app.js"), env, { waitUntil() {} })).text();
-assert(app.includes("BUSINESSES WITH NO WEBSITE") && app.includes("What the cold emails sell") && app.includes("name=\"orPitch\""), "Outreach shows the no-website panel and the pitch switch");
+assert(app.includes("NO WEBSITE, AN OUTDATED ONE, OR WEAK BRANDING") && app.includes("What the cold emails sell") && app.includes("name=\"orPitch\""), "Outreach shows the no-website panel and the pitch switch");

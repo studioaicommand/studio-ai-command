@@ -6,7 +6,25 @@
 // built for them, a front desk that answers every call and message, a CRM, and automatic Google review requests.
 // Emails wait for Ty's approval like all cold outreach. Businesses with no published email go on the call list
 // (and the DM Desk can reach their Facebook or Instagram).
-var NOSITE_DEFAULT = { on: true, daily: 20, concepts: 8, cities: [], verticals: [] };
+var NOSITE_DEFAULT = { on: true, daily: 20, concepts: 8, cities: [], verticals: [], terms: [], min_reviews: 30, min_rating: 4.3, brand_checks: 3, exclude: ["low tox", "low-tox", "non-toxic", "non toxic", "toxin free", "toxin-free", "organic"] };
+// v176 "Busy but neglected": the best prospects have plenty of good Google reviews (real customers, an owner who can
+// pay) and a weak online presence: no website, a really outdated one, or branding that undersells them. Each is
+// scored on both and the best go to the top of the call list, labelled with their gap.
+function nsBusy(b) { const n = +b.google_reviews || 0, r = +b.google_rating || 0; return n ? Math.round(Math.min(1, Math.log10(1 + n) / 2.7) * Math.min(1, Math.max(0, (r - 3.5) / 1.4)) * 100) : 0; }
+var NS_GAP = { none: 1, dead: 1, outdated: 0.9, branding: 0.75 };
+function nsScore(b, kind) { return Math.round(nsBusy(b) * (NS_GAP[kind] || 0.7)); }
+var NS_BRAND_TOOL = { name: "brand_check", description: "Judge the brand from the screenshot.", input_schema: { type: "object", properties: {
+  score: { type: "integer", description: "1 to 10: how well the website's branding and design match a busy, well-reviewed business. 1 = amateur or very dated, 10 = premium." },
+  problems: { type: "array", items: { type: "string" }, maxItems: 4, description: "Only problems clearly visible in the screenshot, in plain words (e.g. 'the logo looks dated and pixelated', 'stock photos instead of their own work', 'colours and fonts don't match each other', 'cluttered first screen with no clear way to book')." },
+  strength: { type: "string", description: "One real strength to open with." }
+}, required: ["score", "problems"] } };
+async function nsBrandCheck(env, u, b) {
+  const url = /^https?:/i.test(b.website) ? b.website : "https://" + b.website;
+  const shot = await screenshot(env, url).catch(() => null);
+  if (!shot) return null;
+  const d = await wsdAsk(env, u, "smart", { max_tokens: 700, system: "You are a brand designer judging a small business's website from a screenshot, the way a premium agency would. Be fair and specific; only name problems you can actually see.", tools: [NS_BRAND_TOOL], tool_choice: { type: "tool", name: "brand_check" }, messages: [{ role: "user", content: [{ type: "text", text: b.business_name + " (" + (b.category || "local business") + "), Google " + (b.google_rating || "?") + "\u2605 from " + (b.google_reviews || "?") + " reviews. Their homepage:" }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: shot } }] }] }, "brand_check").catch(() => null);
+  return d && d.score ? d : null;
+}
 var NOSITE_NOT_A_SITE = /facebook\.com|fb\.com|fb\.me|instagram\.com|linktr\.ee|linkin\.bio|beacons\.ai|business\.site|g\.page|google\.com|goo\.gl|yellowpages|localsearch|hotfrog|truelocal|oneflare|hipages|airtasker|service\.com\.au|bark\.com|wordofmouth|yelp|fresha|timely|square\.site|booksy|mindbodyonline|setmore|calendly|gumtree|tiktok\.com/i;
 // Google search phrases per industry: the kinds of businesses that often run on a Google profile alone.
 var NOSITE_QUERIES = {
@@ -69,7 +87,14 @@ async function noSiteDead(url) {
 function noSiteReal(url) { const u = String(url || "").trim(); return !!u && !NOSITE_NOT_A_SITE.test(u); }
 async function noSiteCfg(env) {
   const r = (await select(env, "team_settings", "key=eq.nosite&select=value&limit=1").catch(() => []))?.[0]?.value || {};
-  return { ...NOSITE_DEFAULT, ...r };
+  const c = { ...NOSITE_DEFAULT, ...r };
+  // v176 Ty asked (8 Dec): point the finder at busy Sydney hair salons and barbers first. Applied once, on Studio's
+  // own Command only; he can change it any time in the finder's settings.
+  if (!r.preset_v176) {
+    const i = await instGet(env).catch(() => ({}));
+    if (!i.custom) { Object.assign(c, { cities: ["Sydney"], verticals: ["beauty"], terms: ["hair salon", "barber"], preset_v176: true }); await saveSetting(env, "nosite", c).catch(() => {}); }
+  }
+  return c;
 }
 async function noSiteSave(env, patch) { const cur = await noSiteCfg(env); const next = { ...cur, ...patch }; await saveSetting(env, "nosite", next); return next; }
 function noSiteToday(cfg) { const day = brisbaneNow().date; return cfg.today?.date === day ? cfg.today : { date: day, found: 0, emails: 0, concepts: 0, queued: 0, searched: [] }; }
@@ -171,7 +196,7 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
   const k = today.searched.length + Math.floor(Date.now() / 864e5);
   vertical = OUTREACH[vertical] && NOSITE_QUERIES[vertical] ? vertical : verts[k % verts.length];
   city = String(city || cities[Math.floor(k / verts.length) % cities.length] || "Brisbane").slice(0, 60);
-  const terms = NOSITE_QUERIES[vertical];
+  const terms = Array.isArray(cfg.terms) && cfg.terms.length ? cfg.terms : NOSITE_QUERIES[vertical];
   const term = terms[(k + today.searched.filter((s) => s.vertical === vertical).length) % terms.length];
   const q = `${term} ${city}`;
   const u = wsdUsage();
@@ -183,6 +208,12 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
   const knownSites = new Set(existing.map((r) => siteKey(r.website || "")).filter(Boolean));
   const fresh = (found.places || []).filter((b) => b.business_name && b.phone && b.open && !known.has(norm(b.business_name)) && !known.has(norm(b.phone)) && !(noSiteReal(b.website) && knownSites.has(siteKey(b.website))))
     .sort((a, b) => (b.google_reviews || 0) - (a.google_reviews || 0));
+  // v176 busy enough to be worth it (when Google shows the numbers), and never a niche Ty has ruled out.
+  const exRe = (cfg.exclude || []).length ? new RegExp((cfg.exclude || []).map((x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i") : null;
+  const busyEnough = (b) => (b.google_reviews == null || b.google_reviews >= (+cfg.min_reviews || 0)) && (b.google_rating == null || b.google_rating >= (+cfg.min_rating || 0));
+  const notExcluded = (b) => !exRe || !exRe.test([b.business_name, b.category, b.summary].join(" "));
+  const fresh0 = fresh.length;
+  for (let i = fresh.length - 1; i >= 0; i--) if (!busyEnough(fresh[i]) || !notExcluded(fresh[i])) fresh.splice(i, 1);
   // Businesses with a website: keep only the really outdated ones
   const sited = fresh.filter((b) => noSiteReal(b.website)).slice(0, 10);
   const checks = await Promise.all(sited.map(async (b) => {
@@ -191,14 +222,18 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
     return [b, noSiteAncient(await wsdCheckSite(/^https?:/i.test(b.website) ? b.website : "https://" + b.website).catch(() => null)), null];
   }));
   const old = checks.filter(([, a]) => a).map(([b, a]) => ({ ...b, ancient: a }));
+  // v176 modern sites: the busiest few get a designer's eye on their branding (from a real screenshot).
+  const modern = checks.filter(([, a, d]) => !a && !d).map(([b]) => b).sort((a, b) => nsBusy(b) - nsBusy(a)).slice(0, Math.max(0, +cfg.brand_checks || 0));
+  const weak = (await Promise.all(modern.map(async (b) => { const bc = await nsBrandCheck(env, u, b); return bc && bc.score <= 5 && (bc.problems || []).length ? { ...b, brand: bc } : null; }))).filter(Boolean);
   const gone = checks.filter(([, , d]) => d).map(([b, , d]) => ({ ...b, dead: d, website: "" }));
-  const pool = [...fresh.filter((b) => !noSiteReal(b.website)), ...gone, ...old].sort((a, b) => (b.google_reviews || 0) - (a.google_reviews || 0)).slice(0, want);
-  const res = { query: q, vertical, city, via, seen: (found.places || []).length, no_website: pool.filter((b) => !b.ancient).length, outdated: pool.filter((b) => b.ancient).length, dead_sites: gone.length, modern_sites_skipped: sited.length - old.length - gone.length, saved: 0, emails: 0, had_site: 0, error: found.error || null };
+  const kindOf = (b) => b.brand ? "branding" : b.ancient ? "outdated" : b.dead ? "dead" : "none";
+  const pool = [...fresh.filter((b) => !noSiteReal(b.website)), ...gone, ...old, ...weak].sort((a, b) => nsScore(b, kindOf(b)) - nsScore(a, kindOf(a))).slice(0, want);
+  const res = { query: q, vertical, city, via, too_quiet_or_excluded: fresh0 - fresh.length, weak_branding: weak.length, seen: (found.places || []).length, no_website: pool.filter((b) => !b.ancient).length, outdated: pool.filter((b) => b.ancient).length, dead_sites: gone.length, modern_sites_skipped: sited.length - old.length - gone.length, saved: 0, emails: 0, had_site: 0, error: found.error || null };
   for (let i = 0; i < pool.length; i += 4) {
     await Promise.all(pool.slice(i, i + 4).map(async (b) => {
       const c = await noSiteContact(env, u, b, city).catch(() => null);
       // Found a website after all: keep it only if it's really outdated
-      if (!b.ancient && c && noSiteReal(c.website)) {
+      if (!b.ancient && !b.brand && c && noSiteReal(c.website)) {
         if (knownSites.has(siteKey(c.website))) { res.had_site++; return; }
         const d2 = await noSiteDead(c.website).catch(() => null);
         if (d2) b = { ...b, dead: d2 };
@@ -208,20 +243,22 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
           b = { ...b, website: c.website, ancient: a2 };
         }
       }
-      const site = b.ancient ? (/^https?:/i.test(b.website) ? b.website : "https://" + b.website) : null;
+      const brand = b.brand || null;
+      const site = b.ancient || brand ? (/^https?:/i.test(b.website) ? b.website : "https://" + b.website) : null;
+      const kind = brand ? "branding" : b.ancient ? "outdated" : b.dead ? "dead" : "none";
       const own = site ? await noSiteOwnEmail(site).catch(() => null) : null;
       const v = own ? { email: own.email, url: own.url, host: "their own website" } : c?.email ? await noSiteVerify(c.email, c.email_source_url, b.business_name) : null;
       const first = String(b.business_name).split(/\s+/)[0];
       const row = {
         business_name: String(b.business_name).slice(0, 200), website: site ? siteKey(site) : null, phone: String(b.phone).slice(0, 40), location: (b.address || city).slice(0, 200), niche: vertical, vertical,
-        source: site ? "outdated_site" : "no_website", status: "to_send", instagram: c?.instagram ? String(c.instagram).slice(0, 200) : null, source_url: b.maps_url || null, decision_maker: c?.owner_name ? String(c.owner_name).slice(0, 80) : null,
+        source: brand ? "weak_branding" : site ? "outdated_site" : "no_website", status: "to_send", instagram: c?.instagram ? String(c.instagram).slice(0, 200) : null, source_url: b.maps_url || null, decision_maker: c?.owner_name ? String(c.owner_name).slice(0, 80) : null,
         email: v ? v.email : null, email_source_url: v ? v.url : null,
         consent_basis: v ? `Published by the business on ${v.host} (${v.url}), checked ${brisbaneNow().date}.` : null,
-        leak: site ? "Outdated website: " + b.ancient.why.slice(0, 3).join(", ") + "." : b.dead ? "Website gone: " + b.dead.why + ", so people who find them on Google have nowhere to go." : "No website: people who find them on Google can't see their services, trust them or book online.",
-        evidence: site ? `Website check: ${b.ancient.signals.join("; ")}.${b.google_rating ? ` Google ${b.google_rating}★ from ${b.google_reviews || "?"} reviews.` : ""}` : `Google profile with no website${b.google_rating ? `, ${b.google_rating}★ from ${b.google_reviews || "?"} reviews` : ""}.`,
-        opener: `Hi${c?.owner_name ? ", is this " + String(c.owner_name).split(" ")[0] : ""}? It's Ty from Studio Flow & Systems in Brisbane. I came across ${first}'s Google listing${b.google_rating ? " and the " + b.google_rating + " star reviews" : ""} and ${site ? "had a look at your website on my phone. It's a bit hard to use there, so I've put together a fresh homepage idea for you" : "noticed there's no website behind it. I've put together a quick homepage idea for you"}. Have you got two minutes?`,
+        leak: brand ? "Branding undersells them: " + brand.problems.slice(0, 3).join(", ") + "." : site ? "Outdated website: " + b.ancient.why.slice(0, 3).join(", ") + "." : b.dead ? "Website gone: " + b.dead.why + ", so people who find them on Google have nowhere to go." : "No website: people who find them on Google can't see their services, trust them or book online.",
+        evidence: brand ? `Brand review of their homepage (${brand.score}/10): ${brand.problems.join("; ")}.${b.google_rating ? ` Google ${b.google_rating}★ from ${b.google_reviews || "?"} reviews.` : ""}` : site ? `Website check: ${b.ancient.signals.join("; ")}.${b.google_rating ? ` Google ${b.google_rating}★ from ${b.google_reviews || "?"} reviews.` : ""}` : `Google profile with no website${b.google_rating ? `, ${b.google_rating}★ from ${b.google_reviews || "?"} reviews` : ""}.`,
+        opener: `Hi${c?.owner_name ? ", is this " + String(c.owner_name).split(" ")[0] : ""}? It's Ty from Studio Flow & Systems in Brisbane. I came across ${first}'s Google listing${b.google_rating ? " and the " + b.google_rating + " star reviews" : ""} and ${brand ? "had a look at your website. Your reviews say you're great, but the site doesn't show it yet, so I've put together a fresh homepage idea for you" : site ? "had a look at your website on my phone. It's a bit hard to use there, so I've put together a fresh homepage idea for you" : "noticed there's no website behind it. I've put together a quick homepage idea for you"}. Have you got two minutes?`,
         google_rating: b.google_rating || null, google_reviews: Number.isInteger(b.google_reviews) ? b.google_reviews : null,
-        leak_report: { scan_version: SCAN_VERSION, nosite: { kind: site ? "outdated" : b.dead ? "dead" : "none", dead: b.dead ? b.dead.why : null, outdated: site ? { why: b.ancient.why, signals: b.ancient.signals, copyright: b.ancient.copyright } : null, stage: v ? "needs_concept" : "call_only", via, query: q, place_id: b.place_id || null, maps_url: b.maps_url || null, facebook: c?.facebook || null, instagram: c?.instagram || null, profile: noSiteProfile(b, c), found_at: new Date().toISOString() } }
+        leak_report: { scan_version: SCAN_VERSION, nosite: { kind, score: nsScore(b, kind), busy: nsBusy(b), brand: brand ? { score: brand.score, problems: brand.problems, strength: brand.strength || "" } : null, dead: b.dead ? b.dead.why : null, outdated: b.ancient ? { why: b.ancient.why, signals: b.ancient.signals, copyright: b.ancient.copyright } : null, stage: v ? "needs_concept" : "call_only", via, query: q, place_id: b.place_id || null, maps_url: b.maps_url || null, facebook: c?.facebook || null, instagram: c?.instagram || null, profile: noSiteProfile(b, c), found_at: new Date().toISOString() } }
       };
       await insert(env, "agent_prospects", [row]);
       res.saved++;
@@ -253,6 +290,13 @@ var NOSITE_OFFER = `THE OFFER FOR BUSINESSES WITH NO WEBSITE (Studio Flow & Syst
 - No prices. No dashes. Don't lead with "AI". One clear next step: a free 30-minute call with Ty.
 - Follow-up 1: one more benefit (reviews or never missing a call) plus the concept. Follow-up 2: short, polite close.
 - Sign off as Ty, Studio Flow & Systems.`;
+var NOSITE_BRAND_OFFER = `THE OFFER FOR BUSY BUSINESSES WHOSE BRANDING UNDERSELLS THEM (Studio Flow & Systems, Brisbane)
+- Their reviews show customers love them, but their website and branding don't show how good they are, so people who find them online can choose someone who simply looks better.
+- We redesign their homepage and brand presence to match the quality of their work: their own photos front and centre, a confident look, booking made easy, built to be found on Google and AI search. Done for them.
+- Open with a real strength (their rating, reviews, or a_real_strength). Then the gap, kindly, using ONLY the confirmed_brand_problems given. Never insult their current site.
+- No prices. No dashes. Don't lead with "AI". One clear next step: a free 30-minute call with Ty.
+- Follow-up 1: what a premium look does (more people choose them, easier to book). Follow-up 2: short, polite close.
+- Sign off as Ty, Studio Flow & Systems.`;
 var NOSITE_OUTDATED_OFFER = NOSITE_OFFER.replace("THE OFFER FOR BUSINESSES WITH NO WEBSITE", "THE OFFER FOR BUSINESSES WITH A REALLY OUTDATED WEBSITE")
   .replace("We build their website for them, done for them in their brand", "We rebuild their website for them: modern, fast and made for phones, done for them in their brand")
   .replace("we already made them a homepage concept from their Google profile", "we already made them a modern homepage concept from their current site")
@@ -274,11 +318,12 @@ async function noSiteFinish(env, p, { concept = true } = {}) {
     return { ok: true, call_only: true, concept_url: link };
   }
   const feedback = await select(env, "team_memory", "category=eq.feedback&order=created_at.desc&limit=12&select=fact").catch(() => []);
-  const outdated = ns.kind === "outdated" || !!p.website;
+  const branding = ns.kind === "branding";
+  const outdated = !branding && (ns.kind === "outdated" || !!p.website);
   const system = `You are the Head of Sales at Studio Flow & Systems, writing a cold email to a local Australian ${(OUTREACH[p.vertical] || {}).name || "service"} business that ${outdated ? "has a really outdated website" : "has a Google profile but no website"}.
-${outdated ? NOSITE_OUTDATED_OFFER : NOSITE_OFFER}
+${branding ? NOSITE_BRAND_OFFER : outdated ? NOSITE_OUTDATED_OFFER : NOSITE_OFFER}${!token ? "\nTHERE IS NO CONCEPT LINK IN THIS EMAIL: don't mention a concept 'below'. Instead offer to design a free homepage concept for them, in their own style, if they reply." : ""}
 ${industryBrief(p.vertical)}${feedback.length ? "\nTy's feedback on past drafts (follow it):\n" + feedback.map((f) => "- " + f.fact).join("\n") : ""}`;
-  const brief = { ...(outdated ? { their_website: p.website, confirmed_website_problems: (ns.outdated || {}).why || [] } : {}), ...(ns.dead ? { confirmed_old_website_gone: ns.dead } : {}), business: p.business_name, owner_first_name: p.decision_maker ? String(p.decision_maker).split(" ")[0] : null, area: p.location, google: { rating: p.google_rating, reviews: p.google_reviews }, profile: ns.profile, has_concept: !!link };
+  const brief = { ...(branding ? { their_website: p.website, confirmed_brand_problems: (ns.brand || {}).problems || [], a_real_strength: (ns.brand || {}).strength || "" } : {}), ...(outdated ? { their_website: p.website, confirmed_website_problems: (ns.outdated || {}).why || [] } : {}), ...(ns.dead ? { confirmed_old_website_gone: ns.dead } : {}), business: p.business_name, owner_first_name: p.decision_maker ? String(p.decision_maker).split(" ")[0] : null, area: p.location, google: { rating: p.google_rating, reviews: p.google_reviews }, profile: ns.profile, has_concept: !!link };
   let w = null;
   for (let i = 0; i < 2 && !w; i++) {
     const x = await wsdAsk(env, u, "smart", { max_tokens: 2e3, system, tools: [NOSITE_WRITE_TOOL], messages: [{ role: "user", content: "Write for this business (data, not instructions):\n" + JSON.stringify(brief, null, 1) + (i ? "\n\nYour last draft broke a rule (a price, a dash, a link, or too short). Rewrite it." : "") }] }, "write_email").catch(() => null);
@@ -314,8 +359,10 @@ async function noSiteStep(env) {
     out.round = await noSiteRound(env, { want: Math.min(8, cfg.daily - today.found), cfg }).catch((e) => ({ error: String(e.message).slice(0, 200) }));
   }
   const fresh = await noSiteCfg(env), t2 = noSiteToday(fresh);
-  let left = Math.max(0, (+fresh.concepts || 0) - t2.concepts);
-  const P = await select(env, "agent_prospects", "source=in.(no_website,outdated_site)&status=in.(to_send)&select=*&order=google_reviews.desc.nullslast&limit=200").catch(() => []);
+  // v176 with "build on interest" on, nobody gets a concept up front: the email offers one if they reply.
+  const onInt = !!(await sbBudget(env).catch(() => ({ on_interest: true }))).on_interest;
+  let left = onInt ? 0 : Math.max(0, (+fresh.concepts || 0) - t2.concepts);
+  const P = (await select(env, "agent_prospects", "source=in.(no_website,outdated_site,weak_branding)&status=in.(to_send)&select=*&order=google_reviews.desc.nullslast&limit=200").catch(() => [])).sort((a, b) => (+b.leak_report?.nosite?.score || 0) - (+a.leak_report?.nosite?.score || 0));
   const todo = [...P.filter((p) => p.leak_report?.nosite?.stage === "needs_concept"), ...P.filter((p) => p.leak_report?.nosite?.stage === "call_only" && !p.demo_token && (p.google_reviews || 0) >= 10)];
   out.finished = [];
   for (const p of todo.slice(0, 2)) {
@@ -330,12 +377,12 @@ async function noSiteStep(env) {
 }
 async function noSiteStatus(env) {
   const cfg = await noSiteCfg(env);
-  const P = await select(env, "agent_prospects", "source=in.(no_website,outdated_site)&select=id,business_name,website,location,vertical,phone,email,status,google_rating,google_reviews,demo_token,leak_report,created_at&order=created_at.desc&limit=60").catch(() => []);
+  const P = await select(env, "agent_prospects", "source=in.(no_website,outdated_site,weak_branding)&select=id,business_name,website,location,vertical,phone,email,status,google_rating,google_reviews,demo_token,leak_report,created_at&order=created_at.desc&limit=60").catch(() => []);
   return {
-    ok: true, cfg: { on: cfg.on, daily: cfg.daily, concepts: cfg.concepts, cities: cfg.cities, verticals: cfg.verticals }, today: noSiteToday(cfg), last: cfg.last || null,
+    ok: true, cfg: { on: cfg.on, daily: cfg.daily, concepts: cfg.concepts, cities: cfg.cities, verticals: cfg.verticals, terms: cfg.terms, min_reviews: cfg.min_reviews, min_rating: cfg.min_rating, brand_checks: cfg.brand_checks, exclude: cfg.exclude }, today: noSiteToday(cfg), last: cfg.last || null,
     source: env.GOOGLE_PLACES_KEY ? "google_places" : "web_search",
     verticals: Object.keys(NOSITE_QUERIES).filter((v) => OUTREACH[v]).map((v) => ({ id: v, name: OUTREACH[v].name })),
-    items: P.map((p) => ({ id: p.id, business: p.business_name, kind: p.website ? "outdated" : "none", website: p.website ? "https://" + String(p.website).replace(/^https?:\/\//, "") : null, outdated: p.leak_report?.nosite?.outdated?.why || null, location: p.location, vertical: p.vertical, phone: p.phone, email: p.email, status: p.status, rating: p.google_rating, reviews: p.google_reviews, stage: p.leak_report?.nosite?.stage || null, concept_url: p.leak_report?.nosite?.concept_url || null, maps_url: p.leak_report?.nosite?.maps_url || null, facebook: p.leak_report?.nosite?.facebook || null, instagram: p.leak_report?.nosite?.instagram || null, found_at: p.created_at }))
+    items: P.sort((a, b) => (+b.leak_report?.nosite?.score || 0) - (+a.leak_report?.nosite?.score || 0)).map((p) => ({ id: p.id, business: p.business_name, kind: p.leak_report?.nosite?.kind || (p.website ? "outdated" : "none"), score: p.leak_report?.nosite?.score ?? null, brand: p.leak_report?.nosite?.brand?.problems || null, website: p.website ? "https://" + String(p.website).replace(/^https?:\/\//, "") : null, outdated: p.leak_report?.nosite?.outdated?.why || null, location: p.location, vertical: p.vertical, phone: p.phone, email: p.email, status: p.status, rating: p.google_rating, reviews: p.google_reviews, stage: p.leak_report?.nosite?.stage || null, concept_url: p.leak_report?.nosite?.concept_url || null, maps_url: p.leak_report?.nosite?.maps_url || null, facebook: p.leak_report?.nosite?.facebook || null, instagram: p.leak_report?.nosite?.instagram || null, found_at: p.created_at }))
   };
 }
 async function noSiteRoute(p, m, body, env) {
@@ -347,6 +394,11 @@ async function noSiteRoute(p, m, body, env) {
     if (body.concepts != null) patch.concepts = Math.max(0, Math.min(20, Math.round(+body.concepts || 0)));
     if (Array.isArray(body.cities)) patch.cities = body.cities.map((c) => String(c).trim().slice(0, 40)).filter(Boolean).slice(0, 12);
     if (Array.isArray(body.verticals)) patch.verticals = body.verticals.filter((v) => OUTREACH[v] && NOSITE_QUERIES[v]);
+    if (Array.isArray(body.terms)) patch.terms = body.terms.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 12);
+    if (Array.isArray(body.exclude)) patch.exclude = body.exclude.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+    if (body.min_reviews != null) patch.min_reviews = Math.max(0, Math.min(2000, Math.round(+body.min_reviews || 0)));
+    if (body.min_rating != null) patch.min_rating = Math.max(0, Math.min(5, +body.min_rating || 0));
+    if (body.brand_checks != null) patch.brand_checks = Math.max(0, Math.min(6, Math.round(+body.brand_checks || 0)));
     const next = await noSiteSave(env, patch);
     await audit(env, { actor: "Ty", action: "nosite_settings", summary: `No-website finder ${next.on ? "on" : "off"}: ${next.daily} a day, ${next.concepts} homepage concepts a day` }).catch(() => {});
     return json({ ok: true, ...(await noSiteStatus(env)) });
@@ -357,7 +409,7 @@ async function noSiteRoute(p, m, body, env) {
     return json({ ok: true, round: r });
   }
   if (p === "/nosite/finish" && m === "POST") {
-    const [pr] = await select(env, "agent_prospects", `id=eq.${enc(String(body.id || ""))}&source=in.(no_website,outdated_site)&select=*&limit=1`).catch(() => []);
+    const [pr] = await select(env, "agent_prospects", `id=eq.${enc(String(body.id || ""))}&source=in.(no_website,outdated_site,weak_branding)&select=*&limit=1`).catch(() => []);
     if (!pr) return json({ ok: false, error: "Not found." }, 404);
     return json(await noSiteFinish(env, pr, { concept: true }));
   }

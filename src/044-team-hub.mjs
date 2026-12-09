@@ -176,6 +176,7 @@ async function teamScheduled(event, env) {
     ["Sub-account care", () => scTick(e), { ms: 240000 }],
     ["Scheduled jobs", aiAny(() => agTick(e)), { ms: 600000 }],
     ["Interest builds", out(aiAny(() => sbInterestTick(e)))],
+    ["Autopilot and decision list", () => apTick(e)],
     // 4. Housekeeping, then the Telegram digest always gets its turn.
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
