@@ -34,12 +34,12 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 14. Test Academy journeys: scripts/academy.sh (done 9 Dec, runs every test/academy-*.mjs; 11 journeys so far incl. approvals, Telegram down, bad data, health) plus tests for brief on a client copy, receptionist chat, phone, approve/edit/skip, Telegram down, Supabase down, Anthropic out of credit, bad data, limits hit. (Done so far: GHL key expired, test/academy-ghl-expired-v181.mjs.)
 
 ### SHOULD
-1. brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
+1. **IN PROGRESS (chat)** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram: email fallback when Telegram fails, Telegram/email on deploy failure or rollback, an outside check that the Studio's own hourly run is alive. `src/014-team-telegram.mjs:73`, `.github/workflows/deploy.yml`.
 3. Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
 4. Deploy health check passes on a 401; call the real health check with a key plus a database check. `scripts/deploy.mjs:33`.
 5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
-6. Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
+6. **IN PROGRESS (chat)** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
 7. Client-safe approval defaults: "Approve all" can send 10 customer messages in one tap; timed decision lists delay replies to 8am/12pm/4pm. `src/063-autopilot.mjs:62-93`.
 8. Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
 9. Setup steps for the GHL inbox webhook, Instagram (via GHL) and Gmail two-way sync, each checked, in Get set up and the SOP. `src/041-team-api.mjs:823-834`.
