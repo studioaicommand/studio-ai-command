@@ -838,7 +838,17 @@ var SG_STEPS = [
 ];
 async function sgLive(env, kind) {
   try {
-    if (kind === "ghl") { if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return false; const r = await fetch("https://services.leadconnectorhq.com/locations/" + encodeURIComponent(env.GHL_LOCATION_ID), { headers: { Authorization: "Bearer " + env.GHL_TOKEN, Version: "2021-07-28", Accept: "application/json" }, signal: AbortSignal.timeout(8e3) }); return r.ok; }
+    // v188 check with the scopes the setup step asks for (contacts and conversations), not locations.readonly,
+    // which correctly made tokens don't have
+    if (kind === "ghl") {
+      if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return false;
+      const H = { headers: { Authorization: "Bearer " + env.GHL_TOKEN, Version: "2021-07-28", Accept: "application/json" }, signal: AbortSignal.timeout(8e3) };
+      const loc = encodeURIComponent(env.GHL_LOCATION_ID);
+      const a = await fetch("https://services.leadconnectorhq.com/contacts/?locationId=" + loc + "&limit=1", H);
+      if (!a.ok) return false;
+      const b = await fetch("https://services.leadconnectorhq.com/conversations/search?locationId=" + loc + "&limit=1", { ...H, headers: { ...H.headers, Version: "2021-04-15" } });
+      return b.ok;
+    }
     if (kind === "stripe") { const k = env.STRIPE_READ_KEY; if (!k) return false; const r = await fetch("https://api.stripe.com/v1/balance", { headers: { Authorization: "Bearer " + k }, signal: AbortSignal.timeout(8e3) }); return r.ok; }
     if (kind === "telegram") { if (!env.TELEGRAM_BOT_TOKEN) return false; const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { signal: AbortSignal.timeout(8e3) }); return !!(await r.json().catch(() => ({}))).ok; }
   } catch {}

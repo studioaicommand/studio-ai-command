@@ -12,7 +12,9 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
     if (m === "POST") { const rows = [].concat(body).map((r) => ({ id: "id" + (++seq), created_at: new Date().toISOString(), ...r })); for (const r of rows) { if (path === "team_settings") { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) { t[i] = { ...t[i], ...r }; continue; } } t.push(r); } return Response.json(rows); }
     if (m === "PATCH") { const rows = t.filter((r) => match(r, decodeURIComponent(qs))); rows.forEach((r) => Object.assign(r, body)); return Response.json(rows); } return Response.json([]); }
   if (u.startsWith("https://api.stripe.com/v1/balance")) return auth === "Bearer " + STRIPE_OK ? Response.json({ object: "balance" }) : Response.json({ error: {} }, { status: 401 });
-  if (u.startsWith("https://services.leadconnectorhq.com/locations/")) return auth === "Bearer " + GHL_OK && u.endsWith(LOC) ? Response.json({ location: { id: LOC } }) : Response.json({}, { status: 401 });
+  // v188 the key check reads contacts and conversations (the scopes the guide asks for), never /locations/
+  if (u.startsWith("https://services.leadconnectorhq.com/locations/")) return Response.json({ message: "The token is not authorized for this scope." }, { status: 401 });
+  if (/^https:\/\/services\.leadconnectorhq\.com\/(contacts\/|conversations\/search)\?/.test(u)) return auth === "Bearer " + GHL_OK && u.includes("locationId=" + LOC) ? Response.json({ contacts: [], conversations: [] }) : Response.json({}, { status: 401 });
   if (u.startsWith("https://api.telegram.org/bot")) { const ok = u.includes(TG_OK); if (/sendMessage/.test(u)) tgs.push(body?.text || ""); return Response.json(ok ? { ok: true, result: /getMe/.test(u) ? { username: "harbour_bot" } : true } : { ok: false }); }
   if (u.includes("api.anthropic.com")) return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
   return Response.json({}); };
