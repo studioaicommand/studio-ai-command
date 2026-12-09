@@ -102,6 +102,9 @@ async function enrolInCampaign(env, settings, p) {
   if (!setup.ready) throw later("Campaign isn't ready: " + setup.problems.join(" "));
   const email = emailTidy(p.email);
   if (!EMAIL_OK.test(email)) throw new Error("Invalid email address.");
+  // v178 every later check (published on their site, mail server, GHL) sees the cleaned email and a usable phone
+  p = { ...p, email, phone: outPhoneTidy(p.phone) || void 0 };
+  if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { email }).catch(() => {});
   const gate = await enrolCheck(env, p);
   if (gate) {
     if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { status: /Do Not Contact/.test(gate) ? "do_not_contact" : "needs_research", updated_at: now() }).catch(() => {
@@ -138,7 +141,7 @@ async function enrolInCampaign(env, settings, p) {
     const v = stripSignoff(String(p[k] || "")).trim();
     if (v && setup.optional[k]) customFields.push({ id: setup.optional[k].id, field_value: formatBody(v, setup.body_format) });
   }
-  const contact = await upsertFields(env, {
+  const upArgs = {
     email,
     phone: p.phone || void 0,
     firstName: p.first_name || void 0,
@@ -147,7 +150,9 @@ async function enrolInCampaign(env, settings, p) {
     website: p.website || void 0,
     source: "Studio AI research",
     customFields
-  });
+  };
+  // v178 a phone GHL can't read never blocks the email: try again without it
+  const contact = await upsertFields(env, upArgs).catch((e) => { if (upArgs.phone && /phone|calling code/i.test(String(e.message))) return upsertFields(env, { ...upArgs, phone: void 0 }); throw e; });
   const contactId2 = contact?.id || existing?.id;
   if (!contactId2) throw new Error("GHL didn't return the contact.");
   const tags = [vtag].filter(Boolean);

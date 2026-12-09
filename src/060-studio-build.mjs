@@ -261,7 +261,7 @@ async function sbSendHeld(env) {
   const rows = await select(env, "team_actions", "status=eq.pending&type=eq.ghl_email&select=id,params,created_at&order=created_at.asc&limit=30").catch(() => []);
   let n = 0;
   for (const r of rows || []) {
-    if (!r.params || !["studio_followup", "studio_cold"].includes(r.params.source) || !r.params.auto) continue;
+    if (!r.params || !["studio_followup", "studio_cold", "studio_fup"].includes(r.params.source) || !r.params.auto) continue;
     if (Date.now() - Date.parse(r.created_at || 0) > 3 * 864e5) { await update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { status: "rejected", result: { reason: "Too old to send automatically." } }).catch(() => {}); continue; }
     const out = await sbSendFollowup(env, r).catch(() => null);
     if (out && out.status === "done") n++; else break;

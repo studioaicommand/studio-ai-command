@@ -1,0 +1,126 @@
+// v178 Outreach that actually goes out.
+// 1. Phones are cleaned before GHL sees them (and a phone it can't read never blocks the email).
+// 2. A one-off repair: tidy every stored email, then retry the enrolments that failed only because of a bad
+//    email or phone (they go through the normal checks and daily limits, so nothing skips the safety rules).
+// 3. One polite follow-up, 4 days later, for the homepage concept emails (cold intros and "your concept is ready")
+//    when the business hasn't replied. Same sender, same hours and daily cap. Never a third email.
+// 4. A weekly scoreboard for the Outreach screen: what went out, replies, bookings, and who to ring now.
+function outPhoneTidy(s) {
+  const m = String(s || "").match(/\+?\d[\d\s().-]{6,}\d/);
+  if (!m) return "";
+  const raw = m[0].trim(), digits = raw.replace(/\D/g, "");
+  if (digits.length < 8 || /^0+$/.test(digits) || /^\+?0{4,}/.test(raw.replace(/[\s().-]/g, ""))) return "";
+  if (raw.startsWith("+")) return "+" + digits;
+  if (/^0[2-478]\d{8}$/.test(digits)) return "+61" + digits.slice(1);
+  return digits;
+}
+var OUT_FIXABLE = /422|email must be an email|phone|calling code|no working mail server|isn't published|Invalid email/i;
+async function outRepair(env, { max = 15 } = {}) {
+  const k = "out_repair_v178";
+  const st = (await secGet(env, k).catch(() => null)) || {};
+  if (st.finished) return CRON_NOT_DUE;
+  const res = { emails_fixed: st.emails_fixed || 0, retried: st.retried || [], skipped: st.skipped || 0 };
+  if (!st.emails_done) {
+    const P = await select(env, "agent_prospects", "email=not.is.null&select=id,email&limit=5000").catch(() => []);
+    for (const p of P || []) {
+      const e = emailTidy(p.email);
+      if (e && e !== p.email && EMAIL_OK.test(e)) { await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { email: e }).catch(() => {}); res.emails_fixed++; }
+    }
+    st.emails_done = true;
+  }
+  const fails = await select(env, "team_actions", "type=eq.campaign_enrol&status=eq.failed&select=id,title,reason,params,result,created_at&order=created_at.desc&limit=300").catch(() => []);
+  const seen = new Set();
+  let n = 0, left = 0;
+  for (const f of fails || []) {
+    const pa = f.params || {};
+    if (pa.retried_v178 || !pa.prospect_id || seen.has(pa.prospect_id)) continue;
+    seen.add(pa.prospect_id);
+    const err = String((f.result && (f.result.error || f.result.held)) || "");
+    if (!OUT_FIXABLE.test(err)) continue;
+    if (n >= max) { left++; continue; }
+    const mark = () => update(env, "team_actions", "id=eq." + encodeURIComponent(f.id), { params: { ...pa, retried_v178: true } }).catch(() => {});
+    const email = emailTidy(pa.email);
+    const [pr] = await select(env, "agent_prospects", "id=eq." + encodeURIComponent(pa.prospect_id) + "&select=status&limit=1").catch(() => []);
+    const done = await select(env, "team_actions", "type=eq.campaign_enrol&status=in.(done,pending)&params->>prospect_id=eq." + encodeURIComponent(pa.prospect_id) + "&select=id&limit=1").catch(() => []);
+    if (!EMAIL_OK.test(email) || !pr || !["queued", "needs_research", "to_send", "nurture"].includes(pr.status) || (done && done.length)) { await mark(); res.skipped++; continue; }
+    const params = { ...pa, email, phone: outPhoneTidy(pa.phone) || void 0, retry_of: f.id };
+    delete params.retried_v178;
+    const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "campaign_enrol", title: String(f.title || "Campaign: " + (pa.business_name || "")).slice(0, 200), reason: "Retried after Command fixed the email address (it had a stray character).", params, status: "pending" }]).catch(() => []);
+    await mark();
+    if (!row) continue;
+    await update(env, "agent_prospects", "id=eq." + encodeURIComponent(pa.prospect_id), { status: "queued", email }).catch(() => {});
+    await route(env, row).catch(() => {});
+    res.retried.push(pa.business_name || email);
+    n++;
+  }
+  const finished = left === 0;
+  await secPut(env, k, { ...st, ...res, retried: res.retried.slice(-80), finished, at: new Date().toISOString() });
+  if (finished && res.retried.length && telegramReady(env, await getSettings(env).catch(() => ({})))) {
+    await notify(env, "\u{1F527} <b>Outreach fixed</b>\n\n" + res.emails_fixed + " email addresses had a stray character, which made the safety checks refuse them. They're cleaned, and " + res.retried.length + " businesses went back into the send queue (normal checks and daily limits still apply):\n" + esc2(res.retried.slice(0, 30).join(", "))).catch(() => {});
+  }
+  return { ...res, retried: res.retried.length, left };
+}
+// One follow-up for the homepage concept emails, 4 days after the first, only when they haven't replied.
+async function sbFollowTick(env, { max = 5 } = {}) {
+  const h = brisbaneNow().hour;
+  if (h < 8 || h >= 18) return 0;
+  const since = new Date(Date.now() - 21 * 864e5).toISOString(), until = Date.now() - 4 * 864e5;
+  const rows = await select(env, "team_actions", "type=eq.ghl_email&status=eq.done&created_at=gte." + encodeURIComponent(since) + "&select=id,params,created_at&order=created_at.asc&limit=300").catch(() => []);
+  let n = 0;
+  for (const r of rows || []) {
+    const p = r.params || {};
+    if (!["studio_cold", "studio_followup"].includes(p.source) || p.fup_done || !p.contact_id || Date.parse(r.created_at || 0) > until) continue;
+    const mark = () => update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { params: { ...p, fup_done: true } }).catch(() => {});
+    if (p.prospect_id) {
+      const [pr] = await select(env, "agent_prospects", "id=eq." + encodeURIComponent(p.prospect_id) + "&select=status,call_status,decision_maker&limit=1").catch(() => []);
+      if (pr && (["replied", "won", "lost", "do_not_contact"].includes(pr.status) || ["booked", "not_interested"].includes(pr.call_status))) { await mark(); continue; }
+    }
+    const link = (String(p.body || "").match(/https?:\/\/\S+/) || [""])[0];
+    const first = (String(p.body || "").match(/^Hi ([A-Za-z'-]+),/) || [])[1] || "";
+    const name = String(p.subject || "").replace(/^.*?(for|,)\s+/i, "").trim() || "your business";
+    const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nJust bringing this back to the top of your inbox in case it got buried. The homepage concept I made for " + name + " is still there for you:\n\n" + link + "\n\nIt's built to make you easier to find on Google, Maps and AI search, and to turn more of those visitors into bookings. More people finding you means more enquiries and more clients.\n\nHappy to walk you through it on a quick call. And if the timing isn't right, just let me know and I won't follow up again.\n\nTy\nStudio Flow & Systems";
+    const params = { contact_id: p.contact_id, subject: "Re: " + String(p.subject || "your homepage concept"), body, source: "studio_fup", auto: true, prospect_id: p.prospect_id || null, email: p.email || null, follow_up_of: r.id };
+    const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Follow-up: " + name).slice(0, 200), reason: "One follow-up, 4 days after the concept email, because they haven't replied.", params, status: "pending" }]).catch(() => []);
+    if (!row) continue;
+    const out = await sbSendFollowup(env, row).catch(() => null);
+    await mark();
+    if (!out || out.held) break;
+    n++;
+    if (n >= max) break;
+  }
+  return n;
+}
+async function outScoreboard(env) {
+  const ws = new Date(Date.now() - 7 * 864e5).toISOString();
+  const [enr, mails, P, snap] = await Promise.all([
+    select(env, "team_actions", "type=eq.campaign_enrol&created_at=gte." + encodeURIComponent(ws) + "&select=status,decided_at&limit=1000").catch(() => []),
+    select(env, "team_actions", "type=eq.ghl_email&status=eq.done&created_at=gte." + encodeURIComponent(ws) + "&select=params&limit=1000").catch(() => []),
+    select(env, "agent_prospects", "or=(updated_at.gte." + encodeURIComponent(ws) + ",last_call_at.gte." + encodeURIComponent(ws) + ")&select=business_name,phone,decision_maker,status,call_status,last_call_at,updated_at&limit=3000").catch(() => []),
+    outreachSnapshot(env).catch(() => null)
+  ]);
+  const src = (m) => (m.params && m.params.source) || "";
+  const cold = (enr || []).filter((a) => a.status === "done").length + (mails || []).filter((m) => src(m) === "studio_cold").length;
+  const concept = (mails || []).filter((m) => src(m) === "studio_followup").length;
+  const fups = (mails || []).filter((m) => src(m) === "studio_fup").length;
+  const replies = (P || []).filter((p) => p.status === "replied" && p.updated_at >= ws);
+  const booked = (P || []).filter((p) => p.call_status === "booked" && (p.last_call_at || "") >= ws).length;
+  const rep = await secGet(env, "out_repair_v178").catch(() => null);
+  return {
+    ok: true,
+    week: { emailed: cold, concept_ready: concept, follow_ups: fups, replies: replies.length, booked, target_booked: 20 },
+    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null })),
+    calls: ((snap && snap.top_calls) || []).slice(0, 5),
+    repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
+  };
+}
+async function outFixRoute(p, m, body, env) {
+  if (p === "/outreach-scoreboard" && m === "GET") return json(await outScoreboard(env));
+  if (p === "/outreach-repair" && m === "POST") return json(await outRepair(env, { max: 25 }));
+  return null;
+}
+async function outFixTick(env) {
+  const a = await outRepair(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  const b = await sbFollowTick(env).catch(() => 0);
+  if (a === CRON_NOT_DUE && !b) return CRON_NOT_DUE;
+  return { repair: a === CRON_NOT_DUE ? "done earlier" : a, follow_ups: b };
+}

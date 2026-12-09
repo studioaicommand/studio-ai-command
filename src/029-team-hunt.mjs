@@ -1,7 +1,16 @@
 // v157 one strict email check for outreach: trims stray quotes, slashes and punctuation that scraping leaves behind
 // (an address once arrived as "...@alhgroup.com.au\\") and only accepts a plain, deliverable-looking address.
 var EMAIL_OK = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
-function emailTidy(e) { return String(e || "").trim().toLowerCase().replace(/^mailto:/, "").replace(/^[\\"'<(\[\s]+/, "").replace(/[\\\/"'<>()\[\],;:.\s]+$/, ""); }
+// v178 also undoes %-encoding (Cloudflare-style obfuscation), "http://" prefixes and ligatures, and the stray trailing
+// backslash some scraped emails carry (that one backslash was failing the published and mail-server checks).
+function emailTidy(e) {
+  let x = String(e || "");
+  try { if (/%[0-9a-f]{2}/i.test(x)) x = decodeURIComponent(x.replace(/%(?![0-9a-f]{2})/gi, "%25")); } catch (_) {}
+  try { x = x.normalize("NFKC"); } catch (_) {}
+  x = x.trim().toLowerCase().replace(/^(mailto:|https?:\/\/)+/, "");
+  for (let i = 0; i < 3; i++) x = x.replace(/^[\\"'<(\[\s]+/, "").replace(/[\\\/"'<>()\[\],;:.\s]+$/, "").replace(/^(mailto:|https?:\/\/)+/, "");
+  return x;
+}
 // src/team/hunt.js
 var OUTREACH = {
   allied: { name: "Allied health", label: "allied health clinics (physiotherapy, chiropractic, osteopathy, podiatry, myotherapy, exercise physiology)", tag: "sf-health-allied", target: 40, weekly: 12, health: true, who: "patients", place: "clinic", fit: "3+ practitioners, 2+ locations or 50+ Google reviews", skip: "solo practitioners, franchise head offices, hospitals", angle: "patients who enquire after hours or reach voicemail book somewhere else; reception is buried in calls, rebookings and admin" },
