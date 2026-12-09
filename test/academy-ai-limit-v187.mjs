@@ -36,7 +36,7 @@ DB.team_usage = [{ id: "u1", created_at: new Date().toISOString(), cost_aud: 180
 waits.length = 0; await client.scheduled({ scheduledTime: Date.parse("2026-12-09T01:00:00Z") }, envC, ctx); await Promise.all(waits);
 const fu = (DB.team_settings.find((r) => r.key === "fair_use_status") || {}).value || {};
 assert(fu.hard === true && fu.hard_aud === 155 && fu.hard_usd === 100, "Over US$100 (A$155) this month: the hard limit is reached (" + JSON.stringify(fu).slice(0, 160) + ")");
-assert(tg.filter((t) => /AI is paused for the rest of the month/.test(t)).length === 1, "The owner is told once, in plain words");
+assert(tg.filter((t) => /reached this month.s AI limit/.test(t)).length === 1, "The owner is told once, in plain words");
 DB.team_actions = []; const cv0 = DB.team_settings.find((r) => r.key === "inbox_sweep"); if (cv0) cv0.value.seen = {};
 ai = 0;
 await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/inbox-sweep", { force: true });
@@ -44,7 +44,7 @@ assert(ai === 0, "No AI call goes out once the hard limit is reached (" + ai + "
 assert(!(DB.team_actions || []).some((a) => a.type === "ghl_reply" && a.status === "pending" && a.params?.message), "No AI draft is written");
 assert(!sent.length, "Nothing is sent to the customer");
 waits.length = 0; await client.scheduled({ scheduledTime: Date.parse("2026-12-09T02:00:00Z") }, envC, ctx); await Promise.all(waits);
-assert(tg.filter((t) => /AI is paused for the rest of the month/.test(t)).length === 1, "...and not told again every hour");
+assert(tg.filter((t) => /reached this month.s AI limit/.test(t)).length === 1, "...and not told again every hour");
 // Under the limit again (new month's spend): AI works
 DB.team_actions = [];
 DB.team_usage = [{ id: "u3", created_at: new Date().toISOString(), cost_aud: 5 }];

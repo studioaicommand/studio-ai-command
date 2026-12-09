@@ -885,11 +885,16 @@ async function fairUseCheck(env) {
   // v194 for now every client has a hard ceiling of US$100 a month (Ty, 9 Dec), converted at the meter's rate
   const fx194 = +((await getSettings(env).catch(() => ({})))?.pricing?.usd_aud) > 0.5 ? +(await getSettings(env)).pricing.usd_aud : 1.55;
   const ceil194 = Math.round(FAIR_USE_HARD_USD * fx194);
-  st.hard_aud = cap ? Math.min(Math.round(cap * 1.25), ceil194) : ceil194;
+  // v198 plus any extra AI bought this month
+  const top198 = typeof topupThisMonth === "function" ? await topupThisMonth(env).catch(() => 0) : 0;
+  st.topup_usd = top198;
+  st.hard_aud = (cap ? Math.min(Math.round(cap * 1.25), ceil194) : ceil194) + Math.round(top198 * fx194);
   st.hard_usd = Math.round(st.hard_aud / fx194);
   st.hard = spend >= st.hard_aud;
   const prev = (await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1").catch(() => []))?.[0]?.value || {};
-  if (st.hard && !(prev.hard && prev.month === month)) await notify(env, "\u23F8 <b>AI is paused for the rest of the month</b>\nYour Command has used its AI allowance for " + month + " (A$" + spend.toFixed(2) + "). Messages still arrive in your inbox and nothing is lost; AI replies and drafts start again on the 1st. Studio Flow has been told and can raise the limit.", { urgent: true }).catch(() => {});
+  const tcfg198 = (await secGet(env, "topup_cfg").catch(() => null)) || {};
+  const buy198 = /^https:\/\/buy\.stripe\.com\/\S+$/.test(String(tcfg198.url || "")) && tcfg198.ref ? tcfg198.url + (tcfg198.url.includes("?") ? "&" : "?") + "client_reference_id=" + encodeURIComponent(tcfg198.ref) : "";
+  if (st.hard && !(prev.hard && prev.month === month)) await notify(env, "\u23F8 <b>You've reached this month's AI limit</b>\nYour Command has used its AI allowance for " + month + " (A$" + spend.toFixed(2) + "). Messages still arrive in your inbox and nothing is lost; AI replies and drafts start again on the 1st." + (buy198 ? "\n\nNeed it now? Add US$" + (+tcfg198.usd_per_pack || 50) + " more AI here and it switches straight back on:\n" + buy198 : " Studio Flow has been told and can raise the limit."), { urgent: true }).catch(() => {});
   await saveSetting(env, "fair_use_status", st).catch(() => {});
   globalThis.__sfHardStop = { at: Date.now(), v: !!st.hard };
   return st;

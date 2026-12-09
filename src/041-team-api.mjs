@@ -53,6 +53,18 @@ async function route2(request, env, url, ctx) {
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
   if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "subcare") { const rr = await scRoute(p, m, body, env); if (rr) return rr; }
+  if (seg[0] === "ai-allowance") { const ra = await topupClientRoute(p, m, body, env); if (ra) return ra; }
+  if (seg[0] === "topup-config") { const rt = await topupStudioRoute(p, m, body, env); if (rt) return rt; }
+  // v198 internal: only Studio's fleet link (forwarded with the copy's own FLEET_TOKEN) can add allowance or set the buy link
+  if ((seg[0] === "fleet-topup" || seg[0] === "fleet-topup-config") && m === "POST") {
+    const ft = request.headers.get("X-SF-Fleet") || "";
+    if (!env.FLEET_TOKEN || !ft || ft !== String(env.FLEET_TOKEN)) return json({ ok: false, error: "Not found." }, 404);
+    if (seg[0] === "fleet-topup") return json(await topupCredit(env, body));
+    const url = String(body.url || "");
+    if (url && !/^https:\/\/buy\.stripe\.com\/\S+$/.test(url)) return json({ ok: false, error: "Bad link." }, 400);
+    await secPut(env, "topup_cfg", { url, usd_per_pack: Math.max(5, Math.min(1000, Math.round(+body.usd_per_pack || 50))), ref: String(body.ref || "").slice(0, 60), at: new Date().toISOString() });
+    return json({ ok: true });
+  }
   if (seg[0] === "client-offers") { const ro = await clientOffersRoute(p, m, body, env); if (ro) return ro; }
   if (seg[0] === "site-widget") { const rw = await selfWidgetRoute(p, m, body, env, request); if (rw) return rw; }
   if (seg[0] === "outreach-scoreboard" || seg[0] === "outreach-repair") { const rr = await outFixRoute(p, m, body, env); if (rr) return rr; }

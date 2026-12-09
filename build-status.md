@@ -1,6 +1,7 @@
 # Studio AI Intelligence: build status
 
 ## Needs Ty
+- Extra AI top-ups: Claude is creating the Stripe product and Payment Link in Ty's Chrome; Ty then confirms the price.
 - Make Test Academy (5 minutes): double-click kit/"New Test Academy.command". It asks only for your Supabase token, Cloudflare token and an Anthropic key (everything else is filled in) and makes command-test-academy at test-academy.studioflowandsystems.app. Leave GoHighLevel empty for now (or paste a GHL TEST sub-account key, never Studio's own or a real client's). Then connect it in your console with the code it prints. Supabase Pro adds about US$10 a month for its database.
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
 - Deploy anything pushed after the last deploy: GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
@@ -70,6 +71,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 6. Test harness (QA 9 Dec): 151 tests hard-code `/home/claude/w/worker.mjs`, so the suite only runs from that exact folder (150 false failures elsewhere). Default to the repo's own worker.mjs.
 
 ### Done
+- 9 Dec, v198: "You've reached your AI limit, buy more". Clients see an AI allowance card (Settings) and the limit message has an "Add US$50 more AI" link (Ty's Stripe Payment Link with their Command's reference). Studio checks each payment with Stripe itself, credits it once, and the client's AI restarts straight away; an hourly check catches missed redirects. Ty sets the link once in Clients › Client Commands › Extra AI for clients. Test: test/topup-v198.mjs.
 - 9 Dec, v197: database down is no longer silent. The hourly run pings the database itself; if it can't answer, the owner gets one urgent alert (calm wording on a client copy, Supabase details on Studio's), a reminder every 6 hours while it stays down, and a "back" message. Alerts go to the chat remembered from the last healthy hour (kept per Command, never shared between copies) or ALERT_CHAT_ID. Found and fixed: every Telegram message first wrote an audit receipt to the database, so with the database down no Telegram message could be sent at all; the receipt is now best-effort. Test: test/academy-db-down-v197.mjs.
 - 9 Dec, v196: Offers and prices for clients (Settings › Brand & features › Offers and prices, one per line). Inbox replies, the phone receptionist, the website receptionist and the AI team quote these and win over scraped facts; owner-only (staff and managers can't see prices). Test: test/academy-offers-v196.mjs.
 - 9 Dec, v195: Studio checks every client Command hourly (was 6-hourly, and no longer only when outreach is on), flags a client whose hourly run has never run, and tells Ty when a client hits the monthly AI limit. Test: test/fleet-watch-v195.mjs.

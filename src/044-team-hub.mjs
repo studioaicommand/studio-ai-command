@@ -20,6 +20,7 @@ function isTeamPath(pathname) {
   if (pathname.startsWith("/leak-report/")) return true;
   if (pathname.startsWith("/r/")) return true;
   if (pathname.startsWith("/api/v1/bridge/")) return true;
+  if (pathname === "/api/v1/topup/done") return true;
   if (pathname.startsWith("/demo/") || pathname.startsWith("/demo-assets/") || pathname.startsWith("/api/v1/demo/")) return true;
   if (pathname.startsWith("/w/") || pathname.startsWith("/api/v1/w/")) return true;
   if (pathname === "/api/v1/telegram/hook") return true;
@@ -36,6 +37,7 @@ function teamFetch(request, env, ctx) {
   if (url.pathname.startsWith("/leak-report/")) return leakReport(request, teamEnv(env), url);
   if (url.pathname.startsWith("/r/") && request.method === "GET") return agReportPage(teamEnv(env), url);
   if (url.pathname.startsWith("/api/v1/bridge/")) return brPublic(request, teamEnv(env), url);
+  if (url.pathname === "/api/v1/topup/done" && request.method === "GET") return topupPublic(request, teamEnv(env), url);
   if (url.pathname.startsWith("/w/") || url.pathname.startsWith("/api/v1/w/")) return widgetPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Unavailable.", { status: 503 }));
   if (url.pathname.startsWith("/demo/") || url.pathname.startsWith("/demo-assets/") || url.pathname.startsWith("/api/v1/demo/")) return demoPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Demo unavailable.", { status: 503 }));
   if (url.pathname === "/api/v1/telegram/hook") {
@@ -192,6 +194,7 @@ async function teamScheduled(event, env) {
     ["Agent watch", () => agentWatch(e)],
     ["Setup nudge", () => setupNudge(e)],
     ["Fleet fair use", () => fleetFairUseWatch(e)], // v195 not tied to the outreach module
+    ["AI top-ups", () => topupTick(e)],
     ["Leak tests", out(() => leakTestExpire(e))],
     ["Leak watch", () => leakWatch(e)],
     ["Monday report", () => mondayReport(e)],

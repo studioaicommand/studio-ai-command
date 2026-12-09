@@ -600,7 +600,7 @@ async function selfWidgetPath(env, p) {
   const st = (await secGet(env, "site_widget").catch(() => null)) || {};
   return !!st.key && st.key === (m[1] || m[3]);
 }
-var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/leak(\/|$)|^\/leak\//;
+var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
   if (!STUDIO_ONLY_RE.test(p)) return null;
@@ -749,6 +749,12 @@ async function fleetGate(request, env, ctx) {
     const rr = await teamFetch(new Request(origin + "/api/v1/team/fleet-trial", { method: "POST", headers: { Authorization: "Bearer " + memSecret(env), "Content-Type": "application/json", "X-SF-Fleet": String(env.FLEET_TOKEN || "") }, body: JSON.stringify(b) }), env, ctx);
     const r = await rr.json().catch(() => ({ ok: false, error: "No answer." }));
     return secJson(r, r.ok ? 200 : 400);
+  }
+  // v198 Studio adds bought AI allowance, or sets the "buy more AI" link (forwarded to the inner team API with this copy's FLEET_TOKEN)
+  if ((p === "topup" || p === "topup-config") && request.method === "POST") {
+    const b = await request.json().catch(() => ({}));
+    const r = await teamFetch(new Request(new URL(request.url).origin + "/api/v1/team/" + (p === "topup" ? "fleet-topup" : "fleet-topup-config"), { method: "POST", headers: { Authorization: "Bearer " + memSecret(env), "Content-Type": "application/json", "X-SF-Fleet": String(env.FLEET_TOKEN || "") }, body: JSON.stringify(b) }), env, ctx);
+    return secJson(await r.json().catch(() => ({ ok: false, error: "No answer." })), r.status);
   }
   if (p === "fair-use" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
