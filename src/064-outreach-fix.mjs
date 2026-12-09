@@ -105,11 +105,12 @@ async function outScoreboard(env) {
   const replies = (P || []).filter((p) => p.status === "replied" && p.updated_at >= ws);
   const booked = (P || []).filter((p) => p.call_status === "booked" && (p.last_call_at || "") >= ws).length;
   const rep = await secGet(env, "out_repair_v178").catch(() => null);
+  const pts = await outCallPoints(env, [...replies.slice(0, 6).map((p) => p.business_name), ...((snap && snap.top_calls) || []).slice(0, 5).map((c) => c.name)]).catch(() => ({}));
   return {
     ok: true,
     week: { emailed: cold, concept_ready: concept, follow_ups: fups, replies: replies.length, booked, target_booked: 20 },
-    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null })),
-    calls: ((snap && snap.top_calls) || []).slice(0, 5),
+    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: pts[p.business_name] || [] })),
+    calls: ((snap && snap.top_calls) || []).slice(0, 5).map((c) => ({ ...c, points: pts[c.name] || [] })),
     repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
   };
 }
@@ -170,4 +171,34 @@ async function outLimits179(env) {
   if (cp && cp.value && typeof cp.value === "object") await saveSetting(env, "campaign", { ...cp.value, per_domain_cap: 40 });
   await secPut(env, k, { at: new Date().toISOString(), target: 40 });
   return { target: 40 };
+}
+
+// v207 Talking points for each call on "Ring these now": who to ask for, why they're worth it, what we found,
+// whether they've looked at anything, and a simple ask. Built from what Command already knows (no AI cost).
+async function outCallPoints(env, names) {
+  const want = [...new Set((names || []).filter(Boolean))].slice(0, 12);
+  if (!want.length) return {};
+  const inList = "(" + want.map((n) => '"' + String(n).replace(/["\\]/g, "") + '"').join(",") + ")";
+  const [P, D] = await Promise.all([
+    select(env, "agent_prospects", "business_name=in." + encodeURIComponent(inList) + "&select=business_name,decision_maker,google_rating,google_reviews,leak,leak_report,status,location,vertical,email,demo_token,report_token&limit=50").catch(() => []),
+    select(env, "agent_demos", "business_name=in." + encodeURIComponent(inList) + "&select=business_name,views,chats,last_view_at&limit=50").catch(() => [])
+  ]);
+  const out = {};
+  for (const p of P || []) {
+    if (out[p.business_name]) continue;
+    const lr = p.leak_report || {};
+    const pts = [];
+    const first = String(p.decision_maker || "").trim().split(/\s+/)[0];
+    pts.push(first ? "Ask for " + String(p.decision_maker).trim() + "." : "Ask who looks after bookings or the website.");
+    if (p.google_rating && p.google_reviews) pts.push("Open warm: " + p.google_rating + " stars from " + Number(p.google_reviews).toLocaleString("en-AU") + " Google reviews, so they're clearly good at what they do.");
+    const ah = (Array.isArray(lr.checks) ? lr.checks : []).find((x) => x && x.key === "after_hours_call");
+    const gap = ah && ah.finding ? ah.finding : (Array.isArray(lr.top) && lr.top[0] && lr.top[0].finding) || p.leak || "";
+    if (gap && !/^no clea/i.test(gap)) pts.push("The gap: " + String(gap).replace(/\s+/g, " ").slice(0, 220) + (/[.!?]$/.test(gap) ? "" : "."));
+    const d = (D || []).find((x) => x.business_name === p.business_name);
+    if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
+    else if (p.status === "sent" || p.email) pts.push("They've had an email from you but haven't replied yet. \"I sent you a short note last week, just following up in person.\"");
+    pts.push("The ask: \"Would a 15-minute call this week be useful? I'll walk you through what I found and how we'd fix it.\"");
+    out[p.business_name] = pts.slice(0, 5);
+  }
+  return out;
 }
