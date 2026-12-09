@@ -59,11 +59,13 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 21. Test gap (QA 9 Dec): GoHighLevel fully down (5xx, timeouts, 429). Only an expired key is tested (academy-ghl-expired-v181). Pairs with SHOULD 5.
 22. Test gap (QA 9 Dec): cross-client isolation. No test with two client copies proving client A's key, API, receptionist or export can't read client B's data.
 23. Test gap (QA 9 Dec): client's own Telegram bot. No academy test that a client's alerts and approvals go to the client's chat and never to Ty's Studio chat.
-24. Test gap (QA 9 Dec): Supabase down on a client copy. No test that alerts still reach someone (BLOCKER 9, second half, still open).
+24. **COVERED (QA 9 Dec 23:15)** by test/academy-db-down-v197.mjs (alerts reach the owner's remembered chat or ALERT_CHAT_ID; one Command never learns another's chat). ~~Test gap: Supabase down on a client copy.~~
 25. Test gap (QA 9 Dec): cron health across clients. No test that Ty is alerted when a client's hourly run stops (cron-v111 covers Studio's own run). Pairs with SHOULD 3.
 26. **DONE v200** Test Academy phone receptionist journey (last open part of BLOCKER 14): a call summary or voicemail on a client copy lands in the client's inbox and approvals, uses the client's offers, and never mentions Studio.
 27. Website receptionist when the AI is down (found v199): the visitor sees "please try again or call us" and their question is lost. Offer to take their name and number instead and pass it to the owner as a lead.
 28. Voicemails and missed calls on a client's normal (non-AI) GHL phone line (found v200): v200 follows up calls the AI phone receptionist answered (GHL Voice AI call logs). A missed call or voicemail on the business's own number arrives as a GHL TYPE_CALL / voicemail message, which the inbox doesn't handle yet. Turn it into a "Call back" card (with the voicemail transcript when GHL has one) in the owner's approvals.
+29. Test gap (QA 9 Dec 23:15): inbox sweep loses a customer message on any error except "AI paused". `src/044-team-hub.mjs` inboxSweep marks the conversation seen even when inboxHandle returns `{error}` (a GHL read failure, a database insert failing, a bad payload), and the job still reports ok, so nothing is retried, no streak builds and nobody is alerted. No test feeds an erroring message through the sweep and checks it is kept for the next run (as v199 does for AI paused) or counted as a failure.
+30. Test gap (QA 9 Dec 23:15): billing desk goes silent when Stripe fails. `src/034-team-tools.mjs` billingDesk does `listInvoices(...).catch(() => null)`, so an expired or revoked Stripe key reads as "no unpaid invoices" and the hourly job reports ok forever; failed-payment chasing stops with no alert. No test for a Stripe error. Same pattern: heldApprovedTick and inboxFollowups treat a failed database read as an empty list (partly backstopped by v197's database ping).
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -100,6 +102,17 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
+### QA 9 Dec 2026 23:15 AEDT: 159/162, 0 broken
+- **Full suite** (`bash scripts/test-all.sh`, at v200): 159/162 passed. Build OK. Nothing newly broken.
+- **Test Academy** (`bash scripts/academy.sh`): 16/16 journeys passed (new since last run: academy-db-down-v197, academy-offers-v196, academy-ai-credit-v199, academy-phone-v200). kit-academy-v194 and update-clients-v191 pass in the full suite.
+- **Skipped: needs desktop Chrome / browser helper** (not broken; same failure as last run, the spawned helper can't load `playwright-core` here):
+  - test/chrome-v91.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent3.mjs` / `FAIL: Command Link 3 checks in`
+  - test/autopilot-v92.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent4.mjs` / `FAIL: Command Link 4+ checks in and the DM Desk sees it`
+  - test/browser-v55.mjs: `FAIL: The Mac helper checks in as a full browser agent`
+- **Harness note:** still needs the `/home/claude/w` link to the clone (NICE 6 open). The clone was also shallow and couldn't fast-forward until unshallowed.
+- **Exploratory (cron error handling):** cronRun itself is solid (every job wrapped, timeout, `{error}` counts as a failure, streak alert at 3, database ping). Gaps are inside jobs that swallow errors and report ok: inbox sweep marks a customer message seen after an error and never retries it (SHOULD 29); billing desk treats a Stripe failure as "nothing unpaid" (SHOULD 30). Also noted: a job that times out keeps running in the background while the next steps start.
+- **Checklist:** Supabase down, offers, AI out of credit and phone receptionist journeys now PASS; cron-health across clients PASS partial (fleet-watch-v195 asserts "never run" only, not a run that stopped). SHOULD 24 covered by v197; new test gaps SHOULD 29 and 30.
 
 ### QA 9 Dec 2026 17:15 AEDT: 152/155, 0 broken
 - **Full suite** (`bash scripts/test-all.sh`): 152/155 passed. Build OK.
