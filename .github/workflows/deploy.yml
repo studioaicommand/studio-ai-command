@@ -28,12 +28,26 @@ jobs:
           # if the download hiccups, that one test is skipped (it's also run before every release).
           /tmp/claude-0/agent/node_modules/.bin/playwright-core install chromium || /tmp/claude-0/agent/node_modules/.bin/playwright-core install chromium || echo "SKIP_BROWSER=1" >> "$GITHUB_ENV"
       - name: Build and test (stops here if anything fails)
+        id: tests
         run: bash scripts/test-all.sh
       - name: Deploy with backup, health check and automatic rollback
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/deploy.mjs worker.mjs
+      # v203 tell Ty on Telegram when tests fail, the deploy stops, rolls back or the restore fails.
+      # Needs secrets DEPLOY_ALERT_TELEGRAM_TOKEN and DEPLOY_ALERT_CHAT_ID; without them it only prints the message.
+      - name: Tell Ty if the deploy failed or rolled back
+        if: failure() || cancelled()
+        continue-on-error: true
+        env:
+          DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
+          DEPLOY_ALERT_CHAT_ID: ${{ secrets.DEPLOY_ALERT_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: node scripts/notify-deploy.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

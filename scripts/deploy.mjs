@@ -10,11 +10,13 @@ const TOKEN = process.env.CLOUDFLARE_API_TOKEN, ACC = process.env.CLOUDFLARE_ACC
 const SCRIPT = process.env.WORKER_NAME || "studio-intelligence-core-cb9c";
 const ORIGIN = (process.env.ORIGIN || "https://studioflowandsystems.app").replace(/\/+$/, "");
 const FILE = process.argv[2] || "worker.mjs";
-const die = (m) => { console.error("\n✖ " + m); process.exit(1); };
-if (!TOKEN || !ACC) die("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are needed (GitHub > Settings > Secrets).");
+// v203 every run records how it ended (backup/deploy-result.json, no secrets) so scripts/notify-deploy.mjs can tell Ty.
+const record = (stage, detail, extra = {}) => { try { fs.mkdirSync("backup", { recursive: true }); fs.writeFileSync("backup/deploy-result.json", JSON.stringify({ stage, detail: String(detail || "").slice(0, 500), script: SCRIPT, origin: ORIGIN, at: new Date().toISOString(), ...extra }, null, 1)); } catch {} };
+const die = (m, stage = "stopped") => { record(stage, m); console.error("\n✖ " + m); process.exit(1); };
+if (!TOKEN || !ACC) die("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are needed (GitHub > Settings > Secrets).", "config");
 const code = fs.readFileSync(FILE, "utf8");
 const NEWV = (code.match(/var APP = \{ "v": "([0-9a-f]+)"/) || [])[1];
-if (!NEWV || !code.trimEnd().endsWith("};")) die("The built worker looks incomplete.");
+if (!NEWV || !code.trimEnd().endsWith("};")) die("The built worker looks incomplete.", "bad_build");
 const H = { Authorization: "Bearer " + TOKEN };
 async function upload(src) {
   const form = new FormData();
@@ -37,24 +39,25 @@ async function healthy() {
 console.log("Deploying " + SCRIPT + " version " + NEWV);
 const was = await liveVersion();
 console.log("Live now: " + (was || "unknown"));
-if (was === NEWV) { console.log("Already live. Nothing to do."); process.exit(0); }
+if (was === NEWV) { record("already_live", "", { version: NEWV }); console.log("Already live. Nothing to do."); process.exit(0); }
 // 1) backup
-const br = await fetch(`${API}/accounts/${ACC}/workers/scripts/${SCRIPT}/content/v2`, { headers: H });
+const br = await fetch(`${API}/accounts/${ACC}/workers/scripts/${SCRIPT}/content/v2`, { headers: H }).catch((e) => die("Couldn't reach Cloudflare for a backup (" + e.message + "), so nothing was changed.", "backup_failed"));
 let backup = "";
 if ((br.headers.get("content-type") || "").includes("multipart")) { const fd = await br.formData(); for (const [, v] of fd) { if (typeof v !== "string") { backup = await v.text(); break; } } }
 else backup = await br.text();
-if (!br.ok || backup.length < 500000 || !backup.trimEnd().endsWith("};")) die("Couldn't download a backup of the live version (HTTP " + br.status + "), so nothing was changed.");
+if (!br.ok || backup.length < 500000 || !backup.trimEnd().endsWith("};")) die("Couldn't download a backup of the live version (HTTP " + br.status + "), so nothing was changed.", "backup_failed");
 fs.mkdirSync("backup", { recursive: true });
 fs.writeFileSync("backup/live-before-deploy.js", backup);
 console.log("✔ Backup saved (" + Math.round(backup.length / 1024) + " KB)");
 // 2) upload code only
-await upload(code).catch((e) => die(e.message + " Nothing was changed."));
+await upload(code).catch((e) => die(e.message + " Nothing was changed.", "upload_failed"));
 console.log("✔ Uploaded. Checking it's live and healthy...");
 // 3) check
 let ok = false;
 for (let i = 0; i < 24 && !ok; i++) { await new Promise((r) => setTimeout(r, +(process.env.POLL_MS || 5000))); ok = (await liveVersion()) === NEWV && await healthy(); }
-if (ok) { console.log("✔ Live and healthy: " + NEWV); process.exit(0); }
+if (ok) { record("live", "", { version: NEWV, previous: was }); console.log("✔ Live and healthy: " + NEWV); process.exit(0); }
 // 4) roll back
 console.error("✖ The new version didn't pass its check. Putting the previous version back...");
-try { await upload(backup); console.error("✔ Restored the previous version."); } catch (e) { console.error("✖ Restore failed: " + e.message + ". Paste backup/live-before-deploy.js in Cloudflare now."); }
+try { await upload(backup); record("rolled_back", "The new version didn't pass its live and health check.", { version: NEWV, previous: was }); console.error("✔ Restored the previous version."); }
+catch (e) { record("restore_failed", e.message, { version: NEWV, previous: was }); console.error("✖ Restore failed: " + e.message + ". Paste backup/live-before-deploy.js in Cloudflare now."); }
 process.exit(1);

@@ -18,6 +18,8 @@ GitHub > Actions > **Deploy Command** > Run workflow > type `DEPLOY`. It:
 
 The backup and the new worker are kept as a download on the run for 90 days.
 
+If the tests fail, the deploy stops, it rolls back or the restore itself fails, the run messages Ty on Telegram in plain words (v203, `scripts/notify-deploy.mjs`; how the deploy ended is in `backup/deploy-result.json`). Needs two more repository secrets: `DEPLOY_ALERT_TELEGRAM_TOKEN` (a Telegram bot token) and `DEPLOY_ALERT_CHAT_ID` (Ty's chat ID). Without them the message is only printed in the run log.
+
 Needs two repository secrets: `CLOUDFLARE_API_TOKEN` (Cloudflare token from the "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`.
 
 Manual fallback: paste `worker.mjs` (from the run's download) into the Cloudflare editor.
