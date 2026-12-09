@@ -36,3 +36,6 @@ async function selfWidgetRoute(p, m, body, env, request) {
   if (!w) return json({ ok: false, error: "Only a client's Command has its own website receptionist." }, 404);
   return json({ ok: true, ...w });
 }
+
+// v191 lets the outer health check read the app version (APP lives in this inner scope)
+globalThis.__sfAppV = () => { try { return APP.v; } catch { return ""; } };

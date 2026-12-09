@@ -1,6 +1,7 @@
 # Studio AI Intelligence: build status
 
 ## Needs Ty
+- Before the next client update: create a test client Command named "command-test-academy" with the kit (New client Command, name it Test Academy), so updates always go there first.
 - Confirm the default hard AI limit for clients without a fair-use cap (set to A$250 a month in v187), or set each client's cap in the Studio console.
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
 - Deploy the pushed versions (v181 onward; v182 fixes client auto-sending, deploy soon): GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
@@ -26,7 +27,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 7. **DONE v186** Verify and fix: inbound emails are probably never drafted (sweep's channel check doesn't match GHL "TYPE_EMAIL"). `src/044-team-hub.mjs:509,543-551`.
 8. **DONE v187** Foreground AI spend has no hard cap (Command chat, inbox, studio builds, voice): add a per-client monthly hard cap that pauses with a clear message and alerts Ty. `src/034-team-tools.mjs:870-890`, `src/060-studio-build.mjs:122`, `src/018-team-widget.mjs:209`.
 9. (First half DONE v182: a client copy fails closed when its profile can't be read.) Fail closed: a database error makes a client copy behave as Studio for 30s (`src/045-team-members.mjs:494-497`); and Supabase down means no alerts anywhere (`src/044-team-hub.mjs:92-104`, `src/014-team-telegram.mjs:65`). With FLEET_TOKEN set, treat unknown as client; keep an env-level fallback alert path.
-10. **IN PROGRESS (chat)** Client updates are unsafe: "Update all clients" has no test, a shallow health check (brand endpoint only), updates a real client first, never applies install.sql migrations, and there is no client rollback after the run. Move it to a tested script in scripts/ with real health (database + hourly run), explicit canary, migrations and rollback. `kit/Update all clients.command:41-65`, `scripts/deploy.mjs`.
+10. **DONE v191 (except database migrations, see SHOULD 19)** Client updates are unsafe: "Update all clients" has no test, a shallow health check (brand endpoint only), updates a real client first, never applies install.sql migrations, and there is no client rollback after the run. Move it to a tested script in scripts/ with real health (database + hourly run), explicit canary, migrations and rollback. `kit/Update all clients.command:41-65`, `scripts/deploy.mjs`.
 11. **DONE v190** Website receptionist for clients: the /w/ widget is off by default (receptionist_product) and its orb colour isn't the client's brand; website chat defaults to "approve" so visitors wait. Give each client their own branded website assistant that knows their offers. `kit/New client Command.command:120`, `src/045-team-members.mjs:592`, `src/018-team-widget.mjs:257-260`, `src/044-team-hub.mjs:511`.
 12. **DONE v188** Verify the GHL key check: it calls GET /locations/{id} (needs locations.readonly) but the setup instructions don't list that scope. Fix the check or the instructions. `src/041-team-api.mjs:829,840`.
 13. Billing: no automated charging or stopping of non-payers (manual "Mark paid"). Build the billing hook (Stripe subscription webhook or GHL payment event to plan status, with grace period and pause). Needs Ty: choose Stripe or GHL payments and add keys. `src/053-trial.mjs`, `src/003-lib-stripe.mjs`.
@@ -52,6 +53,8 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 17. Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
 18. Kit: optional Queue/AI/Browser bindings; ask for logo and accent colour. `kit/New client Command.command:102`.
 
+19. Client database migrations: apply new install.sql changes to existing client databases during "Update all clients" (needs each client's database connection; currently a manual SQL run).
+
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
 2. Rate limits per client and not per data centre. `src/045-team-members.mjs:1101-1110`.
@@ -60,6 +63,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 5. "Update all clients": pick the canary explicitly, not any name with "test".
 
 ### Done
+- 9 Dec, v191: safe client updates. scripts/update-clients.mjs (run by kit/Update all clients.command): test client first (CANARY or command-test-academy, never a real client by itself), backup before touching anyone, real health check (new version live and database answers via new /api/v1/instance/health), automatic restore and stop on failure, and --rollback any time later from kept backups. Studio deploys now use the same real health check (a 401 or database outage no longer passes). Tests: test/update-clients-v191.mjs, test/academy-health-v191.mjs.
 - 9 Dec, v190: every client Command has its own website receptionist (Settings › Brand & features › Website receptionist gives one line of code). It reuses the full widget, answers from the client's brief, offers and website facts, uses their booking link, and its orb is tinted to their brand colour, even with Studio's "Sell AI receptionists" off. Test: test/academy-website-v190.mjs.
 - 9 Dec, v189: a client's inbox replies and phone receptionist work from the owner's own brief, services and FAQs; replies are written as the client's team assistant, addressed to the client's business and handed to the client's owner. Test: test/academy-replies-v189.mjs.
 - 9 Dec, v188: the GoHighLevel key check now uses the scopes the setup step asks for (reads contacts and conversations for that Location ID) instead of locations.readonly, so correctly made keys aren't refused. Test: test/setup-v132.mjs (updated: a key without the locations scope connects).

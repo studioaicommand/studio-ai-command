@@ -615,6 +615,16 @@ async function instGate(request, env, ctx) {
   const url = new URL(request.url), p = url.pathname;
   if (p === "/api/v1/setup" && request.method === "POST") return instSetup(request, env, ctx);
   if (p === "/api/v1/instance/brand" && request.method === "GET") return secJson(await instPublic(env));
+  // v191 a real health check for deploys and client updates: the database answers, the profile reads, and how long
+  // since the hourly run. No business data. ok is false when the database can't be read.
+  if (p === "/api/v1/instance/health" && request.method === "GET") {
+    let db = false, cronMin = null, custom = null;
+    try { const r = await fetch(String(env.SUPABASE_URL || "").replace(/\/+$/, "") + "/rest/v1/team_settings?select=key&limit=1", { headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || "", Authorization: "Bearer " + (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || "") }, signal: AbortSignal.timeout(6e3) }); db = r.ok; } catch {}
+    try { const ch = await secGet(env, "cron_health"); if (ch && ch.at) cronMin = Math.round((Date.now() - Date.parse(ch.at)) / 6e4); } catch {}
+    try { custom = !!(await instGet(env, true)).custom; } catch {}
+    let v = ""; try { v = (globalThis.__sfAppV && globalThis.__sfAppV()) || ""; } catch {}
+    return new Response(JSON.stringify({ ok: db, db, version: v, hourly_run_minutes_ago: cronMin, client_copy: custom }), { status: db ? 200 : 503, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
   if (p === "/ai-notice" && request.method === "GET") return aiNoticePage(teamEnv(env));
   if (/^\/app\/(logo\.webp|mark\.webp|icon\.png|manifest\.webmanifest)$/.test(p) && request.method === "GET") {
     const i = await instGet(env);

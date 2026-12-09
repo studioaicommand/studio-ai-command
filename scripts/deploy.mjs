@@ -29,8 +29,10 @@ async function liveVersion() {
   return r ? String(r.headers.get("etag") || "").replace(/^W\//, "").replace(/"/g, "") : "";
 }
 async function healthy() {
-  const [a, b] = await Promise.all([fetch(ORIGIN + "/command-next").catch(() => null), fetch(ORIGIN + "/api/v1/team/health").catch(() => null)]);
-  return a?.status === 200 && b && b.status < 500;
+  // v191 a real check: the app loads AND the database answers (a 401 or an outage no longer counts as healthy)
+  const [a, b] = await Promise.all([fetch(ORIGIN + "/command-next").catch(() => null), fetch(ORIGIN + "/api/v1/instance/health", { headers: { "cache-control": "no-cache" } }).catch(() => null)]);
+  const j = b ? await b.json().catch(() => ({})) : {};
+  return a?.status === 200 && !!b && b.ok && j.ok === true && j.db === true;
 }
 console.log("Deploying " + SCRIPT + " version " + NEWV);
 const was = await liveVersion();
