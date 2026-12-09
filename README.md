@@ -31,7 +31,7 @@ Every patch that changes how the AI team should behave adds an entry to `RELEASE
 ## Optional settings (Cloudflare > Workers > Settings > Variables)
 - `AI_GATEWAY` = `<account id>/<gateway name>`: sends every Claude call through Cloudflare AI Gateway (cost and logs per call). Falls back to Anthropic directly if the gateway fails. `AI_GATEWAY_TOKEN` (secret) if the gateway is authenticated.
 - `ALERT_CHAT_ID` (secret, v197): Telegram chat for urgent alerts when the database can't say which chat is linked.
-- `ALERT_EMAIL` (secret, v201): email address for alerts that can't reach Telegram (not linked yet, Telegram down or refusing). Sent through that Command's own GoHighLevel, at most once an hour per alert. Used for: database down/back, hourly jobs failing, a client Command down or needing a fix (Studio), AI limit reached, AI out of credit.
+- `ALERT_EMAIL` (secret, v201): email address for alerts that can't reach Telegram (not linked yet, Telegram down or refusing). Sent through that Command's own GoHighLevel, at most once an hour per alert. Used for: database down/back, hourly jobs failing, a client Command down or needing a fix (Studio), AI limit reached, AI out of credit. New client copies get it from the kit question "Owner's email for urgent alerts" (v202).
 
 ## Background health
 - `GET /api/v1/team/cron-health`: last hourly run, each job's result and time, anything skipped, jobs failing several runs in a row (Telegram alert at 3).

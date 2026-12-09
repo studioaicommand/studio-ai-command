@@ -32,6 +32,7 @@ Each new client:
      (Or in Terminal: zsh ~/Desktop/"Studio AI Intelligence/Client setup kit/New client Command.command")
   3. Answer the questions. Have ready: their business name, owner name, website, industry, and
      their plan (core or growth), one or two sentences on what they do (services, prices, who they help),
+     the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
      and optionally their GHL sub-account token + location ID, Telegram bot token and Stripe read key.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
      11 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, Stripe,

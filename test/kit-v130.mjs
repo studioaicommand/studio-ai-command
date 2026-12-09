@@ -26,7 +26,7 @@ const port = srv.address().port, base = "http://127.0.0.1:" + port;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "kit-")), kit = path.join(root, "Client setup kit");
 fs.mkdirSync(kit); for (const f of ["New client Command.command", "install.sql"]) fs.copyFileSync(path.join("kit", f), path.join(kit, f));
 fs.mkdirSync(path.join(root, "1 Deploy Now")); fs.writeFileSync(path.join(root, "1 Deploy Now", "worker-v56-old.js"), 'var APP = { "v": "0ld0ld0ld0" };\n};');
-const answers = ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "https://harbourphysio.com.au", "", "Noosa QLD", "#1f7a8c", "", "", "growth", "Physio clinic. Initial consult $110, follow-up $90.", "sbtok", "cftok", "anth", "", "", "", ""].join("\n") + "\n";
+const answers = ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "https://harbourphysio.com.au", "", "Noosa QLD", "#1f7a8c", "", "", "growth", "Physio clinic. Initial consult $110, follow-up $90.", "", "sbtok", "cftok", "anth", "", "", "", ""].join("\n") + "\n";
 const run = await new Promise((ok) => { const c = spawn("bash", [path.join(kit, "New client Command.command")], { env: { ...process.env, SB_API: base + "/sb", CF_API: base + "/cf", CLIENT_URL_BASE: base + "/client", POLL_SECONDS: "0", NO_OPEN: "1" } }); let so = "", se = ""; c.stdout.on("data", (d) => so += d); c.stderr.on("data", (d) => se += d); const t = setTimeout(() => c.kill(), 60000); c.on("close", (code) => { clearTimeout(t); ok({ status: code, stdout: so, stderr: se }); }); c.stdin.end(answers); });
 const out = (run.stdout || "") + (run.stderr || "");
 assert(run.status === 0, "Kit finishes (exit " + run.status + ")" + (run.status ? "\n" + out.slice(-800) : ""));

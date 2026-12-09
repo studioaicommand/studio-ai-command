@@ -29,6 +29,7 @@ if [ "${TEST_ACADEMY:-}" = "1" ]; then
   BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="fitness_wellness"
   INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
   BRIEF="TEST CLIENT, not a real business. Test Academy runs a 6-week Beginners Meditation course for \$390, a Vedic meditation retreat in Bali each May, and corporate workshops. It helps busy over-50s learn to meditate."
+  AEMAIL="$(ask 'Email for Test Academy alerts when Telegram is down (optional, e.g. yours)')"
 else
 BUSINESS="$(ask 'Business name (e.g. Harbour Physio)')"; [ -n "$BUSINESS" ] || die "Business name is needed."
 SUGGEST="$(printf '%s' "$BUSINESS" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g' | cut -c1-30)"
@@ -48,7 +49,12 @@ STAFF="$(ask 'Staff to invite now, as Name:role, comma separated (optional, e.g.
 PLAN="$(ask 'Plan: core or growth [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
 case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=company ;; *) die "Plan must be core or growth." ;; esac
 BRIEF="$(ask 'What the business does, in one or two sentences (services, prices, who they help)')"
+AEMAIL="$(ask "Owner's email for urgent alerts when Telegram is down (optional)")"
 fi
+# v202: ALERT_EMAIL on the new worker. Only this answer is used (never this Mac's or Studio's own ALERT_EMAIL).
+AEMAIL="$(printf '%s' "$AEMAIL" | tr -d '[:space:]')"
+AE_RE='^[^@<>,;]+@[^@<>,;]+\.[A-Za-z]{2,}$'
+[ -z "$AEMAIL" ] || [[ "$AEMAIL" =~ $AE_RE ]] || die "\"$AEMAIL\" doesn't look like an email address. Leave it empty to skip it."
 
 say "Keys (typed here, hidden, never saved in this window)"
 SBT="$(asks 'Supabase access token (Account > Access Tokens)')"; [ -n "$SBT" ] || die "Supabase token is needed."
@@ -113,10 +119,10 @@ KEY="$(openssl rand -hex 24)"; SEAL="$(openssl rand -hex 32)"; SETUP="$(openssl 
 HOST="$SLUG.$ZONE_NAME"; BASE="${CLIENT_URL_BASE:-https://$HOST}"
 # A brand-new web address can take a while to reach this Mac's DNS, so ask Cloudflare's DNS directly.
 DOH=(); [ -z "${CLIENT_URL_BASE:-}" ] && DOH=(--doh-url https://cloudflare-dns.com/dns-query)
-META="$(jq -n --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$SETUP" --arg u "$SB_URL" --arg sv "$SVC" --arg a "$ANTH" --arg oa "$OPENAI" --arg tg "$TG" --arg g "$GHL" --arg gl "$GHL_LOC" --arg sr "$STRIPE" --arg fl "$FLEET" '
+META="$(jq -n --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$SETUP" --arg u "$SB_URL" --arg sv "$SVC" --arg a "$ANTH" --arg oa "$OPENAI" --arg tg "$TG" --arg g "$GHL" --arg gl "$GHL_LOC" --arg sr "$STRIPE" --arg fl "$FLEET" --arg ae "$AEMAIL" '
   def sec($n; $v): if $v == "" then empty else {type:"secret_text", name:$n, text:$v} end;
   {main_module:"worker.mjs", compatibility_date:"2026-11-01",
-   bindings: [ {type:"plain_text", name:"PUBLIC_ORIGIN", text:$o}, sec("STUDIO_TEST_KEY";$k), sec("SEAL_KEY";$s), sec("SETUP_TOKEN";$st), sec("FLEET_TOKEN";$fl), sec("SUPABASE_URL";$u), sec("SUPABASE_SECRET_KEY";$sv), sec("ANTHROPIC_API_KEY";$a), sec("OPENAI_API_KEY";$oa), sec("TELEGRAM_BOT_TOKEN";$tg), sec("GHL_TOKEN";$g), (if $gl == "" then empty else {type:"plain_text", name:"GHL_LOCATION_ID", text:$gl} end), sec("STRIPE_READ_KEY";$sr) ] }')"
+   bindings: [ {type:"plain_text", name:"PUBLIC_ORIGIN", text:$o}, sec("STUDIO_TEST_KEY";$k), sec("SEAL_KEY";$s), sec("SETUP_TOKEN";$st), sec("FLEET_TOKEN";$fl), sec("SUPABASE_URL";$u), sec("SUPABASE_SECRET_KEY";$sv), sec("ANTHROPIC_API_KEY";$a), sec("OPENAI_API_KEY";$oa), sec("TELEGRAM_BOT_TOKEN";$tg), sec("GHL_TOKEN";$g), (if $gl == "" then empty else {type:"plain_text", name:"GHL_LOCATION_ID", text:$gl} end), sec("STRIPE_READ_KEY";$sr), sec("ALERT_EMAIL";$ae) ] }')"
 printf '%s' "$META" > "$TMP/metadata.json"; cp "$WORKER" "$TMP/worker.mjs"
 R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG" -F "metadata=@$TMP/metadata.json;type=application/json" -F "worker.mjs=@$TMP/worker.mjs;type=application/javascript+module")"; cfok "$R"
 ok "Command uploaded as command-$SLUG with its own keys"
@@ -153,6 +159,7 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo "Cloudflare Worker:  command-$SLUG (version ${LIVEV:-unknown})"
   echo "Plan:               $( [ "$TIER" = company ] && echo Growth || echo Core )"
   echo "Supabase project:   command-$SLUG ($REF, Sydney)"
+  echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
   echo
   echo "Sign-in links (Face ID / passkey, each works once, 7 days):"
   echo "$R" | jq -r '.invites[] | "  \(.name) (\(.role)): \(.link)"'
