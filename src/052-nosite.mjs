@@ -149,6 +149,8 @@ var NOSITE_CONTACT_TOOL = {
     website: { type: ["string", "null"], description: "Their OWN website if you found one after all (not Facebook, Instagram or a directory). null if none." },
     facebook: { type: ["string", "null"] }, instagram: { type: ["string", "null"] },
     owner_name: { type: ["string", "null"], description: "The owner's first and last name, only if the business published it." },
+    google_rating: { type: ["number", "null"], description: "Their Google star rating, if you saw it on their Google listing. null if not seen." },
+    google_reviews: { type: ["integer", "null"], description: "How many Google reviews they have, if seen. null if not seen." },
     about: { type: "string", description: "2 to 4 plain sentences on what they do, from what they publish (services, areas served, years, specialties)." },
     services: { type: "array", items: { type: "string" }, description: "Up to 8 services they list." }
   }, required: ["email", "email_source_url", "website", "about"] }
@@ -244,6 +246,10 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
         }
       }
       const brand = b.brand || null;
+      // v177 free mode (no Google Places): the rating and review count come from the contact lookup, and the
+      // busy check is applied then. Unknown stays allowed, but a known quiet business is dropped.
+      if (b.google_reviews == null && Number.isInteger(c?.google_reviews)) b = { ...b, google_reviews: c.google_reviews, google_rating: b.google_rating ?? (typeof c.google_rating === "number" ? c.google_rating : null) };
+      if ((b.google_reviews != null && b.google_reviews < (+cfg.min_reviews || 0)) || (b.google_rating != null && b.google_rating < (+cfg.min_rating || 0))) { res.too_quiet_or_excluded = (res.too_quiet_or_excluded || 0) + 1; return; }
       const site = b.ancient || brand ? (/^https?:/i.test(b.website) ? b.website : "https://" + b.website) : null;
       const kind = brand ? "branding" : b.ancient ? "outdated" : b.dead ? "dead" : "none";
       const own = site ? await noSiteOwnEmail(site).catch(() => null) : null;
