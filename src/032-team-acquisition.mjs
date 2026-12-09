@@ -76,17 +76,21 @@ var AUTO_REPLY_RES = [
   /\bwe('ve| have) received your (email|message|enquiry|inquiry)\b[\s\S]{0,200}\b(will|shortly|as soon as|within)\b/i,
   /\b(this|the) (mailbox|inbox|email address) is (not monitored|unmonitored|no longer (in use|monitored|active))\b/i,
   /\b(ticket|case|reference|request) (number|no\.?|#|id)\b[\s\S]{0,120}\b(received|created|logged|assigned)\b|\b(received|created|logged)\b[\s\S]{0,80}\b(ticket|case) (number|no\.?|#)/i,
-  /\b(i('m| am)|we('re| are)) (currently )?(out|away|travelling|traveling)\b[\s\S]{0,120}\b(return|back)\b/i
+  /\b(i('m| am)|we('re| are)) (currently )?(out|away|travelling|traveling)\b[\s\S]{0,120}\b(return|back)\b/i,
+  // v179 bounces, no-reply robots and holiday closures are not people writing back either
+  /\b(delivery status notification|delivery has failed|mail delivery (failed|subsystem)|undeliverable|could not be delivered|message (was )?not delivered|address not found|recipient address rejected|mailbox (unavailable|full|not found))\b/i,
+  /\b(please )?do not reply to this (email|message|e-?mail)\b|\bthis is an? (automated|automatic|auto-generated|system[- ]generated) (email|message|notification|response)\b|\bthis (email|message) was (sent|generated) automatically\b/i,
+  /\b(our )?(office|clinic|practice|salon|studio|business|we)( will be| is| are| 're)? (closed|closing)\b[\s\S]{0,160}\b(christmas|holiday|holidays|festive|new year|summer|break|public holiday|reopen|re-open|return)\b/i
 ];
 function isAutoReply(text, subject = "") {
   const t = String(subject || "") + "\n" + String(text || "");
   if (!t.trim()) return false;
   if (/^\s*(automatic reply|auto(matic)?[- ]?reply|out of office|autoreply)\b/i.test(String(subject || ""))) return true;
   const head = t.slice(0, 3000);
-  if (AUTO_REPLY_RES.some((re, i) => (i === 0 || i >= 3) && re.test(head))) return true;
+  if (AUTO_REPLY_RES.some((re, i) => (i === 0 || (i >= 3 && i <= 7)) && re.test(head))) return true;
   // Softer signs ("thanks, we'll get back to you within 24 hours") only count when the person isn't actually engaging.
   if (/\?|\binterested\b|call me|give me a (call|ring)|\bbook\b|sounds (good|great)|let'?s (chat|talk)|tell me more|\bdemo\b/i.test(String(text || ""))) return false;
-  return AUTO_REPLY_RES.slice(1, 3).some((re) => re.test(head));
+  return [...AUTO_REPLY_RES.slice(1, 3), AUTO_REPLY_RES[8]].some((re) => re.test(head));
 }
 async function checkReplies(env, runAgent2, { force = false } = {}) {
   const t = brisbaneNow();
@@ -97,7 +101,7 @@ async function checkReplies(env, runAgent2, { force = false } = {}) {
   for (const r of fresh) seen[r.conversation_id] = r.at;
   const keep = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 300);
   if (fresh.length) await saveSetting(env, "replies", { seen: Object.fromEntries(keep), last_check: now() });
-  const autos = fresh.filter((r) => isAutoReply(r.text));
+  const autos = fresh.filter((r) => isAutoReply(r.text, r.subject || ""));
   for (const r of autos) { await addNote(env, r.contact_id, "Command: automatic reply (out of office or 'we got your message'). Not treated as a reply; no response drafted, follow-ups continue until a person writes back: " + String(r.text).slice(0, 300)).catch(() => {}); await addTags(env, r.contact_id, ["auto-reply-received"]).catch(() => {}); }
   if (autos.length) fresh = fresh.filter((r) => !autos.includes(r));
   if (!fresh.length) return { checked: true, new: 0, auto_replies: autos.length };

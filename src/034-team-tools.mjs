@@ -2758,7 +2758,8 @@ function sendingPlan(c) {
 }
 async function enrolCap(env, c) {
   const od = await outCfg(env).catch(() => null);
-  return Math.max(sendingPlan(c).total, od ? outCapacity(od) : 0);
+  // v179 never more than 40 new cold emails a day from the outreach address (Ty's rule)
+  return Math.min(40, Math.max(sendingPlan(c).total, od ? outCapacity(od) : 0));
 }
 // Ty approved these, they were only held by the daily limit: send them as room frees up (7am to 7pm Brisbane).
 async function heldApprovedTick(env, { force = false } = {}) {

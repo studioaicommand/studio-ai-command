@@ -119,8 +119,55 @@ async function outFixRoute(p, m, body, env) {
   return null;
 }
 async function outFixTick(env) {
+  const lim = await outLimits179(env).catch(() => null);
+  const rr = await outRecheckReplies(env).catch(() => null);
   const a = await outRepair(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   const b = await sbFollowTick(env).catch(() => 0);
-  if (a === CRON_NOT_DUE && !b) return CRON_NOT_DUE;
-  return { repair: a === CRON_NOT_DUE ? "done earlier" : a, follow_ups: b };
+  if (a === CRON_NOT_DUE && !b && lim === CRON_NOT_DUE && rr === CRON_NOT_DUE) return CRON_NOT_DUE;
+  return { limits: lim, replies_rechecked: rr, repair: a === CRON_NOT_DUE ? "done earlier" : a, follow_ups: b };
+}
+// v179 Past "replies" are re-checked once: if everything a business sent back was automatic (out of office, a bounce,
+// "we got your message", a holiday closure), they go back to "sent", lose the replied tag and land on the call list.
+async function outRecheckReplies(env, { max = 20 } = {}) {
+  const k = "reply_recheck_v179";
+  const st = (await secGet(env, k).catch(() => null)) || {};
+  if (st.finished) return CRON_NOT_DUE;
+  const doneIds = new Set(st.ids || []);
+  const P = await select(env, "agent_prospects", "status=eq.replied&ghl_contact_id=not.is.null&select=id,business_name,ghl_contact_id&limit=1000").catch(() => []);
+  const todo = (P || []).filter((p) => !doneIds.has(p.id));
+  const reverted = st.reverted || [];
+  let n = 0;
+  for (const p of todo) {
+    if (n >= max) break;
+    n++;
+    doneIds.add(p.id);
+    const conv = await req(env, "GET", "/conversations/search?" + q({ locationId: env.GHL_LOCATION_ID, contactId: p.ghl_contact_id, limit: 3 })).catch(() => null);
+    const texts = [];
+    for (const c of (conv && conv.conversations) || []) {
+      const m = await getMessages(env, c.id, 20).catch(() => null);
+      for (const x of (m && (m.messages && m.messages.messages || m.messages)) || []) if (x && x.direction === "inbound") texts.push({ body: String(x.body || (x.meta && x.meta.email && x.meta.email.subject) || ""), subject: String((x.meta && x.meta.email && x.meta.email.subject) || x.subject || "") });
+    }
+    if (!texts.length || !texts.every((t) => isAutoReply(t.body, t.subject))) continue;
+    await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { status: "sent" }).catch(() => {});
+    await removeTags(env, p.ghl_contact_id, ["outreach-replied"]).catch(() => {});
+    await addNote(env, p.ghl_contact_id, "Command: every message back from this business was automatic (out of office, a bounce, a 'we got your message' or a holiday closure), so it isn't counted as a reply. Back on the call list.").catch(() => {});
+    reverted.push(p.business_name);
+  }
+  const finished = todo.length <= n;
+  await secPut(env, k, { ids: [...doneIds].slice(-2000), reverted: reverted.slice(-200), finished, at: new Date().toISOString() });
+  if (finished && reverted.length && telegramReady(env, await getSettings(env).catch(() => ({})))) {
+    await notify(env, "\u{1F916} <b>Automatic replies cleaned up</b>\n\n" + reverted.length + " businesses were marked as replied, but everything they sent back was automatic (out of office, bounce, holiday closure). They're back on your call list:\n" + esc2(reverted.slice(0, 40).join(", "))).catch(() => {});
+  }
+  return { checked: n, reverted: reverted.length, finished };
+}
+// v179 Ty asked for 40 cold emails a day (his maximum): set once, in the cloud.
+async function outLimits179(env) {
+  const k = "out_limits_v179";
+  if (await secGet(env, k).catch(() => null)) return CRON_NOT_DUE;
+  const [od] = await select(env, "team_settings", "key=eq.outreach_daily&select=value&limit=1").catch(() => []);
+  await saveSetting(env, "outreach_daily", { ...OUT_DEFAULT, ...((od && od.value) || {}), on: true, target: 40 });
+  const [cp] = await select(env, "team_settings", "key=eq.campaign&select=value&limit=1").catch(() => []);
+  if (cp && cp.value && typeof cp.value === "object") await saveSetting(env, "campaign", { ...cp.value, per_domain_cap: 40 });
+  await secPut(env, k, { at: new Date().toISOString(), target: 40 });
+  return { target: 40 };
 }
