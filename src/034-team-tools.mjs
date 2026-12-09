@@ -933,7 +933,7 @@ async function fairUseCheck(env) {
   const prev = (await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1").catch(() => []))?.[0]?.value || {};
   const tcfg198 = (await secGet(env, "topup_cfg").catch(() => null)) || {};
   const buy198 = /^https:\/\/buy\.stripe\.com\/\S+$/.test(String(tcfg198.url || "")) && tcfg198.ref ? tcfg198.url + (tcfg198.url.includes("?") ? "&" : "?") + "client_reference_id=" + encodeURIComponent(tcfg198.ref) : "";
-  if (st.hard && !(prev.hard && prev.month === month)) await notify(env, "\u23F8 <b>You've reached this month's AI limit</b>\nYour Command has used its AI allowance for " + month + " (A$" + spend.toFixed(2) + "). Messages still arrive in your inbox and nothing is lost; AI replies and drafts start again on the 1st." + (buy198 ? "\n\nNeed it now? Add US$" + (+tcfg198.usd_per_pack || 50) + " more AI here and it switches straight back on:\n" + buy198 : " Studio Flow has been told and can raise the limit."), { urgent: true }).catch(() => {});
+  if (st.hard && !(prev.hard && prev.month === month)) await notify(env, "\u23F8 <b>You've reached this month's AI limit</b>\nYour Command has used its AI allowance for " + month + " (A$" + spend.toFixed(2) + "). Messages still arrive in your inbox and nothing is lost; AI replies and drafts start again on the 1st." + (buy198 ? "\n\nNeed it now? Add US$" + (+tcfg198.usd_per_pack || 50) + " more AI here and it switches straight back on:\n" + buy198 : " Studio Flow has been told and can raise the limit."), { urgent: true, alert: true }).catch(() => {});
   await saveSetting(env, "fair_use_status", st).catch(() => {});
   globalThis.__sfHardStop = { at: Date.now(), v: !!st.hard };
   return st;
@@ -963,7 +963,7 @@ async function aiCapped(env, raw) {
     st.capped_at = (/* @__PURE__ */ new Date()).toISOString();
     if (Date.now() - last > 6 * 36e5) {
       st.cap_alert_at = st.capped_at;
-      await notify(env, cl199 ? "⏸ <b>Your AI assistant is paused for a moment</b>\n" + msg.replace("Your AI assistant is paused for a moment: the", "The") + "\nYou don't need to do anything." : "\u{1F6D1} <b>AI paused: Anthropic spend limit reached</b>\n" + msg.replace("The AI is paused because your", "Your") + "\nUntil then, website chat, demos, Studio AI and the AI team can't answer.", { urgent: true }).catch(() => {});
+      await notify(env, cl199 ? "⏸ <b>Your AI assistant is paused for a moment</b>\n" + msg.replace("Your AI assistant is paused for a moment: the", "The") + "\nYou don't need to do anything." : "\u{1F6D1} <b>AI paused: Anthropic spend limit reached</b>\n" + msg.replace("The AI is paused because your", "Your") + "\nUntil then, website chat, demos, Studio AI and the AI team can't answer.", { urgent: true, alert: true }).catch(() => {});
     }
     await saveSetting(env, "ai_budget_status", st).catch(() => {});
   } catch {}

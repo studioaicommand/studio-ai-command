@@ -80,7 +80,38 @@ async function tgAlertChat(env) {
   const envChat = String(env.ALERT_CHAT_ID || "").trim();
   return /^-?\d{1,20}$/.test(envChat) ? envChat : null;
 }
-async function notify(env, text, { buttons = null, urgent = false, settings = null } = {}) {
+// v201 alerts that don't depend on Telegram: an alert (opts.alert) that can't reach Telegram (not linked yet, bot
+// token missing, Telegram down or refusing) is emailed to ALERT_EMAIL (optional secret) through this Command's own
+// GoHighLevel. Quiet hours and "away" holds never trigger it. The same alert is emailed at most once an hour per Command.
+var ALERT_EMAIL_MEM = {};
+var ALERT_EMAIL_GAP_MS = 60 * 60 * 1000;
+function alertEmailTo(env) { const v = String(env.ALERT_EMAIL || "").trim(); return /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(v) ? v : null; }
+function alertPlain(t) { return String(t || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim(); }
+async function alertEmail(env, text, why = "", now = Date.now()) {
+  const to = alertEmailTo(env);
+  if (!to) return { sent: false, reason: (why ? why + "; " : "") + "no ALERT_EMAIL set for an email fallback" };
+  if (!(env.GHL_TOKEN && env.GHL_LOCATION_ID)) return { sent: false, reason: (why ? why + "; " : "") + "the email fallback needs GoHighLevel connected" };
+  const plain = alertPlain(text);
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(plain));
+  const key = tgAlertKey(env) + "|" + [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (ALERT_EMAIL_MEM[key] && now - ALERT_EMAIL_MEM[key] < ALERT_EMAIL_GAP_MS) return { sent: false, reason: "alert already emailed this hour" };
+  const first = plain.split("\n").map((l) => l.replace(/^[^\p{L}\p{N}]+/u, "").trim()).find(Boolean) || "Alert";
+  const subject = ("Command alert: " + first).slice(0, 150);
+  const esc = (x) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  const html = '<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5">' + plain.split("\n").map((l) => esc(l) || "&nbsp;").join("<br>") + '<p style="color:#777;font-size:13px;margin-top:18px">Sent by email because this alert couldn\u2019t reach Telegram.</p></div>';
+  const id = await upsertContact(env, { email: to, firstName: "Command alerts", tags: ["command-alerts"], source: "Command alerts" });
+  if (!id) return { sent: false, reason: (why ? why + "; " : "") + "GoHighLevel didn't return a contact for the alert email" };
+  await sendEmail(env, id, subject, html);
+  ALERT_EMAIL_MEM[key] = now;
+  return { sent: true, via: "email" };
+}
+async function notify(env, text, opts = {}) {
+  const r = await notifyTelegram(env, text, opts);
+  if (r && r.sent || !opts.alert || /^(quiet hours|away)/.test(String(r && r.reason || ""))) return r;
+  const m = await alertEmail(env, text, r && r.reason).catch((e) => ({ sent: false, reason: (r && r.reason ? r.reason + "; " : "") + "alert email failed: " + String(e && e.message || e).slice(0, 160) }));
+  return m.sent ? { ...m, telegram: r && r.reason } : m;
+}
+async function notifyTelegram(env, text, { buttons = null, urgent = false, settings = null } = {}) {
   settings = settings || await getSettings(env).catch(() => null);
   if (telegramReady(env, settings)) await tgAlertRemember(env, settings.telegram.chat_id);
   else if (urgent && env.TELEGRAM_BOT_TOKEN) {

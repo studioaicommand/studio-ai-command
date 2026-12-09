@@ -105,7 +105,7 @@ async function cronDbCheck(e, now = Date.now()) {
       const text = custom
         ? "🛠 Your AI team can't reach its database right now, so background jobs are paused.\n\nStudio Flow's checks pick this up and it's fixed within 24 hours. You don't need to do anything."
         : "🚨 Command can't reach its database (Supabase): " + p.err + ".\n\nEvery hourly job will fail until it's back, and failure alerts can't be stored. Check the Supabase project status and the SUPABASE_URL / key secrets.";
-      const r = await notify(e, text, { urgent: true, settings: {} }).catch(() => ({ sent: false }));
+      const r = await notify(e, text, { urgent: true, alert: true, settings: {} }).catch(() => ({ sent: false }));
       if (r && r.sent) CRON_DB.alerted_at = now;
     }
   } else {
@@ -116,7 +116,7 @@ async function cronDbCheck(e, now = Date.now()) {
   if (p.ok && CRON_DB.down) {
     const was = CRON_DB.alerted_at;
     CRON_DB.down = 0; CRON_DB.alerted_at = 0;
-    if (was) await notify(e, custom ? "✅ Your AI team's database is back and background jobs are running again." : "✅ Command's database is answering again. Hourly jobs are back to normal.", { urgent: true }).catch(() => {});
+    if (was) await notify(e, custom ? "✅ Your AI team's database is back and background jobs are running again." : "✅ Command's database is answering again. Hourly jobs are back to normal.", { urgent: true, alert: true }).catch(() => {});
   }
   return p;
 }
@@ -149,8 +149,8 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   await secPut(e, "cron_health", rec).catch(() => {});
   // v156 on a client's copy the owner gets a calm heads-up (Studio is alerted through the console and fixes it); Studio's own Command gets the details.
   const custom156 = alerts.length && typeof instGet === "function" ? !!(await instGet(e).catch(() => ({}))).custom : false;
-  if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.").catch(() => {});
-  if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true }).catch(() => {});
+  if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.", { alert: true }).catch(() => {});
+  if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true, alert: true }).catch(() => {});
   return rec;
 }
 var CRON_NOT_DUE = Symbol("not due");
