@@ -1,5 +1,13 @@
 # Studio AI Intelligence: build status (11 Nov 2026)
 
+## Where we are (9 Dec 2026)
+- **v180: Command showcases.** `/demo/<slug>` can now serve the REAL Command app, branded for one prospect, with sample data answered in the browser (same mechanism as `/command-demo`). Nothing is sent.
+  - First one: `/demo/zen-academy-command` for Tom Cronin (The Zen Academy): his teal, TOMCRONIN wordmark, Academy/Vedic/retreat/corporate sample data, over-50s focus.
+  - Ty gets a Telegram ping when it's opened (not for his own views or link-preview bots). Client copies never serve showcases. Kept out of search engines.
+  - To add one: `demo-src/showcases/<slug>/meta.json` + `fixtures.json` (see `scripts/showcase-zen-fixtures.py`), then `python3 scripts/gen-showcases.py`.
+  - The demo runtime (`demo-src/command-demo.js`) now reads owner, banner and logo from the fixtures (Harbour stays the default).
+  - Test: `test/showcase-v180.mjs`.
+
 ## Where we are (12 Nov 2026)
 - **v60: email rules** (Studio AI tool `email_rules`).
   - Rules block a sender or keyword; there's an AI pitch and phishing filter, a log and a sweep (dry run first).

@@ -462,6 +462,8 @@ async function packConceptSweep(env, n = 2) {
 async function demoPublic(request, env, url, ctx) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "demo" && parts[1] === "img") return wsdImgRoute(request, env, url, ctx, parts);
+  // v180 Command showcases: a prospect's own Command, previewed with sample data.
+  if (parts[0] === "demo" && Object.prototype.hasOwnProperty.call(COMMAND_SHOWCASES, parts[1] || "")) return showcaseResponse(request, env, url, ctx, parts);
   if (parts[0] === "demo" && Object.prototype.hasOwnProperty.call(SITE_DEMOS, parts[1] || "")) return siteDemoResponse(request, env, url, ctx, parts);
   // v164 Studio builds (hand-made pages the Web Design Director wrote) are served the same way.
   if (parts[0] === "demo" && parts[1] && !tokenOk(parts[1]) && /^[a-z0-9-]{2,60}$/.test(parts[1])) { const sb = await sbGet(env, parts[1]).catch(() => null); if (sb) return siteDemoResponse(request, env, url, ctx, parts, sb); }

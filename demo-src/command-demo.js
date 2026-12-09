@@ -19,7 +19,7 @@
     if (!d) return null;
     d = JSON.parse(JSON.stringify(d));
     if (Array.isArray(d.actions)) d.actions = d.actions.filter(function (a) { return !done[a.id]; });
-    if (path.indexOf("/team/ceo-home") >= 0) { d.greeting = hourGreeting() + ", Sam"; var n = Object.keys(done).length; d.waiting.total = Math.max(0, d.waiting.total - n); d.done_today += n; }
+    if (path.indexOf("/team/ceo-home") >= 0) { d.greeting = hourGreeting() + ", " + (F.owner || "Sam"); var n = Object.keys(done).length; d.waiting.total = Math.max(0, d.waiting.total - n); d.done_today += n; }
     if (path.indexOf("/team/summary") >= 0 && typeof d.pending_approvals === "number") d.pending_approvals = Math.max(0, d.pending_approvals - Object.keys(done).length);
     return d;
   }
@@ -57,11 +57,11 @@
     b.setAttribute("style", "position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;padding:9px 16px;border-radius:999px;background:rgba(4,11,24,.88);border:1px solid rgba(90,168,240,.45);color:#cfe6ff;font:600 13px/1.3 Montserrat,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:calc(100vw - 32px);text-align:center");
     var small = window.innerWidth < 760;
     if (small) { b.style.bottom = "calc(88px + env(safe-area-inset-bottom))"; b.style.fontSize = "12px"; b.style.padding = "7px 12px"; }
-    b.textContent = small ? "Demo clinic with sample data. Nothing is sent." : "Live demo: Harbour Physio is a made-up clinic with sample data. Nothing you click is sent.";
+    b.textContent = small ? (F.banner_small || "Demo clinic with sample data. Nothing is sent.") : (F.banner || "Live demo: Harbour Physio is a made-up clinic with sample data. Nothing you click is sent.");
     document.body.appendChild(b);
   }
-  var LOGO = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100"><rect x="4" y="14" width="72" height="72" rx="18" fill="#1fb5a8"/><text x="40" y="62" font-family="Montserrat,Arial,sans-serif" font-size="30" font-weight="800" fill="#04131a" text-anchor="middle">HP</text><text x="100" y="64" font-family="Montserrat,Arial,sans-serif" font-size="44" font-weight="800" fill="#ffffff">Harbour Physio</text></svg>');
-  var MARK = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="24" fill="#1fb5a8"/><text x="50" y="63" font-family="Montserrat,Arial,sans-serif" font-size="36" font-weight="800" fill="#04131a" text-anchor="middle">HP</text></svg>');
+  var LOGO = "data:image/svg+xml," + encodeURIComponent(F.logo_svg || '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100"><rect x="4" y="14" width="72" height="72" rx="18" fill="#1fb5a8"/><text x="40" y="62" font-family="Montserrat,Arial,sans-serif" font-size="30" font-weight="800" fill="#04131a" text-anchor="middle">HP</text><text x="100" y="64" font-family="Montserrat,Arial,sans-serif" font-size="44" font-weight="800" fill="#ffffff">Harbour Physio</text></svg>');
+  var MARK = "data:image/svg+xml," + encodeURIComponent(F.mark_svg || '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="24" fill="#1fb5a8"/><text x="50" y="63" font-family="Montserrat,Arial,sans-serif" font-size="36" font-weight="800" fill="#04131a" text-anchor="middle">HP</text></svg>');
   function logos() {
     document.querySelectorAll('img[src*="/app/logo.webp"]').forEach(function (im) { im.src = LOGO; im.style.display = ""; });
     document.querySelectorAll('img[src*="/app/mark.webp"]').forEach(function (im) { im.src = MARK; im.style.display = ""; });
