@@ -40,7 +40,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
 6. **DONE v193** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
 7. Client-safe approval defaults: "Approve all" can send 10 customer messages in one tap; timed decision lists delay replies to 8am/12pm/4pm. `src/063-autopilot.mjs:62-93`.
-8. **IN PROGRESS (chat)** Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
+8. **DONE v196** Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
 9. Setup steps for the GHL inbox webhook, Instagram (via GHL) and Gmail two-way sync, each checked, in Get set up and the SOP. `src/041-team-api.mjs:823-834`.
 10. Ad-to-enrolment tracking: capture UTM/fbclid/gclid, lead source, cost per enrolment.
 11. Pipeline view per offer (GHL pipelines).
@@ -69,6 +69,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 6. Test harness (QA 9 Dec): 151 tests hard-code `/home/claude/w/worker.mjs`, so the suite only runs from that exact folder (150 false failures elsewhere). Default to the repo's own worker.mjs.
 
 ### Done
+- 9 Dec, v196: Offers and prices for clients (Settings › Brand & features › Offers and prices, one per line). Inbox replies, the phone receptionist, the website receptionist and the AI team quote these and win over scraped facts; owner-only (staff and managers can't see prices). Test: test/academy-offers-v196.mjs.
 - 9 Dec, v195: Studio checks every client Command hourly (was 6-hourly, and no longer only when outreach is on), flags a client whose hourly run has never run, and tells Ty when a client hits the monthly AI limit. Test: test/fleet-watch-v195.mjs.
 - 9 Dec: v181 to v194 deployed and live (deploy passed the new database health check).
 - 9 Dec: kit/"New Test Academy.command" makes Studio's test client in one step (only the keys are asked for). Test: test/kit-academy-v194.mjs.

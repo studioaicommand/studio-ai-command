@@ -53,6 +53,7 @@ async function route2(request, env, url, ctx) {
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
   if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "subcare") { const rr = await scRoute(p, m, body, env); if (rr) return rr; }
+  if (seg[0] === "client-offers") { const ro = await clientOffersRoute(p, m, body, env); if (ro) return ro; }
   if (seg[0] === "site-widget") { const rw = await selfWidgetRoute(p, m, body, env, request); if (rw) return rw; }
   if (seg[0] === "outreach-scoreboard" || seg[0] === "outreach-repair") { const rr = await outFixRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "autopilot") { const rr = await apRoute(p, m, body, env); if (rr) return rr; }

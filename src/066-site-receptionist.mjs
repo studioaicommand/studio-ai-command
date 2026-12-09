@@ -12,7 +12,8 @@ async function selfWidgetEnsure(env, { origin = "" } = {}) {
   const st = (await secGet(env, SELF_WIDGET_KEY).catch(() => null)) || {};
   const colour = [raw.colours && raw.colours.primary, raw.colours && raw.colours.accent].find((c) => /^#[0-9a-f]{6}$/i.test(c || "")) || null;
   const kb = { ...kb0, clinic_name: i.business_name, brand: { ...(kb0.brand || {}), ...(colour ? { colour } : {}) }, ...(/^https:\/\//.test(String(i.booking_link || "")) ? { booking: { ...(kb0.booking || {}), url: i.booking_link } } : {}) };
-  const extra = String(raw.brief || "").slice(0, 3000);
+  const offers = ((await secGet(env, "client_offers").catch(() => null)) || {}).items || [];
+  const extra = (String(raw.brief || "").slice(0, 3000) + (offers.length ? "\n\nOFFERS AND PRICES (from the owner; quote only these):\n" + offers.map((o) => "- " + [o.name, o.price, o.who, o.details, o.link].filter(Boolean).join(" · ")).join("\n") : "")).slice(0, 8000);
   const look = { ...(st.look || {}), ...(colour ? { accent: colour } : {}), logo: raw.logo || (st.look && st.look.logo) || "" };
   const patch = { business_name: i.business_name, website: i.website || null, kb, extra_facts: extra, alert_name: i.owner_name || i.owner_first || null, updated_at: new Date().toISOString(), look };
   let row = null;
@@ -39,3 +40,22 @@ async function selfWidgetRoute(p, m, body, env, request) {
 
 // v191 lets the outer health check read the app version (APP lives in this inner scope)
 globalThis.__sfAppV = () => { try { return APP.v; } catch { return ""; } };
+// v196 The client's own offers and prices. The owner keeps them in Settings › Brand & features › Offers; every answer
+// (inbox, phone receptionist, website receptionist, AI team) uses them through the business brief.
+async function clientOffersRoute(p, m, body, env) {
+  if (p !== "/client-offers") return null;
+  const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  if (!i || !i.custom) return json({ ok: false, error: "Offers here are for a client's Command. Studio's offers live in Offers." }, 404);
+  const cur = (await secGet(env, "client_offers").catch(() => null)) || { items: [] };
+  if (m === "GET") return json({ ok: true, items: cur.items || [], updated: cur.updated || null });
+  if (m === "POST") {
+    const t = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, n);
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 60).map((o) => ({ name: t(o && o.name, 120), price: t(o && o.price, 80), who: t(o && o.who, 160), details: t(o && o.details, 600), link: /^https:\/\/\S+$/.test(t(o && o.link, 300)) ? t(o.link, 300) : "" })).filter((o) => o.name);
+    await secPut(env, "client_offers", { items, updated: new Date().toISOString() });
+    if (typeof INST_BRIEF_CACHE !== "undefined") INST_BRIEF_CACHE = { at: 0, v: "" };
+    globalThis.__sfBriefBust = Date.now();
+    await selfWidgetEnsure(env).catch(() => null); // keep the website receptionist in step
+    return json({ ok: true, items });
+  }
+  return null;
+}

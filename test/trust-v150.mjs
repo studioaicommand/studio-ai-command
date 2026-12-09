@@ -67,7 +67,7 @@ assert(x.s === 400, "Raw settings (where logins live) can't be downloaded as a t
 assert(DB.team_audit.filter((a) => a.action === "data_export").length === 2, "Every download is written to History");
 
 const src = readFileSync(W, "utf8");
-assert(/\|value\|trust\)\(\\\/\|\$\)\//.test(src) && /value_report\|privacy_wording\/i/.test(src), "Staff and managers can't export data or use the privacy tool");
+assert(/\|value\|trust(\|[a-z-]+)*\)\(\\\/\|\$\)\//.test(src) && /value_report\|privacy_wording\/i/.test(src), "Staff and managers can't export data or use the privacy tool");
 assert(/"value_report",\s*"privacy_wording"/.test(src) && /"value_report", "privacy_wording",/.test(src), "Studio AI can write the privacy wording when asked");
 const app = await (await w.fetch(new Request("https://studioflowandsystems.app/app/app.js"), base, { waitUntil() {} })).text();
 assert(app.includes("VIEWS.trust = async") && app.includes('["trust", "Privacy & data"]') && app.includes("YOUR DATA IS YOURS"), "Settings has a Privacy & data screen");
