@@ -54,6 +54,12 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 18. Kit: optional Queue/AI/Browser bindings; ask for logo and accent colour. `kit/New client Command.command:102`.
 
 19. Client database migrations: apply new install.sql changes to existing client databases during "Update all clients" (needs each client's database connection; currently a manual SQL run).
+20. Test gap (QA 9 Dec): Gmail token expired. No test that the client sees a clear "reconnect Gmail" message and the hourly run doesn't crash-loop or alert every hour.
+21. Test gap (QA 9 Dec): GoHighLevel fully down (5xx, timeouts, 429). Only an expired key is tested (academy-ghl-expired-v181). Pairs with SHOULD 5.
+22. Test gap (QA 9 Dec): cross-client isolation. No test with two client copies proving client A's key, API, receptionist or export can't read client B's data.
+23. Test gap (QA 9 Dec): client's own Telegram bot. No academy test that a client's alerts and approvals go to the client's chat and never to Ty's Studio chat.
+24. Test gap (QA 9 Dec): Supabase down on a client copy. No test that alerts still reach someone (BLOCKER 9, second half, still open).
+25. Test gap (QA 9 Dec): cron health across clients. No test that Ty is alerted when a client's hourly run stops (cron-v111 covers Studio's own run). Pairs with SHOULD 3.
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -61,6 +67,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 3. Strip Studio showcase, brief and calendar data out of client builds. `src/065-command-showcases.mjs`, `src/006-config.mjs`.
 4. Fix kit doc mismatches (22 vs 27 tables, 11 vs 13 steps, Desktop paths). `kit/HOW TO SET UP A CLIENT.txt`.
 5. "Update all clients": pick the canary explicitly, not any name with "test".
+6. Test harness (QA 9 Dec): 151 tests hard-code `/home/claude/w/worker.mjs`, so the suite only runs from that exact folder (150 false failures elsewhere). Default to the repo's own worker.mjs.
 
 ### Done
 - 9 Dec (docs): client one-page guide updated (website receptionist, AI allowance, honest data access wording, leaving), and docs/RUNBOOK.md for Ty (24-hour fix promise, common problems, updating clients, support access, a client leaving). The health/status view is the Studio console's Client Commands page plus each copy's /api/v1/instance/health.
@@ -80,6 +87,17 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
+### QA 9 Dec 2026 17:15 AEDT: 152/155, 0 broken
+- **Full suite** (`bash scripts/test-all.sh`): 152/155 passed. Build OK.
+- **Test Academy** (`bash scripts/academy.sh`): 12/12 journeys passed (incl. new academy-tools-v193).
+- **Skipped: needs desktop Chrome / browser helper** (not broken; all three fail the same way, the spawned helper can't load `playwright-core` in this workspace):
+  - test/chrome-v91.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent3.mjs` / `FAIL: Command Link 3 checks in`
+  - test/autopilot-v92.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent4.mjs` / `FAIL: Command Link 4+ checks in and the DM Desk sees it`
+  - test/browser-v55.mjs: `FAIL: The Mac helper checks in as a full browser agent` (same cause; headless Chromium agent, skippable with SKIP_BROWSER=1)
+- **Harness note:** 151 tests hard-code `/home/claude/w/worker.mjs`. In a clone anywhere else, 150 of them fail with `ERR_MODULE_NOT_FOUND`. QA ran via a `/home/claude/w` link to the clone (no test changes). See NICE 6.
+- **Exploratory (secrets):** `git grep` for sk-, JWT, Slack, AWS, sk_live/rk_live, GitHub tokens, Google keys, private keys and committed .env files: clean (only obvious fakes in test/).
+- **Checklist:** lead finder now PASS (test/finder-v156.mjs); kit onboarding and limits-hit PASS partial; new line for v193 tools/brand. Test gaps added as SHOULD 20 to 25.
 
 
 ## Where we are (9 Dec 2026)
