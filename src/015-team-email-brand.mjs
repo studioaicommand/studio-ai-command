@@ -85,6 +85,8 @@ function brandedEmailClient(opts, i) {
 }
 function brandedEmail(opts = {}) {
   { const cv = (typeof INST_CACHE !== "undefined" && INST_CACHE.v) || (typeof INST_LAST !== "undefined" && INST_LAST) || null; if (cv && cv.custom) return brandedEmailClient(opts, cv); }
+  // v193 a client's copy whose profile isn't loaded yet gets a plain, unbranded email: never Studio's signature or links
+  { const me = globalThis.__sfMeterEnv; let h = ""; try { h = new URL((me && me.PUBLIC_ORIGIN) || "").hostname; } catch {} if (me && me.FLEET_TOKEN && h && !/(^|\.)studioflowandsystems\.app$/.test(h)) return brandedEmailClient(opts, { custom: true, business_name: "", colours: {} }); }
   const style = String((typeof globalThis !== "undefined" && globalThis.__SF_EMAIL_STYLE) || "").toLowerCase();
   if (style === "classic" || opts.style === "classic") return brandedEmailClassic(opts);
   const { body, cold = false, businessName = "", closing = "Cheers," } = opts;

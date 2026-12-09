@@ -1,5 +1,7 @@
 // src/team/actions.js
 async function execute(env, type, p) {
+  // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
+  if (typeof instGet === "function") await instGet(env).catch(() => null);
   switch (type) {
     case "mac_task":
       return macApprove(env, p);

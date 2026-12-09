@@ -3719,8 +3719,12 @@ function actionTitle(type, p) {
       return type;
   }
 }
+// v193 Studio's own prospecting and demo tools are never offered to a client's AI team
+var STUDIO_ONLY_TOOLS = new Set(["query_prospects", "analyse_website", "find_website_leads", "build_website_demo", "adjust_website_demo", "build_demo", "leak_scan", "add_businesses_to_outreach", "start_clinic_hunt", "outreach_snapshot", "tidy_prospects", "manual_imports", "find_replies", "acquisition_costs", "save_prospect", "update_prospect", "propose_campaign_enrol", "campaign_status", "call_list", "propose_outreach_email", "propose_leak_test", "leak_inside_scan", "dm_desk_status", "dm_desk_fill", "find_no_website_businesses"]);
 function toolsFor(env, dept, depth) {
+  const client193 = typeof calIsClient === "function" && calIsClient(env);
   const names = [...new Set([...dept.tools,'search_records','read_record','team_jobs'])].filter((n) => {
+    if (client193 && STUDIO_ONLY_TOOLS.has(n)) return false;
     if (n === "ask_department") return depth < 2;
     if (n === "propose_stripe_draft_invoice") return enabled2(env) && env.STRIPE_CAN_WRITE === "true";
     if (n.startsWith("stripe_")) return enabled2(env);
@@ -3743,6 +3747,7 @@ function toolsFor(env, dept, depth) {
 }
 async function runTool(name, input, ctx) {
   const { env, dept } = ctx;
+  if (STUDIO_ONLY_TOOLS.has(name) && typeof calIsClient === "function" && calIsClient(env)) return { error: "That tool is part of Studio Flow's own outreach and isn't in this Command." };
   if(name==='search_records')return recordsSearch(env,input||{});
   if(name==='read_record')return recordRead(env,input?.id,input||{});
   if(name==='team_jobs')return commandJobs(env,input||{});

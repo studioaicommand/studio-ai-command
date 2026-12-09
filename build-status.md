@@ -34,12 +34,12 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 14. Test Academy journeys: scripts/academy.sh (done 9 Dec, runs every test/academy-*.mjs; 11 journeys so far incl. approvals, Telegram down, bad data, health) plus tests for brief on a client copy, receptionist chat, phone, approve/edit/skip, Telegram down, Supabase down, Anthropic out of credit, bad data, limits hit. (Done so far: GHL key expired, test/academy-ghl-expired-v181.mjs.)
 
 ### SHOULD
-1. **IN PROGRESS (chat)** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
+1. **DONE v193** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram: email fallback when Telegram fails, Telegram/email on deploy failure or rollback, an outside check that the Studio's own hourly run is alive. `src/014-team-telegram.mjs:73`, `.github/workflows/deploy.yml`.
 3. Client monitoring: run regardless of the outreach module, check hourly not 6-hourly, flag a client whose hourly run never started. `src/044-team-hub.mjs:147`, `src/025-team-fleet.mjs:23,33`.
 4. Deploy health check passes on a 401; call the real health check with a key plus a database check. `scripts/deploy.mjs:33`.
 5. Timeouts and 429 retries for Supabase and GHL; timeout on Anthropic calls. `src/001-lib-db.mjs:35`, `src/002-lib-ghl.mjs:33`, `src/036-team-runner.mjs:11`.
-6. **IN PROGRESS (chat)** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
+6. **DONE v193** Take outreach tools out of the agents' toolset on client copies. `src/034-team-tools.mjs:3713-3717`.
 7. Client-safe approval defaults: "Approve all" can send 10 customer messages in one tap; timed decision lists delay replies to 8am/12pm/4pm. `src/063-autopilot.mjs:62-93`.
 8. Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
 9. Setup steps for the GHL inbox webhook, Instagram (via GHL) and Gmail two-way sync, each checked, in Get set up and the SOP. `src/041-team-api.mjs:823-834`.
@@ -63,6 +63,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 5. "Update all clients": pick the canary explicitly, not any name with "test".
 
 ### Done
+- 9 Dec, v193: a client's AI team is never offered Studio's prospecting and demo tools (and they're refused if called); client emails are always in the client's brand, even straight after a restart (never Ty's signature). Test: test/academy-tools-v193.mjs.
 - 9 Dec, v192: Test Academy approvals journey: approve with edits sends the owner's words, skip sends nothing and the team learns the owner's reason (named as the client's owner, not Ty), a card can't send twice, and Telegram down doesn't stop the Inbox. Found and fixed: an SMS or email card with no words was being sent empty; now it's refused with a plain message. Test: test/academy-approvals-v192.mjs.
 - 9 Dec, v191: safe client updates. scripts/update-clients.mjs (run by kit/Update all clients.command): test client first (CANARY or command-test-academy, never a real client by itself), backup before touching anyone, real health check (new version live and database answers via new /api/v1/instance/health), automatic restore and stop on failure, and --rollback any time later from kept backups. Studio deploys now use the same real health check (a 401 or database outage no longer passes). Tests: test/update-clients-v191.mjs, test/academy-health-v191.mjs.
 - 9 Dec, v190: every client Command has its own website receptionist (Settings › Brand & features › Website receptionist gives one line of code). It reuses the full widget, answers from the client's brief, offers and website facts, uses their booking link, and its orb is tinted to their brand colour, even with Studio's "Sell AI receptionists" off. Test: test/academy-website-v190.mjs.
