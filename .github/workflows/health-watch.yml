@@ -1,0 +1,46 @@
+name: Health watch
+# v204 Outside check that Studio's own Command is alive, from GitHub every hour (SHOULD 2d).
+# Reads https://studioflowandsystems.app/api/v1/instance/health (no business data) and tells Ty on Telegram if the site
+# doesn't answer, its database is down, or its hourly run is over 2 hours old. Once per problem, a reminder every
+# 6 hours, and "back to normal" when it clears. Read-only: it never deploys or changes anything.
+# Needs the same secrets as the deploy alert: DEPLOY_ALERT_TELEGRAM_TOKEN and DEPLOY_ALERT_CHAT_ID.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: health-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Remember the last result
+        uses: actions/cache/restore@v4
+        with:
+          path: .health-watch
+          key: health-watch-${{ github.run_id }}
+          restore-keys: health-watch-
+      - name: Check Studio's Command
+        continue-on-error: true
+        env:
+          ORIGIN: https://studioflowandsystems.app
+          DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
+          DEPLOY_ALERT_CHAT_ID: ${{ secrets.DEPLOY_ALERT_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/watch-health.mjs
+      - name: Save the result for next hour
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .health-watch
+          key: health-watch-${{ github.run_id }}

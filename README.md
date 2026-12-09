@@ -20,6 +20,8 @@ The backup and the new worker are kept as a download on the run for 90 days.
 
 If the tests fail, the deploy stops, it rolls back or the restore itself fails, the run messages Ty on Telegram in plain words (v203, `scripts/notify-deploy.mjs`; how the deploy ended is in `backup/deploy-result.json`). Needs two more repository secrets: `DEPLOY_ALERT_TELEGRAM_TOKEN` (a Telegram bot token) and `DEPLOY_ALERT_CHAT_ID` (Ty's chat ID). Without them the message is only printed in the run log.
 
+**Health watch** (v204, `.github/workflows/health-watch.yml` + `scripts/watch-health.mjs`): every hour, from GitHub (outside Cloudflare), it reads `https://studioflowandsystems.app/api/v1/instance/health` and messages Ty on Telegram if the site doesn't answer, its database is down, or its hourly run is over 2 hours old. Once per problem, a reminder every 6 hours, and "back to normal" when it clears (memory kept in the Actions cache). Read-only, never deploys. Uses the same two `DEPLOY_ALERT_*` secrets. Run it by hand: Actions > Health watch > Run workflow.
+
 Needs two repository secrets: `CLOUDFLARE_API_TOKEN` (Cloudflare token from the "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`.
 
 Manual fallback: paste `worker.mjs` (from the run's download) into the Cloudflare editor.

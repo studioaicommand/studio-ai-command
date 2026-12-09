@@ -9,3 +9,4 @@ node_modules/
 Client setups/
 kit/Client setups/
 kit/Command live version.mjs
+.health-watch/
