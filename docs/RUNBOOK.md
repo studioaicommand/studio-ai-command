@@ -16,7 +16,7 @@ Every client is told: "If something breaks, Studio Flow is alerted automatically
 |---|---|---|
 | "Inbox sweep: GHL ... 401" | Their GoHighLevel key expired or was deleted | They make a new Private Integration key (contacts, conversations, calendars, opportunities) and paste it in Get set up › GoHighLevel |
 | No morning brief, no approval cards | Telegram bot token changed or they blocked the bot | Get set up › Telegram: paste the token again and tap the link. Approvals still work in the app's Inbox meanwhile |
-| "AI is paused for the rest of the month" | They used their monthly AI allowance (hard limit: 125% of the fair-use cap, A$250 if none set) | Raise their fair-use cap on their card in your console, or wait for the 1st |
+| "AI is paused for the rest of the month" | They used their monthly AI allowance (hard limit: 125% of the fair-use cap, never above US$100 a month for now) | Raise their fair-use cap on their card in your console, or wait for the 1st |
 | Health check fails, "db": false | Their Supabase database isn't answering | Check the Supabase project status; restore from the daily backup if needed |
 | Website chat button missing | The code isn't on their site | Settings › Brand & features › Website receptionist › copy the line to their web person |
 | Bookings missing from the brief | No active calendars in their GHL location, or the wrong one | Check their calendars in GHL; to force one, add GHL_CALENDAR_ID in their worker's settings in Cloudflare |

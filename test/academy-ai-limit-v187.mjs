@@ -1,5 +1,5 @@
 // v187 Test Academy: a hard monthly AI limit. When a client's AI spend passes the hard limit (125% of the fair-use cap,
-// or A$250 when none is set), every AI call stops (here: an inbox draft), the owner is told once, and nothing is lost.
+// capped at US$100 a month for now), every AI call stops (here: an inbox draft), the owner is told once, and nothing is lost.
 import crypto from "node:crypto";
 const W = process.argv[2] || "/home/claude/w/worker.mjs";
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
@@ -35,7 +35,7 @@ const DB = DBS["sb-academy.test"];
 DB.team_usage = [{ id: "u1", created_at: new Date().toISOString(), cost_aud: 180 }, { id: "u2", created_at: new Date().toISOString(), cost_aud: 95 }];
 waits.length = 0; await client.scheduled({ scheduledTime: Date.parse("2026-12-09T01:00:00Z") }, envC, ctx); await Promise.all(waits);
 const fu = (DB.team_settings.find((r) => r.key === "fair_use_status") || {}).value || {};
-assert(fu.hard === true && fu.hard_aud === 250, "Over A$250 this month with no cap set: the hard limit is reached (" + JSON.stringify(fu).slice(0, 120) + ")");
+assert(fu.hard === true && fu.hard_aud === 155 && fu.hard_usd === 100, "Over US$100 (A$155) this month: the hard limit is reached (" + JSON.stringify(fu).slice(0, 160) + ")");
 assert(tg.filter((t) => /AI is paused for the rest of the month/.test(t)).length === 1, "The owner is told once, in plain words");
 DB.team_actions = []; const cv0 = DB.team_settings.find((r) => r.key === "inbox_sweep"); if (cv0) cv0.value.seen = {};
 ai = 0;
