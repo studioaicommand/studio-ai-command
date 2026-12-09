@@ -50,7 +50,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 14. Eject: offboarding runbook (GHL sub-account transfer, database handover, worker move), export paging past 20,000 rows, include settings. `src/051-trust.mjs:131`.
 15. Client guide honesty: say plainly that Studio holds a backup key, owns the database org and has sub-account read access (or move databases to client-owned orgs). `kit/HOW TO SET UP A CLIENT.txt`, `src/057-subcare.mjs`.
 16. Online course / meditation school industry template (Zen Academy). `src/024-team-instance.mjs:3-12`.
-17. Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
+17. **IN PROGRESS (chat)** Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
 18. Kit: optional Queue/AI/Browser bindings; ask for logo and accent colour. `kit/New client Command.command:102`.
 
 19. Client database migrations: apply new install.sql changes to existing client databases during "Update all clients" (needs each client's database connection; currently a manual SQL run).
