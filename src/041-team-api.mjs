@@ -181,7 +181,8 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "actions" && seg[1] && seg[2] === "reject" && m === "POST") {
     try {
       const action = await rejectAction(env, seg[1], body.note);
-      if (body.note) await insert(env, "team_memory", [{ fact: `Ty rejected "${action.title}" (${action.type}, from ${action.department}). His reason: ${String(body.note).slice(0, 400)}`, category: "feedback", department: "owner" }]).catch(() => {
+      const who192 = typeof instGet === "function" ? await instGet(env).catch(() => null) : null; const ownr192 = who192 && who192.custom ? (who192.owner_first || who192.owner_name || "The owner") : "Ty";
+      if (body.note) await insert(env, "team_memory", [{ fact: `${ownr192} rejected "${action.title}" (${action.type}, from ${action.department}). Their reason: ${String(body.note).slice(0, 400)}`, category: "feedback", department: "owner" }]).catch(() => {
       });
       return json({ ok: true, action });
     } catch (e) {

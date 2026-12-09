@@ -10,8 +10,13 @@ async function execute(env, type, p) {
       return finderSendEmail(env, p);
     case "ghl_email":
       if (p.source === "demo_followup") return sendDemoFollowup(env, p);
+      // v192 never send an empty message or one with no one to send it to
+      if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
+      if (!String(p.body || "").trim()) throw new Error("This email is empty, so nothing was sent. Add the words with Change it, then approve.");
       return sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN }));
     case "ghl_sms":
+      if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
+      if (!String(p.message || "").trim()) throw new Error("This text is empty, so nothing was sent. Add the words with Change it, then approve.");
       return sendSms(env, p.contact_id, p.message);
     case "ghl_invoice":
       return moneySendInvoice(env, p);
