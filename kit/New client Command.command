@@ -86,10 +86,15 @@ ORG="$(sb "$SB_API/v1/organizations" | jq -r '.[0].slug // .[0].id // empty')" |
 DBPASS="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
 # No paid size is asked for, so this works on Supabase's free plan too (free allows 2 active projects).
 PROJ="$(jq -n --arg n "command-$SLUG" --arg o "$ORG" --arg p "$DBPASS" '{name:$n, organization_slug:$o, db_pass:$p, region:"ap-southeast-2"}')"
-PRES="$(curl -sS -H "Authorization: Bearer $SBT" -H "Content-Type: application/json" -X POST "$SB_API/v1/projects" -d "$PROJ" || true)"
-REF="$(echo "$PRES" | jq -r '.id // .ref // empty' 2>/dev/null || true)"
-[ -n "$REF" ] || die "Supabase couldn't create the project: $(echo "$PRES" | jq -r '.message // .error // .' 2>/dev/null | head -c 300)"
-ok "Project command-$SLUG created ($REF), waiting for it to start"
+# A run that stopped part-way left its database behind: pick it up again instead of making a second one.
+REF="$(sb "$SB_API/v1/projects" | jq -r --arg n "command-$SLUG" '[.[] | select(.name == $n)][0] | (.id // .ref // empty)' 2>/dev/null || true)"
+if [ -n "$REF" ]; then ok "Picking up the existing project command-$SLUG ($REF)"
+else
+  PRES="$(curl -sS -H "Authorization: Bearer $SBT" -H "Content-Type: application/json" -X POST "$SB_API/v1/projects" -d "$PROJ" || true)"
+  REF="$(echo "$PRES" | jq -r '.id // .ref // empty' 2>/dev/null || true)"
+  [ -n "$REF" ] || die "Supabase couldn't create the project: $(echo "$PRES" | jq -r '.message // .error // .' 2>/dev/null | head -c 300)"
+  ok "Project command-$SLUG created ($REF), waiting for it to start"
+fi
 for i in $(seq 1 60); do
   ST="$(sb "$SB_API/v1/projects/$REF" | jq -r '.status // empty' || true)"
   [ "$ST" = "ACTIVE_HEALTHY" ] && break
@@ -106,6 +111,8 @@ SB_URL="${SB_URL_OVERRIDE:-https://$REF.supabase.co}"
 say "2/5 Their Command"
 KEY="$(openssl rand -hex 24)"; SEAL="$(openssl rand -hex 32)"; SETUP="$(openssl rand -hex 24)"; FLEET="$(openssl rand -hex 24)"
 HOST="$SLUG.$ZONE_NAME"; BASE="${CLIENT_URL_BASE:-https://$HOST}"
+# A brand-new web address can take a while to reach this Mac's DNS, so ask Cloudflare's DNS directly.
+DOH=(); [ -z "${CLIENT_URL_BASE:-}" ] && DOH=(--doh-url https://cloudflare-dns.com/dns-query)
 META="$(jq -n --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$SETUP" --arg u "$SB_URL" --arg sv "$SVC" --arg a "$ANTH" --arg oa "$OPENAI" --arg tg "$TG" --arg g "$GHL" --arg gl "$GHL_LOC" --arg sr "$STRIPE" --arg fl "$FLEET" '
   def sec($n; $v): if $v == "" then empty else {type:"secret_text", name:$n, text:$v} end;
   {main_module:"worker.mjs", compatibility_date:"2026-11-01",
@@ -120,7 +127,8 @@ say "3/5 Web address"
 ZONE="$(cf "$CF_API/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')"; [ -n "$ZONE" ] || die "Couldn't find $ZONE_NAME in your Cloudflare account."
 R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/domains" -H "Content-Type: application/json" -d "$(jq -n --arg h "$HOST" --arg s "command-$SLUG" --arg z "$ZONE" '{hostname:$h, service:$s, zone_id:$z, environment:"production"}')")"; cfok "$R"
 ok "https://$HOST (SSL is automatic)"
-for i in $(seq 1 40); do curl -sS -o /dev/null -w '%{http_code}' "$BASE/health" 2>/dev/null | grep -q 200 && break; sleep "${POLL_SECONDS:-5}"; done
+UP=""; for i in $(seq 1 60); do curl -sS ${DOH[@]+"${DOH[@]}"} -o /dev/null -w '%{http_code}' "$BASE/health" 2>/dev/null | grep -q 200 && { UP=1; break; }; sleep "${POLL_SECONDS:-5}"; done
+[ -n "$UP" ] || die "https://$HOST isn't answering yet. Wait 5 minutes and run this again: it picks up where it stopped."
 
 say "4/5 Brand, industry template and invites"
 INV="$(printf '%s' "$STAFF" | jq -Rs 'split(",") | map(select(length>0) | split(":") | {name:(.[0]|gsub("^ +| +$";"")), role:((.[1] // "staff")|gsub(" ";""))})')"
@@ -129,7 +137,7 @@ BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$
     colours:{primary:(if ($c|test("^#[0-9a-fA-F]{6}$")) then $c else null end)}, mission_target:(($tg|tonumber?) // 0), apply_template:true, learn_website:($w != ""),
     modules:{outreach:false, social_outreach:false, receptionist_product:false, offers_page:false, site_assistant:false}},
    owner:{name:$o}, invites:$inv}')"
-R="$(curl -sS -X POST "$BASE/api/v1/setup" -H "Authorization: Bearer $SETUP" -H "Content-Type: application/json" -d "$BODY")"
+R="$(curl -sS ${DOH[@]+"${DOH[@]}"} -X POST "$BASE/api/v1/setup" -H "Authorization: Bearer $SETUP" -H "Content-Type: application/json" -d "$BODY")"
 echo "$R" | jq -e '.ok == true' >/dev/null || die "Setup call failed: $(echo "$R" | jq -r '.error // .' 2>/dev/null | head -c 300)"
 ok "Branded as $BUSINESS, $TEMPLATE template applied"
 LEARNED="$(echo "$R" | jq -r 'if .learned then "Learned \(.learned.services) services and \(.learned.faqs) FAQs from their website" elif .learn_error then "Website not read: \(.learn_error)" else "" end')"
