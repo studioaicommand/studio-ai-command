@@ -1,0 +1,38 @@
+// v190 A client's own website receptionist. Every client copy gets one receptionist record for ITSELF (it reuses the
+// full widget: chat, leads, daily caps, voice), built from the client's profile: their brief and offers, the services
+// and FAQs learned from their website, their booking link, and the orb tinted to their brand colour. It stays in step
+// with the profile every time it's fetched, works even though "Sell AI receptionists" (a Studio product) is off, and
+// a lead from it goes to the client's own inbox and Telegram.
+var SELF_WIDGET_KEY = "site_widget";
+async function selfWidgetEnsure(env, { origin = "" } = {}) {
+  const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  if (!i || !i.custom) return null;
+  const raw = (await secGet(env, "instance").catch(() => null)) || {};
+  const kb0 = (await secGet(env, "instance_kb").catch(() => null)) || {};
+  const st = (await secGet(env, SELF_WIDGET_KEY).catch(() => null)) || {};
+  const colour = [raw.colours && raw.colours.primary, raw.colours && raw.colours.accent].find((c) => /^#[0-9a-f]{6}$/i.test(c || "")) || null;
+  const kb = { ...kb0, clinic_name: i.business_name, brand: { ...(kb0.brand || {}), ...(colour ? { colour } : {}) }, ...(/^https:\/\//.test(String(i.booking_link || "")) ? { booking: { ...(kb0.booking || {}), url: i.booking_link } } : {}) };
+  const extra = String(raw.brief || "").slice(0, 3000);
+  const look = { ...(st.look || {}), ...(colour ? { accent: colour } : {}), logo: raw.logo || (st.look && st.look.logo) || "" };
+  const patch = { business_name: i.business_name, website: i.website || null, kb, extra_facts: extra, alert_name: i.owner_name || i.owner_first || null, updated_at: new Date().toISOString(), look };
+  let row = null;
+  if (st.id) [row] = await select(env, "agent_clients", "id=eq." + encodeURIComponent(st.id) + "&limit=1").catch(() => []);
+  if (!row) {
+    const key = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    [row] = await insert(env, "agent_clients", [{ ...patch, status: "live", mode: "self", widget_key: key, checklist: { safety_passed: true, self: true } }]).catch(() => []);
+    if (!row) return null;
+    await secPut(env, SELF_WIDGET_KEY, { id: row.id, key: row.widget_key, look }).catch(() => {});
+  } else {
+    await update(env, "agent_clients", "id=eq." + encodeURIComponent(row.id), patch).catch(() => {});
+    row = { ...row, ...patch };
+  }
+  const base = origin || env.PUBLIC_ORIGIN || "";
+  return { id: row.id, key: row.widget_key, colour: colour || "#2F6FEB", snippet: '<script src="' + base + "/w/" + row.widget_key + '.js" async></script>', preview: base + "/w/" + row.widget_key + "/test", installed: !!(row.checklist && row.checklist.installed) };
+}
+async function selfWidgetRoute(p, m, body, env, request) {
+  if (p !== "/site-widget") return null;
+  let origin = ""; try { origin = new URL(request.url).origin; } catch {}
+  const w = await selfWidgetEnsure(env, { origin: env.PUBLIC_ORIGIN || origin });
+  if (!w) return json({ ok: false, error: "Only a client's Command has its own website receptionist." }, 404);
+  return json({ ok: true, ...w });
+}

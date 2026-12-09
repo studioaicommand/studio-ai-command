@@ -53,6 +53,7 @@ async function route2(request, env, url, ctx) {
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
   if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "subcare") { const rr = await scRoute(p, m, body, env); if (rr) return rr; }
+  if (seg[0] === "site-widget") { const rw = await selfWidgetRoute(p, m, body, env, request); if (rw) return rw; }
   if (seg[0] === "outreach-scoreboard" || seg[0] === "outreach-repair") { const rr = await outFixRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "autopilot") { const rr = await apRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "studio-builds") { const rr = await sbRoute(p, m, body, env); if (rr) return rr; }
@@ -832,7 +833,7 @@ var SG_STEPS = [
   { id: "google", title: "Google Calendar and Google reviews", why: "Bookings land in your own calendar, and your AI team can ask happy customers for Google reviews.", how: "In GoHighLevel: Settings › My Profile › Calendar connections › Google (or Outlook) › Connect. Then Settings › Integrations › Google Business Profile › Connect, so reviews come in.", manual: "Both linked", logos: ["gcal", "gbp"], open: "https://app.gohighlevel.com/" },
   { id: "stripe", logos: ["stripe"], title: "Payments (Stripe)", why: "So it can see what's paid and chase what isn't. Read-only: it can never move money.", how: "In Stripe: Developers › API keys › Create restricted key, set everything to Read, then copy the key (it starts rk_).", key: "stripe" },
   { id: "phone", title: "Phone and missed-call text-back", why: "Every missed call gets a text back in seconds.", how: "We switch this on with you on your onboarding call. Tick it once it's working.", manual: "It's working" },
-  { id: "website", title: "Chat on your website", why: "Visitors get answers and book at any hour.", how: "We add it to your website with you. Tick it once you've seen it live.", manual: "It's on my website" },
+  { id: "website", title: "Chat on your website", why: "Visitors get answers and book at any hour.", how: "Settings › Brand & features › Website receptionist: copy the one line of code into your website (or send it to your web person). It answers in your brand colour from your offers. Tick it once you've seen it live.", manual: "It's on my website" },
   { id: "goal", title: "Your first goal", why: "Your team plans every week around it.", how: "Today › Goals: set what you want each week (for example 20 new bookings).", go: "goals" },
   { id: "test", title: "Try it", why: "Send it a test enquiry and see how it answers.", how: "Talk to it like a customer would: “Hi, do you have anything Thursday?”", go: "studio", manual: "I've tried it" }
 ];

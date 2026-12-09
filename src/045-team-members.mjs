@@ -590,6 +590,13 @@ async function instText(env, text) {
 // v182 Studio-only features (outreach, demos, Mac and browser control, studio builds, the public leak test and
 // onboarding form) don't exist on a client's copy, whatever its modules say. Checked before anything else.
 function sfStudioHost(env) { let h = ""; try { h = new URL(env.PUBLIC_ORIGIN || "").hostname.toLowerCase(); } catch {} return h === "studioflowandsystems.app" || h === "www.studioflowandsystems.app"; }
+// The gate lets a client's own receptionist through even with the Studio "Sell AI receptionists" product off.
+async function selfWidgetPath(env, p) {
+  const m = p.match(/^\/w\/([a-f0-9]{24})(\.js|\/|$)|^\/api\/v1\/w\/([a-f0-9]{24})\//);
+  if (!m) return false;
+  const st = (await secGet(env, "site_widget").catch(() => null)) || {};
+  return !!st.key && st.key === (m[1] || m[3]);
+}
 var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/leak(\/|$)|^\/leak\//;
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
@@ -629,6 +636,7 @@ async function instGate(request, env, ctx) {
   if (/^\/api\/v1\/team\/(money|costs)(\/|$)/.test(p) && (await instGet(env)).custom) return secJson({ ok: false, error: "Not found." }, 404);
   for (const [mod, re] of INST_RULES) {
     if (!re.test(p)) continue;
+    if (mod === "receptionist_product" && await selfWidgetPath(env, p).catch(() => false)) continue; // v190 the client's own website receptionist
     const i = await instGet(env);
     if (!i.modules[mod]) return secJson({ ok: false, error: "This feature isn't switched on for this Command.", module: mod }, 404);
   }
