@@ -48,14 +48,14 @@ const ago = (m) => m >= 120 ? Math.round(m / 60) + " hours" : m + " minutes";
 const FIX = {
   unreachable: "Open the site. If it won't load, check Cloudflare > Workers > the Command worker (or roll back: README.md, Restore).",
   bad_answer: "Open the site. If Command won't load, the last deploy may be bad: roll back with the steps in README.md.",
-  db_down: "Check Supabase (status.supabase.com, and that the project isn't paused). Command's own alert should also have reached you.",
+  db_down: "Check Supabase (status.supabase.com, and that the project isn't paused).",
   never_ran: "Check Cloudflare > Workers > the Command worker > Settings > Triggers: the hourly cron must be there.",
   stale: "Check Cloudflare > Workers > the Command worker > Settings > Triggers (the hourly cron) and its Logs for errors.",
 };
 
 // Decide what (if anything) to send, given the last remembered state. Returns { message, state }.
-export function decide(problem, prev, { now = Date.now(), remindHours = 6, origin = "", runUrl = "" } = {}) {
-  const site = String(origin).replace(/^https?:\/\//, "") || "Studio's Command";
+export function decide(problem, prev, { now = Date.now(), remindHours = 6, origin = "", runUrl = "", label = "" } = {}) {
+  const site = (label ? label + " " : "") + (String(origin).replace(/^https?:\/\//, "") || "Studio's Command");
   const run = runUrl ? "\nCheck: " + runUrl : "";
   prev = prev && typeof prev === "object" ? prev : { code: null };
   if (!problem) {
@@ -67,7 +67,8 @@ export function decide(problem, prev, { now = Date.now(), remindHours = 6, origi
   if (same && prev.alerted_at && now - prev.alerted_at < remindHours * 3600e3) return { message: null, state: { code: problem.code, since, alerted_at: prev.alerted_at } };
   const lead = same ? "⚠️ Still a problem: " : "🚨 ";
   const lasting = same ? " (since " + ago(Math.round((now - since) / 6e4)) + " ago)" : "";
-  const message = lead + site + " " + problem.text + lasting + ".\n" + (FIX[problem.code] || "") + "\n(Outside check from GitHub, every hour.)" + run;
+  const fix = (FIX[problem.code] || "") + (problem.code === "db_down" && !label ? " Command's own alert should also have reached you." : "") + (label && /unreachable|bad_answer|never_ran|stale/.test(problem.code) ? " (It's that client's own worker.)" : "");
+  const message = lead + site + " " + problem.text + lasting + ".\n" + fix + "\n(Outside check from GitHub, every hour.)" + run;
   return { message, state: { code: problem.code, since, alerted_at: now } };
 }
 
@@ -96,12 +97,13 @@ export async function sendTelegram(text, env = process.env, fetchImpl = globalTh
   }
 }
 
-export async function watch(env = process.env, fetchImpl = globalThis.fetch) {
+export async function watch(env = process.env, fetchImpl = globalThis.fetch, { send = true } = {}) {
   const file = env.STATE_FILE || ".health-watch/state.json";
   const reading = await check(env, fetchImpl);
   const problem = diagnose(reading, env);
   const prev = readState(file);
-  const { message, state } = decide(problem, prev, { now: +(env.NOW_MS || Date.now()), remindHours: +(env.REMIND_HOURS || 6), origin: reading.origin, runUrl: env.RUN_URL || "" });
+  const { message, state } = decide(problem, prev, { now: +(env.NOW_MS || Date.now()), remindHours: +(env.REMIND_HOURS || 6), origin: reading.origin, runUrl: env.RUN_URL || "", label: env.LABEL || "" });
+  if (!send) return { problem, message, state, prev, file, origin: reading.origin, body: reading.body };
   let sent = { sent: false, reason: "nothing to report" };
   if (message) sent = await sendTelegram(message, env, fetchImpl);
   else console.log(problem ? "Still " + problem.code + "; already told Ty recently." : "✔ " + reading.origin + " is healthy (hourly run " + reading.body?.hourly_run_minutes_ago + " min ago).");
@@ -112,4 +114,54 @@ export async function watch(env = process.env, fetchImpl = globalThis.fetch) {
   return { problem, message, ...sent };
 }
 
-if (import.meta.url === "file://" + process.argv[1]) { await watch().catch((e) => console.log("health watch error: " + (e?.message || e))); process.exit(0); }
+// v205 (SHOULD 2e) the same outside check for every client Command, so a dead Studio Command (whose hourly run also
+// watches the clients, v195) doesn't leave the clients unwatched. CLIENT_ORIGINS is a list of client web addresses
+// (a GitHub repository variable: commas, spaces or new lines). Only https origins are checked (no paths, no
+// credentials); anything else is skipped with a note. Each client keeps its own memory (one state file per host), so
+// one client's problem never hides or repeats another's. Alerts go to Ty only (DEPLOY_ALERT_CHAT_ID), never to the
+// client, and all of a run's client alerts go in ONE message (a Supabase or Cloudflare outage that hits every client
+// is one alert, not twenty). The health answer holds no business data, so nothing about one client reaches anyone else.
+export function parseOrigins(list, max = 50) {
+  const out = [], skipped = [];
+  for (const raw of String(list || "").split(/[\s,]+/).filter(Boolean)) {
+    let u; try { u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : "https://" + raw); } catch { skipped.push(raw); continue; }
+    if (u.protocol !== "https:" || u.username || u.password || (u.pathname !== "/" && u.pathname !== "") || u.search || u.hash) { skipped.push(raw); continue; }
+    if (!out.includes(u.origin)) out.push(u.origin);
+  }
+  return { origins: out.slice(0, max), skipped: skipped.concat(out.slice(max)) };
+}
+const hostFile = (dir, origin) => path.join(dir, "client-" + new URL(origin).host.replace(/[^a-z0-9.-]/gi, "_") + ".json");
+
+export async function watchClients(env = process.env, fetchImpl = globalThis.fetch) {
+  const { origins, skipped } = parseOrigins(env.CLIENT_ORIGINS, +(env.MAX_CLIENTS || 50));
+  for (const s of skipped) console.log("Skipped (not a plain https web address, or over the limit): " + String(s).replace(/\/\/[^@/]*@/, "//[hidden]@").slice(0, 80));
+  if (!origins.length) { console.log("No client Commands to watch (set the CLIENT_ORIGINS repository variable)."); return { checked: 0, results: [], sent: false, reason: "no clients" }; }
+  const dir = env.STATE_DIR || ".health-watch";
+  const studio = String(env.STUDIO_ORIGIN || "https://studioflowandsystems.app").replace(/\/+$/, "");
+  const results = await Promise.all(origins.filter((o) => o !== studio).map((o) =>
+    watch({ ...env, ORIGIN: o, STATE_FILE: hostFile(dir, o), LABEL: "Client Command", RUN_URL: "" }, fetchImpl, { send: false })
+      .catch((e) => ({ origin: o, error: String(e?.message || e).slice(0, 200) }))));
+  for (const r of results) if (!r.message && !r.error) console.log(r.problem ? "Still " + r.problem.code + " at " + r.origin + "; already told Ty recently." : "✔ " + r.origin + " is healthy.");
+  const msgs = results.filter((r) => r.message);
+  let sent = { sent: false, reason: "nothing to report" };
+  if (msgs.length) {
+    const head = msgs.length > 1 ? "Client Commands: " + msgs.length + " changes\n\n" : "";
+    const text = head + msgs.map((r) => r.message).join("\n\n") + (env.RUN_URL ? "\nCheck: " + env.RUN_URL : "");
+    sent = await sendTelegram(text, env, fetchImpl);
+  }
+  for (const r of results) {
+    if (r.error || !r.file) continue;
+    let st = r.state;
+    if (r.message && !sent.sent) { // undelivered: keep the old memory so the next run tries again
+      if (!r.problem) { writeState(r.file, r.prev); continue; }
+      st = { ...st, alerted_at: r.prev?.code === r.problem.code ? r.prev.alerted_at || null : null };
+    }
+    writeState(r.file, st);
+  }
+  return { checked: results.length, results, ...sent };
+}
+
+if (import.meta.url === "file://" + process.argv[1]) {
+  const fn = process.argv[2] === "clients" ? watchClients : watch;
+  await fn().catch((e) => console.log("health watch error: " + (e?.message || e))); process.exit(0);
+}

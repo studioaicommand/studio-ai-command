@@ -2,7 +2,7 @@ name: Health watch
 # v204 Outside check that Studio's own Command is alive, from GitHub every hour (SHOULD 2d).
 # Reads https://studioflowandsystems.app/api/v1/instance/health (no business data) and tells Ty on Telegram if the site
 # doesn't answer, its database is down, or its hourly run is over 2 hours old. Once per problem, a reminder every
-# 6 hours, and "back to normal" when it clears. Read-only: it never deploys or changes anything.
+# 6 hours, and "back to normal" when it clears. v205: also every client Command in the CLIENT_ORIGINS variable. Read-only: it never deploys or changes anything.
 # Needs the same secrets as the deploy alert: DEPLOY_ALERT_TELEGRAM_TOKEN and DEPLOY_ALERT_CHAT_ID.
 on:
   schedule:
@@ -38,6 +38,16 @@ jobs:
           DEPLOY_ALERT_CHAT_ID: ${{ secrets.DEPLOY_ALERT_CHAT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/watch-health.mjs
+      # v205 (SHOULD 2e) every client Command too, listed in the repository variable CLIENT_ORIGINS
+      # (Settings > Secrets and variables > Actions > Variables). Alerts go to Ty only, one message per run.
+      - name: Check client Commands
+        continue-on-error: true
+        env:
+          CLIENT_ORIGINS: ${{ vars.CLIENT_ORIGINS }}
+          DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
+          DEPLOY_ALERT_CHAT_ID: ${{ secrets.DEPLOY_ALERT_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/watch-health.mjs clients
       - name: Save the result for next hour
         if: always()
         uses: actions/cache/save@v4
