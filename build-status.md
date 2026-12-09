@@ -1,4 +1,19 @@
-# Studio AI Intelligence: build status (11 Nov 2026)
+# Studio AI Intelligence: build status
+
+## Needs Ty
+_(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
+- Deploy the pushed versions: GitHub > Actions > Deploy Command > Run workflow > type DEPLOY.
+
+## Client readiness backlog (ranked)
+_Worked through top to bottom by the "Command readiness build" scheduled task (every 2 hours). Rules: BROKEN items first, then BLOCKER, SHOULD, NICE. Skip items marked "Needs Ty" or "IN PROGRESS (chat)" (being built in Ty's chat session right now). Split big items. Mark done with date, version and test name._
+
+_Client-ready means: a new client is set up from kit/ in under an hour with no code edits, and runs safely without Ty watching. Full definition: docs/CLIENT-READY.md. QA: qa/QA-CHECKLIST.md._
+
+**Audit in progress (9 Dec, 4:20pm). The full ranked list replaces this line within the hour.**
+
+## QA log
+_(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
 
 ## Where we are (9 Dec 2026)
 - **v180: Command showcases.** `/demo/<slug>` can now serve the REAL Command app, branded for one prospect, with sample data answered in the browser (same mechanism as `/command-demo`). Nothing is sent.
