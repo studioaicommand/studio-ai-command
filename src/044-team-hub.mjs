@@ -852,8 +852,12 @@ async function inboxSweep(env, { force = false } = {}) {
     if (!force && Date.now() - at < 2 * 6e4) continue; // give the webhook first go
     if (checked >= 10) break;
     checked++;
+    const prevSeen199 = st.seen[c.id];
     st.seen[c.id] = at;
     const out = await inboxHandle(env, { contact_id: c.contactId, event: "sweep" }).catch((e) => ({ error: String(e.message).slice(0, 160) }));
+    // v199 the AI is paused (out of credit or monthly allowance): keep the message for the next sweep instead of
+    // marking it seen, so it's drafted once the AI is back, and don't try the rest this round.
+    if (out && /^AI paused/.test(String(out.error || ""))) { if (prevSeen199) st.seen[c.id] = prevSeen199; else delete st.seen[c.id]; results.push({ contact: c.contactName || c.fullName || c.contactId, result: out }); break; }
     if (out && (out.queued || out.sent || out.handoff)) acted++;
     results.push({ contact: c.contactName || c.fullName || c.contactId, result: out });
   }
@@ -1026,6 +1030,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 199, title: "If the AI pauses for credit, nothing is lost", rules: [
+    { rule: "In a client's Command the AI account belongs to Studio Flow. If the AI paused because of a credit or spend limit, tell the owner calmly that Studio Flow has been told and is fixing it, that customer messages still arrive and will be drafted once it's back. Never send a client owner to console.anthropic.com or ask them for an AI key.", applies_to: ["all"] }] },
   { v: 182, title: "Nothing goes to customers on its own", rules: [
     { rule: "In a client's Command every message to a customer waits for the owner's approval. Approving many in a row never switches auto-sending on by itself; only the owner can turn autopilot on, and nothing is ever sent on autopilot between 9pm and 7am. Never tell an owner a message will send by itself unless autopilot is on.", applies_to: ["all"] }] },
   { v: 138, title: "Automatic replies are not replies", rules: [
@@ -1258,7 +1264,13 @@ async function inboxWrite(env, channel, contact, history, direction = '', opts =
   let raw = '';
   if (env.ANTHROPIC_API_KEY) {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: env.STUDIO_SITE_CHAT_MODEL || 'claude-haiku-5-5', max_tokens: 2000, system: await instText(env, system), messages }), signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error('model ' + r.status);
+    if (!r.ok) {
+      // v199 out of credit / spend limit / monthly allowance: say so (and tell the owner once) so the sweep keeps the message for later
+      const et = await r.text().catch(() => '');
+      if (aiCreditErr(r.status, et)) throw new Error('AI paused: ' + await aiCapped(env, et));
+      if (r.status === 403 && /AI allowance/i.test(et)) throw new Error('AI paused: monthly AI allowance reached');
+      throw new Error('model ' + r.status);
+    }
     const d = await r.json();
     raw = (d.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   } else if (env.OPENAI_API_KEY) {

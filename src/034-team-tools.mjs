@@ -910,8 +910,13 @@ async function aiBackgroundPaused(env) {
   return !!status.paused || (status.capped_at && Date.now() - Date.parse(status.capped_at) < 36e5);
 }
 // Turn Anthropic's spend-limit error into plain words, and tell the owner once every 6 hours.
+// v199 on a client copy the AI account is Studio's, so the owner is never sent to console.anthropic.com: they're
+// told calmly that nothing is lost and Studio is fixing it, and Studio's hourly client check tells Ty (fleetInfo).
+var AI_CAP_CLIENT_MSG = "Your AI assistant is paused for a moment: the AI service it uses has hit its credit limit. Studio Flow has been told and is fixing it. Messages still arrive in your inbox and nothing is lost; drafts catch up once it's back.";
+function aiCreditErr(status, text) { return status < 500 && AI_CAP_RE.test(String(text || "")) && /limit|credit|billing/i.test(String(text || "")); }
 async function aiCapped(env, raw) {
-  const msg = "The AI is paused because your Anthropic monthly spend limit has been reached. Raise it at console.anthropic.com › Settings › Limits, and it starts working again within a minute.";
+  const cl199 = !!(await instGet(env).catch(() => null))?.custom || (!!env.FLEET_TOKEN && !(typeof sfStudioHost === "function" && sfStudioHost(env)));
+  const msg = cl199 ? AI_CAP_CLIENT_MSG : "The AI is paused because your Anthropic monthly spend limit has been reached. Raise it at console.anthropic.com › Settings › Limits, and it starts working again within a minute.";
   try {
     const { status } = await aiBudgetGet(env);
     const st = status.month === aiMonth() ? { ...status } : { month: aiMonth() };
@@ -919,7 +924,7 @@ async function aiCapped(env, raw) {
     st.capped_at = (/* @__PURE__ */ new Date()).toISOString();
     if (Date.now() - last > 6 * 36e5) {
       st.cap_alert_at = st.capped_at;
-      await notify(env, "\u{1F6D1} <b>AI paused: Anthropic spend limit reached</b>\n" + msg.replace("The AI is paused because your", "Your") + "\nUntil then, website chat, demos, Studio AI and the AI team can't answer.", { urgent: true }).catch(() => {});
+      await notify(env, cl199 ? "⏸ <b>Your AI assistant is paused for a moment</b>\n" + msg.replace("Your AI assistant is paused for a moment: the", "The") + "\nYou don't need to do anything." : "\u{1F6D1} <b>AI paused: Anthropic spend limit reached</b>\n" + msg.replace("The AI is paused because your", "Your") + "\nUntil then, website chat, demos, Studio AI and the AI team can't answer.", { urgent: true }).catch(() => {});
     }
     await saveSetting(env, "ai_budget_status", st).catch(() => {});
   } catch {}
