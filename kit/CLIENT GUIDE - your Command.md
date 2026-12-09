@@ -25,6 +25,11 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 - Mark people **They replied**, **Skip** or **Don't contact**. Command learns from the hellos that get replies and from your edits, and never suggests a "don't contact" person again.
 - If you turn it on, a fresh batch arrives every Monday morning.
 
+## Your website receptionist
+- **Settings › Brand & features › Website receptionist** gives you one line of code. Paste it into your website (or send it to your web person) and a chat button in your brand colour appears.
+- It answers visitors day and night from what your business does, your offers and your website, and passes every enquiry to you with their name and number.
+- Tap **Try it** to talk to it before it goes live.
+
 ## Sounds like you
 Command learns how you and your team write from messages you typed yourselves (never automations). Every draft follows that style. You can read and edit it in **Settings › Brand & features › How you write**.
 
@@ -39,10 +44,14 @@ Command learns how you and your team write from messages you typed yourselves (n
 - To keep Command, tap **Keep Command** in the banner.
 - If a trial ends without being continued, your website chat, inbox and phone keep answering your customers and nothing is deleted. Only the AI team's background work pauses.
 
+## Your AI allowance
+- Your plan includes a monthly AI allowance. If it's ever used up, AI replies and drafts pause until the 1st, you're told straight away, and nothing is lost: messages still arrive in your inbox. Studio Flow can raise it.
+
 ## Your data
 - **Settings › Privacy & data:** download everything Command holds, any time.
 - Your database is your own (it isn't shared with anyone) and it's backed up daily.
-- Studio Flow can't see your customers or messages. If we ever need to look, we ask first. You approve it on Telegram, it lasts 24 hours, it's logged, and we can't send, pay or delete anything during it.
+- Your database and your Command run in Studio Flow's secure cloud accounts, and Studio Flow keeps a sealed emergency key so it can fix things fast. We never look at your customers or messages without asking first: you approve it on Telegram, it lasts 24 hours, it's logged, and we can't send, pay or delete anything during it.
+- Leaving is easy: with 30 days' notice we hand over your data and move your account to your own GoHighLevel agency.
 
 ## If something's not right
 Message Studio Flow on 0495 105 377. If something breaks, Studio Flow is alerted automatically and it's fixed within 24 hours. Your customers keep getting answered in the meantime.

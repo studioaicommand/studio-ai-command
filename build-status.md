@@ -50,7 +50,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 14. Eject: offboarding runbook (GHL sub-account transfer, database handover, worker move), export paging past 20,000 rows, include settings. `src/051-trust.mjs:131`.
 15. Client guide honesty: say plainly that Studio holds a backup key, owns the database org and has sub-account read access (or move databases to client-owned orgs). `kit/HOW TO SET UP A CLIENT.txt`, `src/057-subcare.mjs`.
 16. Online course / meditation school industry template (Zen Academy). `src/024-team-instance.mjs:3-12`.
-17. **IN PROGRESS (chat)** Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
+17. **DONE 9 Dec (docs)** Client docs: one-page client onboarding guide, Ty's internal runbook (setup, support, 24-hour fix promise), and a health/status view across all clients.
 18. Kit: optional Queue/AI/Browser bindings; ask for logo and accent colour. `kit/New client Command.command:102`.
 
 19. Client database migrations: apply new install.sql changes to existing client databases during "Update all clients" (needs each client's database connection; currently a manual SQL run).
@@ -63,6 +63,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 5. "Update all clients": pick the canary explicitly, not any name with "test".
 
 ### Done
+- 9 Dec (docs): client one-page guide updated (website receptionist, AI allowance, honest data access wording, leaving), and docs/RUNBOOK.md for Ty (24-hour fix promise, common problems, updating clients, support access, a client leaving). The health/status view is the Studio console's Client Commands page plus each copy's /api/v1/instance/health.
 - 9 Dec, v193: a client's AI team is never offered Studio's prospecting and demo tools (and they're refused if called); client emails are always in the client's brand, even straight after a restart (never Ty's signature). Test: test/academy-tools-v193.mjs.
 - 9 Dec, v192: Test Academy approvals journey: approve with edits sends the owner's words, skip sends nothing and the team learns the owner's reason (named as the client's owner, not Ty), a card can't send twice, and Telegram down doesn't stop the Inbox. Found and fixed: an SMS or email card with no words was being sent empty; now it's refused with a plain message. Test: test/academy-approvals-v192.mjs.
 - 9 Dec, v191: safe client updates. scripts/update-clients.mjs (run by kit/Update all clients.command): test client first (CANARY or command-test-academy, never a real client by itself), backup before touching anyone, real health check (new version live and database answers via new /api/v1/instance/health), automatic restore and stop on failure, and --rollback any time later from kept backups. Studio deploys now use the same real health check (a 401 or database outage no longer passes). Tests: test/update-clients-v191.mjs, test/academy-health-v191.mjs.

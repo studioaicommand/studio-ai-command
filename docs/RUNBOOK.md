@@ -1,0 +1,36 @@
+# Studio AI Command: Ty's runbook
+
+For running client Commands day to day. Setting a new client up: `kit/LAUNCH A CLIENT IN AN HOUR (SOP).md`.
+What "client-ready" means: `docs/CLIENT-READY.md`. What's left to build: the ranked list at the top of `build-status.md`.
+
+## The 24-hour fix promise
+Every client is told: "If something breaks, Studio Flow is alerted automatically and it's fixed within 24 hours. Your customers keep getting answered in the meantime." To keep it:
+1. **You hear first.** When a client's background job fails 3 hourly runs in a row (an expired GoHighLevel key, a failed sync), the client gets a calm heads-up and your Studio console shows it under Client Commands (it checks each client's health). The client's own copy shows the details in Settings › Health.
+2. **Same day:** open the client's card in your console › Health. The failing job and its last error are listed.
+3. **Fix**, using the table below. Most fixes are a key or a connection the client re-does with you on a 5-minute call.
+4. **Confirm**: the next hourly run clears the streak (Health shows it).
+5. **Tell the client** in one line what happened and that it's fixed.
+
+## Common problems
+| What you see | What it means | Fix |
+|---|---|---|
+| "Inbox sweep: GHL ... 401" | Their GoHighLevel key expired or was deleted | They make a new Private Integration key (contacts, conversations, calendars, opportunities) and paste it in Get set up › GoHighLevel |
+| No morning brief, no approval cards | Telegram bot token changed or they blocked the bot | Get set up › Telegram: paste the token again and tap the link. Approvals still work in the app's Inbox meanwhile |
+| "AI is paused for the rest of the month" | They used their monthly AI allowance (hard limit: 125% of the fair-use cap, A$250 if none set) | Raise their fair-use cap on their card in your console, or wait for the 1st |
+| Health check fails, "db": false | Their Supabase database isn't answering | Check the Supabase project status; restore from the daily backup if needed |
+| Website chat button missing | The code isn't on their site | Settings › Brand & features › Website receptionist › copy the line to their web person |
+| Bookings missing from the brief | No active calendars in their GHL location, or the wrong one | Check their calendars in GHL; to force one, add GHL_CALENDAR_ID in their worker's settings in Cloudflare |
+
+## Updating clients
+1. Deploy your own Command first (GitHub › Actions › Deploy Command › type DEPLOY).
+2. Double-click `kit/Update all clients.command`. Test Academy (`command-test-academy`) goes first, then you confirm the rest.
+3. Each client is backed up first, health-checked after (new version live and its database answering) and put straight back if it fails. The rollout stops at the first failure.
+4. Put any one client back later: `./"Update all clients.command" --rollback command-<name>`.
+
+## Support access
+Ask in your console › the client's card › Request support access. The owner approves on Telegram; it lasts 24 hours and is logged. Never send, pay or delete anything for them during it.
+
+## A client leaving (30 days' notice)
+1. Settings › Privacy & data › download everything (JSON or CSV).
+2. Move their GoHighLevel sub-account to their own agency (GoHighLevel's sub-account transfer).
+3. Hand over or delete their database and worker, then remove them from your console.
