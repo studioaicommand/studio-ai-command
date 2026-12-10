@@ -144,8 +144,14 @@ BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$
     modules:{outreach:false, social_outreach:false, receptionist_product:false, offers_page:false, site_assistant:false}},
    owner:{name:$o}, invites:$inv}')"
 R="$(curl -sS ${DOH[@]+"${DOH[@]}"} -X POST "$BASE/api/v1/setup" -H "Authorization: Bearer $SETUP" -H "Content-Type: application/json" -d "$BODY")"
-echo "$R" | jq -e '.ok == true' >/dev/null || die "Setup call failed: $(echo "$R" | jq -r '.error // .' 2>/dev/null | head -c 300)"
-ok "Branded as $BUSINESS, $TEMPLATE template applied"
+if echo "$R" | jq -r '.error // ""' 2>/dev/null | grep -qi "already set up"; then
+  # A run that stopped part-way had already branded it: keep that, and carry on to the connect code.
+  ok "Already branded on an earlier run, keeping it (invite links: sign in with the backup access key below)"
+  R='{"ok":true,"invites":[]}'
+else
+  echo "$R" | jq -e '.ok == true' >/dev/null || die "Setup call failed: $(echo "$R" | jq -r '.error // .' 2>/dev/null | head -c 300)"
+  ok "Branded as $BUSINESS, $TEMPLATE template applied"
+fi
 LEARNED="$(echo "$R" | jq -r 'if .learned then "Learned \(.learned.services) services and \(.learned.faqs) FAQs from their website" elif .learn_error then "Website not read: \(.learn_error)" else "" end')"
 [ -n "$LEARNED" ] && ok "$LEARNED"
 
