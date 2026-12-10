@@ -216,7 +216,7 @@ async function startHunt(env, { vertical, city, count: count2 = 15, source = "pr
   const existing = await select(env, "agent_prospects", "select=website,business_name&limit=5000").catch(() => []);
   const knownSites = new Set(existing.map((r) => siteKey(r.website)).filter(Boolean));
   // v151 what the cold emails sell: the Growth Pack (default) or Studio Command with the live demo
-  pitch = OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack";
+  pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
   const job = { id: crypto.randomUUID(), vertical, city, count: n, source, pitch, status: "searching", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
   await saveJob(env, job);
   const usage = emptyUsage();
@@ -475,7 +475,7 @@ ${EMAIL_RULES}${outPitchText(env, job.pitch)}${job.manual ? "\nTy picked these b
         }
       }
       packet.route = route3;
-      const patch = { leak_report: { ...leak, packet }, score: Math.max(1, Math.min(10, Math.round(sc.score / 10))), updated_at: now2() };
+      const patch = { leak_report: { ...leak, packet, pitch: job.pitch || "growth_pack" }, score: Math.max(1, Math.min(10, Math.round(sc.score / 10))), updated_at: now2() };
       if (w) Object.assign(patch, { leak: String(w.leak).slice(0, 500), evidence: String(w.evidence).slice(0, 2e3), opener: String(w.opener).slice(0, 1500) });
       if (w && c.email) Object.assign(patch, { email_subject: String(w.subject).slice(0, 500), email_body: demoPersonaliseGreeting(demoContactName(c.decision_maker),stripSignoff(w.body)).slice(0, 3e3) });
       patch.status = { skip: "skipped", nurture: "nurture", enrol: "queued", suppressed: "do_not_contact", needs_draft: "needs_research", call: "to_send" }[route3] || "to_send";
@@ -596,7 +596,7 @@ ${r.errors.map((e) => `- ${e.where}: ${e.error}`).join("\n")}` : "\nNo errors."
 function givenSite(v) { const s = String(v || "").trim(); if (!s || /\s/.test(s) || !/\.[a-z]{2,}/i.test(s)) return ""; return siteKey(/^https?:\/\//i.test(s) ? s : "https://" + s); }
 async function startGiven(env, { given, vertical, city, pitch, note } = {}) {
   vertical = OUTREACH[vertical] ? vertical : "multi";
-  pitch = OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack";
+  pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
   const existing = await select(env, "agent_prospects", "select=website&limit=5000").catch(() => []);
   const known = new Set(existing.map((r) => siteKey(r.website)).filter(Boolean));
   const clean = (v, n) => String(v || "").replace(/[<>]/g, "").trim().slice(0, n);

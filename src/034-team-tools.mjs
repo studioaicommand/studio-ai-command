@@ -995,9 +995,24 @@ var OUT_RAMP = [[0, 20], [3, 35], [6, 50], [9, 70], [12, 85], [15, 100]];
 var OUT_DEFAULT = { on: false, target: 50, start: null, cities: ["Brisbane", "Gold Coast", "Sunshine Coast", "Sydney", "Melbourne"], verticals: [], hours: [6, 19], pitch: "growth_pack" };
 // v151 What the cold emails sell. "growth_pack": their homepage concept, leak report and front desk demo (as before).
 // "command": Studio AI Command, the team that runs the front desk and follow-up, with the live demo clinic to click through.
-var OUT_PITCHES = { growth_pack: "Their Growth Pack", command: "Studio AI Command (with the live demo)", front_desk: "Full front desk (AI receptionist, reviews, past clients)" };
+var OUT_PITCHES = { growth_pack: "Their Growth Pack", revenue_recovery: "Lost leads and past customers (more money in)", mix: "Both: Growth Pack and lost leads, alternating", command: "Studio AI Command (with the live demo)", front_desk: "Full front desk (AI receptionist, reviews, past clients)" };
+// v221 "mix" alternates each hunt between the Growth Pack and the lost-leads offer, so Ty can see which gets more replies.
+function outResolvePitch(p) {
+  if (p !== "mix") return p;
+  const h = Math.floor(Date.now() / 36e5);
+  return h % 2 ? "revenue_recovery" : "growth_pack";
+}
 function outCommandDemo(env) { return String(env.PUBLIC_ORIGIN || "https://studioflowandsystems.app").replace(/\/+$/, "") + "/command-demo"; }
 function outPitchText(env, pitch) {
+  if (pitch === "revenue_recovery") return `
+
+THIS CAMPAIGN SELLS MONEY ALREADY SITTING IN THEIR BUSINESS (overrides the Growth Pack offer above)
+- Never call it AI, software, an app, automation, a bot or a chatbot. Talk only about the outcome: more booked appointments and more revenue from people who already know them.
+- The offer: Studio Flow sets up one central hub in their business that finds and brings back the money they're already losing: enquiries that never got an answer, missed calls with no call back, quotes and bookings nobody followed up, and past clients who haven't been back in 6 to 12 months. Everything lands in one place, every lost lead is followed up until they book, past clients get a personal "we'd love to see you again", and happy ones are asked for a review. It's set up for them, in their brand, on what they already use, and nothing goes to a customer without their OK.
+- The angle: use one confirmed finding from their research as the proof that enquiries are slipping (for example the after-hours test call that went to voicemail, no way to book online, a slow or missing reply). Then the bigger, softer point as a common pattern, never a claim about them: most established practices have hundreds of past clients and unanswered enquiries sitting in their system that would book again with the right nudge.
+- One clear next step, no prices: a free 30-minute "lost revenue check" call where Ty shows them where money is slipping and what it's worth. Their report link is added under the email automatically: refer to it as "the short report below", never paste a link yourself.
+- Subject lines about money and their business, never about technology (for example "the enquiries [Business] isn't getting back to" or "your past clients").
+- Follow-up 1: the past-clients side (how a simple personal check-in brings people back, and that it all runs in one place). Follow-up 2: short, polite close.`;
   if (pitch === "front_desk") return `
 
 THIS CAMPAIGN SELLS THE FULL FRONT DESK (overrides the Growth Pack offer above)

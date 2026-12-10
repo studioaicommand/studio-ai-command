@@ -105,12 +105,18 @@ async function outScoreboard(env) {
   const replies = (P || []).filter((p) => p.status === "replied" && p.updated_at >= ws);
   const booked = (P || []).filter((p) => p.call_status === "booked" && (p.last_call_at || "") >= ws).length;
   const rep = await secGet(env, "out_repair_v178").catch(() => null);
+  // v221 which offer gets more replies (last 30 days of emailed prospects, by the pitch their email used)
+  const since30 = new Date(Date.now() - 30 * 864e5).toISOString();
+  const PP = await select(env, "agent_prospects", "enrolled_at=gte." + encodeURIComponent(since30) + "&select=status,pitch:leak_report->>pitch&limit=3000").catch(() => []);
+  const pitches = {};
+  for (const x of PP || []) { const k = x.pitch || "growth_pack"; const o = pitches[k] || (pitches[k] = { emailed: 0, replied: 0 }); o.emailed++; if (x.status === "replied") o.replied++; }
   const pts = await outCallPoints(env, [...replies.slice(0, 6).map((p) => p.business_name), ...((snap && snap.top_calls) || []).slice(0, 10).map((c) => c.name)]).catch(() => ({}));
   return {
     ok: true,
     week: { emailed: cold, concept_ready: concept, follow_ups: fups, replies: replies.length, booked, target_booked: 20 },
     replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: (pts[p.business_name] || {}).points || [], links: (pts[p.business_name] || {}).links || {} })),
     calls: ((snap && snap.top_calls) || []).slice(0, 10).map((c) => ({ ...c, who: c.who || (pts[c.name] || {}).who || null, points: (pts[c.name] || {}).points || [], links: (pts[c.name] || {}).links || {} })),
+    pitches: Object.entries(pitches).map(([k, v]) => ({ pitch: k, label: (typeof OUT_PITCHES !== "undefined" && OUT_PITCHES[k]) || k, ...v, reply_rate: v.emailed ? Math.round(v.replied / v.emailed * 1000) / 10 : 0 })),
     repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
   };
 }
@@ -121,6 +127,7 @@ async function outFixRoute(p, m, body, env) {
 }
 async function outFixTick(env) {
   const lim = await outLimits179(env).catch(() => null);
+  await outPitch221(env).catch(() => null);
   const rr = await outRecheckReplies(env).catch(() => null);
   const a = await outRepair(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   const b = await sbFollowTick(env).catch(() => 0);
@@ -249,4 +256,19 @@ async function callSheetTick(env) {
   if (!text) return { sent: false };
   await notify(env, text);
   return { sent: true };
+}
+
+// v221 Ty (10 Dec): outreach also sells the "money already in your business" offer (lost leads, past customers),
+// never as AI software. Once only: if the emails were on the default Growth Pack, switch to alternating both offers.
+async function outPitch221(env) {
+  const k = "out_pitch_v221";
+  if ((await instGet(env).catch(() => ({}))).custom) return CRON_NOT_DUE; // Studio's own outreach only
+  if (await secGet(env, k).catch(() => null)) return CRON_NOT_DUE;
+  const [od] = await select(env, "team_settings", "key=eq.outreach_daily&select=value&limit=1").catch(() => []);
+  const cur = (od && od.value) || {};
+  const from = cur.pitch || "growth_pack";
+  if (from === "growth_pack") await saveSetting(env, "outreach_daily", { ...OUT_DEFAULT, ...cur, pitch: "mix" });
+  await secPut(env, k, { at: new Date().toISOString(), from, to: from === "growth_pack" ? "mix" : from });
+  if (from === "growth_pack" && telegramReady(env, await getSettings(env).catch(() => ({})))) await notify(env, "\u{1F4B0} <b>New outreach offer is on</b>\nCold emails now alternate between the Growth Pack and the new \"money already in your business\" offer: lost leads, missed calls and past customers brought back, with no mention of AI. Outreach › This week shows which one gets more replies. Change it any time in Outreach › What the cold emails sell.").catch(() => {});
+  return { pitch: from === "growth_pack" ? "mix" : from };
 }
