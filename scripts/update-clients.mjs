@@ -36,7 +36,8 @@ export async function run(o = {}) {
   // their own database, found by name (the project is called the same as the worker, command-<name>). Needs a
   // Supabase access token; without one the databases are left alone and that's said plainly.
   const SB = o.sbApi || process.env.SB_API || "https://api.supabase.com", SBT = o.sbToken ?? process.env.SUPABASE_ACCESS_TOKEN ?? "";
-  const SQL = o.sql ?? (fs.existsSync(o.sqlFile || "kit/install.sql") ? fs.readFileSync(o.sqlFile || "kit/install.sql", "utf8") : "");
+  const SQLF = o.sqlFile || process.env.SQL_FILE || "kit/install.sql";
+  const SQL = o.sql ?? (fs.existsSync(SQLF) ? fs.readFileSync(SQLF, "utf8") : "");
   let projects = null;
   const migrate = async (name) => {
     if (!SBT || !SQL) return { skipped: true };
@@ -97,7 +98,7 @@ export async function run(o = {}) {
   return out;
 }
 
-if (import.meta.url === "file://" + process.argv[1]) {
+if (process.argv[1] && import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]).href) {
   const a = process.argv.slice(2);
   const rb = a.indexOf("--rollback");
   const ask = async (n, rest) => { if (process.env.YES === "1") return true; const rl = (await import("node:readline")).createInterface({ input: process.stdin, output: process.stdout }); const ans = await new Promise((r) => rl.question(`  ${n} is healthy. Update the other ${rest} now? (y/n) `, r)); rl.close(); return /^y/i.test(ans); };
