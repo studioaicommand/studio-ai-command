@@ -1,7 +1,7 @@
 // v190 Test Academy: the client's own website receptionist. One line of code from Settings, tinted to the client's
 // brand colour, answering from the client's brief and offers, even though Studio's "Sell AI receptionists" is off.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
 const sent = [], systems = []; let seq = 0;

@@ -1,5 +1,5 @@
 // v132 Get set up: client's guided onboarding, live checks, keys checked then sealed, progress visible to Studio only as numbers.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [] };
 let seq = 0; const tgs = [];

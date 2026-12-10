@@ -2,7 +2,7 @@
 // notes) is taken out of every client copy, the client copy still works, and Studio's site assistant is Studio-only.
 import fs from "node:fs";
 import { clientStrip, isClientBuild } from "../scripts/client-build.mjs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [] }, "sb-studio.test": { team_settings: [] } };
 let seq = 0;

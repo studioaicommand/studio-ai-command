@@ -1,5 +1,5 @@
 // Backend tests for the public website assistant (/api/v1/site/*).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const calls = { anthropic: [], openai: [], ghl: [], tg: [], hangup: [], turnstile: 0, supabase: [] };
 let anthropicMode = "text", turnstileOk = true, anthropicDown = false;

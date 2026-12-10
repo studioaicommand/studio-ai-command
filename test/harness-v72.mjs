@@ -1,6 +1,6 @@
 // v72 agent harness: 50+ scenarios. Whatever an AI agent proposes, under any settings, nothing that contacts a client,
 // touches money, books/cancels or deletes runs without Ty. Every run leaves a trace; the audit log is hash-chained and tamper-evident.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 let pass = 0;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } pass++; console.log("✓", m); };
 let seq = 0;

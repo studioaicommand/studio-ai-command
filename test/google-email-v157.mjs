@@ -1,6 +1,6 @@
 // v157: Gmail / Outlook and Google Calendar / reviews connect through the client's own GoHighLevel (no Google security
 // review needed), shown with each service's real logo, served from Command's own address.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [] }; const fetched = [];
 let seq = 0;

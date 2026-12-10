@@ -1,5 +1,5 @@
 // v139 simpler menu: 5 menus, 16 tabs for Ty; hidden pages still open by link; tab opens are counted.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 globalThis.fetch = async (u, init = {}) => { u = String(u); if (u.includes("sb.test/rest/v1/")) return Response.json([]); return Response.json({}); };
 globalThis.caches = undefined;

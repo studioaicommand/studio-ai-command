@@ -1,5 +1,5 @@
 // v75 Monday report: real numbers and wins on Telegram every Monday 8am Brisbane, once, saved to Reports. Clients never see AI cost.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = Date.now(), ago = (d) => new Date(now - d * 864e5).toISOString();
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }], team_reports: [], team_audit: [],

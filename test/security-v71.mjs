@@ -1,6 +1,6 @@
 // v71 security: headers on every response, per-IP rate limits on public forms, no paid or leaky health checks for strangers,
 // every private area refuses requests without the right key.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let outbound = [];
 globalThis.fetch = async (u) => { outbound.push(String(u)); return Response.json([]); };

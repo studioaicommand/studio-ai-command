@@ -1,6 +1,6 @@
 // v156: a free trial on a client's own Command, started from Studio's console. Reminders, the banner data,
 // what pauses when it ends (only background AI), Ty's heads-ups, extend / mark paid, and who can see it.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] }, "sb-client.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] } };
 const tg = [];

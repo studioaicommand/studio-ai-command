@@ -1,5 +1,5 @@
 // v30.1: steady safety test: retries when the AI service is busy.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const mk = (id, vertical, kb, knowledge = {}) => ({ id, business_name: kb.clinic_name, vertical, kb, knowledge });
 const DB = { agent_clients: [

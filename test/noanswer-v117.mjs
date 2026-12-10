@@ -1,5 +1,5 @@
 // v117 No-answer email: a missed call becomes one honest email draft (published address only, checked, Ty approves).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }], team_actions: [], team_audit: [], team_usage: [], team_memory: [],

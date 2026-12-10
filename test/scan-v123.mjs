@@ -1,6 +1,6 @@
 // v123 DM Desk scans: your own friends (skips anyone you've already messaged, starts from your own profiles) or new people in an industry (like trauma coaches).
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const TOK = "a".repeat(64), now = () => new Date().toISOString();

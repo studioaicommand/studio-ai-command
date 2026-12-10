@@ -1,6 +1,6 @@
 // v97 No-show awareness: GHL's "SF | Sales | No-Show Recovery" workflow chases missed Free Call / Audit bookings,
 // so Command's rebooker leaves those alone (no double messages) but still handles cancellations.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 // Freeze the clock at 10am Brisbane on a weekday so the rebooker's working-hours check passes.
 const FIXED = Date.parse("2026-11-16T00:00:00Z"); const RealDate = Date;

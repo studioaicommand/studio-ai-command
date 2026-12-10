@@ -1,5 +1,5 @@
 // v30.3: receptionist never gives out a phone number that isn't real.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const mk = (id, vertical, kb, knowledge = {}) => ({ id, business_name: kb.clinic_name, vertical, kb, knowledge });
 const DB = { agent_clients: [

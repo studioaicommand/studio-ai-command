@@ -1,6 +1,6 @@
 // v184 Test Academy: a client's Command reads the client's OWN booking calendars (discovered from their GHL
 // location) and never Studio's calendar IDs; Studio's own Command keeps its calendars.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const STUDIO_IDS = ["tfzrthnax3Ldpncejghq", "letd3kiR8QpsaVL6SXkJ", "HIEyBHL0FJ5rzvGOpLA5"];
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
@@ -16,6 +16,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
     return Response.json([]); }
   if (u.includes("services.leadconnectorhq.com")) {
     ghl.push(u);
+    if (globalThis.__ghl401 && u.includes("/contacts")) return new Response("no", { status: 401 });
     if (/\/calendars\/\?/.test(u)) return Response.json({ calendars: [{ id: "acadIntro01", name: "Intro meditation class", isActive: true }, { id: "acadRetreat2", name: "Retreat info call", isActive: true }, { id: "oldOff", name: "Old", isActive: false }] });
     if (u.includes("/calendars/events")) return Response.json({ events: [] });
     return Response.json({ conversations: [], contacts: [] });
@@ -43,4 +44,10 @@ ghl.length = 0; const env2 = { ...envC, GHL_CALENDAR_ID: "pickedCal9" };
 waits.length = 0; await client.scheduled({ scheduledTime: Date.parse("2026-12-09T03:00:00Z") }, env2, ctx); await Promise.all(waits);
 const evs2 = ghl.filter((u) => u.includes("/calendars/events"));
 assert(evs2.length > 0 && evs2.every((u) => u.includes("pickedCal9")), "A calendar the client picked (GHL_CALENDAR_ID) is used instead");
+// v241 (NICE 1): the health check tests GoHighLevel and counts this Command's own calendars live.
+const hj = async (env) => (await client.fetch(new Request("https://academy.test/api/v1/team/health", { headers: { Authorization: "Bearer academy-key" } }), env, ctx)).json();
+let h = await hj(envC);
+assert(h.ghl_live === true && h.calendars === 2 && h.ghl_calendar === true, "Health: GoHighLevel answers live and the client's 2 calendars are counted (" + JSON.stringify({ ghl_live: h.ghl_live, calendars: h.calendars }) + ")");
+globalThis.__ghl401 = true; h = await hj(envC); globalThis.__ghl401 = false;
+assert(h.ghl_live === false && h.ghl_calendar === false, "Health: a GoHighLevel key that stopped working shows as not working, never a fixed 'fine'");
 console.log("academy calendars: all passed");

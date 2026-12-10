@@ -1,5 +1,5 @@
 // v67: the Web Design Director talks first, builds only the agreed sections, makes photos, keeps THEIR brand colours, reports honestly.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const T = "e".repeat(40);
 const RED = "#b8322e", BEIGE = "#a08a74", COCOA = "#3b3029";

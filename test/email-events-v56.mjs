@@ -19,7 +19,7 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const m=(o.method||"GET").toUpperCa
   return J({})}
  if(u.includes("api.anthropic.com")){calls.ai++;return J({content:[{type:"text",text:"{}"}],stop_reason:"end_turn"})}
  return J({ok:true,result:{}})};
-const w=(await import(process.argv[2]||"/home/claude/w/worker.mjs")).default;
+const w=(await import(process.argv[2]||new URL("../worker.mjs", import.meta.url).pathname)).default;
 const post=async(event,cid)=>{const jobs=[];const r=await w.fetch(new Request("https://studioflowandsystems.app/api/v1/inbox/ghl/"+KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contact_id:cid,full_name:"Test "+cid,email:cid+"@x.com",customData:{contact_id:cid,event}})}),env,{waitUntil(p){jobs.push(p)}});await Promise.all(jobs);return r.json()};
 assert((await post("email_opened","a")).ok,"opened accepted");
 await post("email_opened","a"); await post("email_opened","b"); await post("email_clicked","a");

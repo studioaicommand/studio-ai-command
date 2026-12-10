@@ -1,6 +1,6 @@
 // v82: type your own reply, or tell the team what to change, straight from a Telegram approval card.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_actions: [
   { id: "a1", type: "ghl_sms", title: "Text Jess about Saturday", department: "head_of_sales", status: "pending", params: { contact_id: "c1", message: "Hi Jess, are you free Saturday?" }, created_at: new Date().toISOString() },

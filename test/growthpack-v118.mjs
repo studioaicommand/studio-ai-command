@@ -1,5 +1,5 @@
 // v118 Growth Pack: one page per business, every outreach channel points to it, old demos get one re-approach each.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40), T4 = "d".repeat(40), T5 = "e".repeat(40);

@@ -1,6 +1,6 @@
 // v68: every demo gets its own Art Director concept; style, hero, fonts and flow can't repeat recent demos;
 // photos never repeat on a page, every spot is filled, each is briefed from its section, and Ty's photo rules stick.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const T = "f".repeat(40);
 const SAME = "hero:split-arch, receptionist:chat, features:bento, split:circle, gallery:zoom, cta";

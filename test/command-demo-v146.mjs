@@ -1,6 +1,6 @@
 // v146 /command-demo: a made-up clinic's Command with sample data, all answered in the browser. Plus client copies get
 // the new Home hero on Overview with client numbers (bookings, answered for you), and client-friendly chat suggestions.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], team_actions: [] }; let seq = 0;
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m; if ((m = v.match(/^eq\.(.*)$/))) return String(r[k] ?? "") === m[1]; if (v === "is.true") return r[k] === true; if ((m = v.match(/^gte\.(.*)$/))) return String(r[k] || "") >= m[1]; return true; });

@@ -1,5 +1,5 @@
 // v96 bounce guard: an outreach email is only queued if its domain has a working mail server, isn't a typo and hasn't bounced before.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const P = (id, email, site) => ({ id, business_name: "Clinic " + id, website: "https://" + site, email, email_source_url: "https://" + site + "/contact", vertical: "allied", status: "to_send", email_subject: "A quick idea for your bookings", email_body: "Hi there, I noticed your booking page makes new patients call during work hours. Happy to show a fix.", leak_report: { scan_version: 2 } });
 const DB = { team_settings: [{ key: "email_stats", value: { days: {}, seen: {}, recent: [{ event: "bounced", email: "hello@bounced.com.au" }] } }], team_actions: [], agent_prospects: [P("p1", "info@deadclinic.com.au", "deadclinic.com.au"), P("p2", "info@goodclinic.com.au", "goodclinic.com.au"), P("p3", "hello@bounced.com.au", "bounced.com.au"), P("p4", "info@typo.con", "typo.con")] };

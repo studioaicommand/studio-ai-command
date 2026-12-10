@@ -1,6 +1,6 @@
 // v179 runtime: 40 a day set in the cloud, automatic replies un-marked, refused enrolments retried with clean emails,
 // and one follow-up for a concept email nobody answered.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const now = () => new Date().toISOString();

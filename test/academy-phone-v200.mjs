@@ -3,7 +3,7 @@
 // the owner's approvals: a text back written from the client's own brief and offers, or a "Call back" card for urgent
 // calls. Nothing is sent until the owner approves, nobody who opted out is contacted, nothing mentions Studio or Ty,
 // nothing goes to Ty's chat, and Studio's own Command behaves as before (no follow-up cards).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const seed = (chat) => ({ team_settings: [{ key: "telegram", value: { chat_id: chat } }, { key: "phone_status", value: { ok: true, at: new Date().toISOString() } }] });
 const DBS = { "sb-academy.test": seed(7), "sb-studio.test": seed(9) };

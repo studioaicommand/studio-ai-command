@@ -2,7 +2,7 @@
 // when the site is down, the database is down or the hourly run has stopped. The watch script reads the REAL built
 // worker's /api/v1/instance/health (mocked Supabase); Telegram is mocked. All tokens are fake; nothing leaves this machine.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { execFile } from "node:child_process";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const ROOT = new URL("..", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const FAKE_BOT = "000000:FAKE-health-bot-token-not-real";

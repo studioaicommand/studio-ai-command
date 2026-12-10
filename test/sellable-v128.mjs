@@ -2,7 +2,7 @@
 // called Ty), the DM Desk is its own module and writes as the client, a public Privacy and AI notice, front desk numbers in the
 // Monday report, and an alert when agents suddenly do far more than usual.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://glowlab.example";
 const iso = (ms) => new Date(Date.now() - ms).toISOString();

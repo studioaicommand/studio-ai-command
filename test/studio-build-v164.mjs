@@ -1,6 +1,6 @@
 // v164 Studio builds: the Web Design Director writes a whole hand-made page (like the Playball demo), a critic fixes it,
 // and it's served at /demo/<slug> with the real receptionist, listed under "Studio builds".
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_usage: [], agent_demos: [] };

@@ -1,5 +1,5 @@
 // v238 (backlog 43): when the sign-in lockout state can't be read, code checks are refused, never waved through.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_actions: [], agent_clients: [] };
 const tg = [], ghl = []; let FAIL = false;

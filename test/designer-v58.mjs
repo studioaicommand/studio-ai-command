@@ -1,5 +1,5 @@
 // v58 designer 2: images always show (proxy), AI images fill missing/bad photos, design DNA never repeats, settings stop loading demos.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const TOKEN = "a".repeat(40);
 const spec = { style: "organic", brand: { primary: "#2f5bd8", logo_text: "Sunrise Kids", logo: "https://sunrise.test/logo.png" }, sections: [{ type: "hero", variant: "zoomthrough", title: "Play-based care", images: ["https://sunrise.test/blocked.jpg"] }, { type: "features", variant: "list", title: "Rooms", items: [{ title: "Nursery", text: "x", image: "https://sunrise.test/good.jpg" }, { title: "Kindy", text: "y", image: "https://sunrise.test/tiny.jpg" }] }, { type: "expand", title: "Free Kindy", image: "" }, { type: "cta", title: "Book" }] };

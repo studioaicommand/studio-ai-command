@@ -1,7 +1,7 @@
 // v189 Test Academy: inbox replies and the phone receptionist work from the client's own brief and offers,
 // written for the client's business and handed to the client's owner, with no Studio wording.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
 const sent = [], systems = []; let seq = 0;

@@ -2,7 +2,7 @@
 // the GitHub workflow (proved by GitHub's signed token) pulls the job and delivers the page; Command finishes it.
 // Anything not delivered in time is built by Command itself.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40);

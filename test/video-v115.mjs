@@ -1,5 +1,5 @@
 // v115 Video Coach: a "yes" to the video offer gets Ty a ready-to-record script on Telegram (DM Desk, Check replies, GHL).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const OFFER = "Hey, quick one about your Sunday hours. Your Ryde page says 9am to 5pm but Ashfield says emergency only. I'm Ty, I run Studio Flow & Systems. Want me to send a 2 minute video showing what I mean? No worries if not.";

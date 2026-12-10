@@ -1,5 +1,5 @@
 // v43 gate: a second copy of Command, set up for a client, runs clean in their brand with only their features.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [] };
 const asks = [];

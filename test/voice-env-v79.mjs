@@ -1,6 +1,6 @@
 // v79: Command's live voice and the website Studio AI follow the voice chosen in Command, even when the database address
 // is stored under the older SUPABASS_URL name in Cloudflare (that made Command fall back to the default female voice).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const sent = [];
 globalThis.fetch = async (u, init = {}) => { u = String(u);

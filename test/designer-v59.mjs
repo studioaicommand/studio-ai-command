@@ -1,5 +1,5 @@
 // v59: the Playball standard (finder, quote, founder), delete demos, "more of our work" on every demo.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const T1 = "b".repeat(40), T2 = "c".repeat(40);
 const spec = { style: "playful", brand: { primary: "#2f5bd8", logo_text: "Playball", logo: "https://pb.test/logo.png" }, receptionist_name: "Eli", sections: [{ type: "receptionist", variant: "chat", title: "Ask Eli", items: [{ q: "Where are you?", a: "Buderim." }] }, { type: "hero", title: "Let's play", images: ["https://studioflowandsystems.app/demo/img/0123456789abcdef.webp"] }, { type: "finder", title: "Pick a day", items: [{ title: "Kickers", tab: "2-3 yrs", when: "Sat 8:30", where: "Buderim", spots: 2 }, { title: "Camp", tab: "6-8 yrs", when: "Jan", spots: 0 }] }, { type: "quote", title: "Party quote", sliders: [{ label: "How many kids?", min: 5, max: 30, unit: "kids" }], fields: ["Date"] }, { type: "founder", title: "Hi, I'm Coach Luke", name: "Luke", text: "I started this to get kids moving." }, { type: "cta", title: "Book" }] };

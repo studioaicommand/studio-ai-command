@@ -1,6 +1,6 @@
 // v94: a note typed into "Reply in my words" is never sent to the customer; "reply as me" switches that one conversation to Ty's own voice until they book (every message still waits for Ty).
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }, { key: "inbox", value: { ig: "auto", sms: "approve", fb: "approve", chat: "approve" } }], team_actions: [
   { id: "n1", type: "ghl_reply", title: "Reply to Narelle on Instagram", department: "head_of_sales", status: "pending", params: { contact_id: "ct9", contact_name: "Narelle Walsh", channel: "ig", send_type: "IG", message: "Fair question, I'm Studio Flow's AI assistant", inbound: "Umm I am. Did you think I was using AI?", tg_msg: 555 }, created_at: new Date().toISOString() }], team_audit: [], team_memory: [] };

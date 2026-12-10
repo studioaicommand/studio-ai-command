@@ -1,5 +1,5 @@
 // v142 CEO home: one call gives the Today hero its rings, team status, pipeline and done-for-you feed.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
 const DB = {

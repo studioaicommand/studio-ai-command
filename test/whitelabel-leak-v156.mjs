@@ -1,6 +1,6 @@
 // v156 dry run of a dummy client's Command: a busy day (hourly runs, inbox, approvals, Telegram digest, reminders)
 // and nothing that reaches the client or their customers mentions Studio Flow, Ty, Studio's links or Studio's prices.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const crypto = await import("crypto");
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }, { key: "inbox", value: { sms: "approve", email: "approve", chat: "approve" } }], team_actions: [] };

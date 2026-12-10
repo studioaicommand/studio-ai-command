@@ -1,6 +1,6 @@
 // v46: AI budget guard. Real spend from Anthropic's cost report, warnings, background pause, and plain words
 // (plus one Telegram alert) when Anthropic's own spend limit is hit.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }], team_audit: [], team_usage: [] };
 const tg = [], hits = [];

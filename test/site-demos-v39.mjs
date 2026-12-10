@@ -1,5 +1,5 @@
 // v39: website demos hosted by Command at /demo/<slug>; Telegram alert on real opens only.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }] };
 const tg = [];

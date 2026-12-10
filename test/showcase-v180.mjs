@@ -1,6 +1,6 @@
 // v180 Command showcases: /demo/zen-academy-command serves the real Command app branded for Tom, with sample data, from Studio's own Command,
 // pings Ty on Telegram when it's opened (not on Ty's own views or bots), and client copies never serve it.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_actions: [] }; let seq = 0; const tg = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m; if ((m = v.match(/^eq\.(.*)$/))) return String(r[k] ?? "") === m[1]; if (v === "is.true") return r[k] === true; if ((m = v.match(/^gte\.(.*)$/))) return String(r[k] || "") >= m[1]; return true; });

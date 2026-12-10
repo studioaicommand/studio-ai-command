@@ -1,7 +1,7 @@
 // v187 Test Academy: a hard monthly AI limit. When a client's AI spend passes the hard limit (125% of the fair-use cap,
 // capped at US$100 a month for now), every AI call stops (here: an inbox draft), the owner is told once, and nothing is lost.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
 const sent = [], tg = []; let seq = 0, ai = 0;

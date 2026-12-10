@@ -1,6 +1,6 @@
 // v88 Command Chrome: friends scan to a warm list, warm hellos, and sending an approved batch (paced, exact words, no other sends).
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const TOK = "a".repeat(64), now = () => new Date().toISOString();

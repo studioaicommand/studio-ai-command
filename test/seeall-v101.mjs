@@ -1,5 +1,5 @@
 // v101 Command sees every conversation (hourly safety-net sweep) + Ty-only demo links that never count as the lead.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const NOW = Date.parse("2026-11-16T00:00:00Z"); const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(NOW); } static now() { return NOW; } };

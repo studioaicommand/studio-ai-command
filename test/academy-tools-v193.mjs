@@ -1,7 +1,7 @@
 // v193 Test Academy: a client's AI team is never offered Studio's prospecting/demo tools (and can't run them), and a
 // client email sent before the profile is loaded is never signed as Ty / Studio Flow.
 import fs from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = fs.readFileSync(W, "utf8");
 const grab = (re) => { const m = src.match(re); assert(m, "found " + re); return m[0]; };

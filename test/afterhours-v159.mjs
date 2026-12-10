@@ -1,6 +1,6 @@
 // v159: after-hours check. GHL rings each new lead once (Voice AI Outbound Call on a tag); Command reads the result back
 // and saves it on the lead as a confirmed finding the first message can use. Off until Ty switches it on.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const old = new Date(Date.now() - 30 * 6e4).toISOString();

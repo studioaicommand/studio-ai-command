@@ -1,6 +1,6 @@
 // v144 full audit fixes: background jobs can save their progress, client copies' scheduled shifts talk about the client's
 // own business (not Studio's website or Ty), the CEO home greets the owner by name, and a new client defaults to current prices.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], agent_prospects: [{ id: "p1", business_name: "Harbour Physio", phone: "0400000001", status: "sent", website: "https://harbour.test" }] }; let seq = 0; const asks = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { const m = v.match(/^eq\.(.*)$/); return !m || String(r[k] ?? "") === m[1]; });

@@ -1,6 +1,6 @@
 // v61: free Workers AI for internal jobs (validated, Claude fallback), Claude confirms before any email is deleted, prompt caching.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "mail_rules", value: { rules: [], pitch_filter: true } }], team_usage: [] };
 const asks = [], deletes = []; let claudeKind = "real";

@@ -1,7 +1,7 @@
 // v196 Test Academy: the owner's own offers list (Settings › Offers and prices) reaches every answer: inbox replies,
 // the phone receptionist and the website receptionist. Staff can't see or change it.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
 const sent = [], systems = []; let seq = 0;

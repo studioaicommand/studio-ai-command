@@ -1,6 +1,6 @@
 // Local stand-in for studioflowandsystems.app: the real worker code, mocked upstream services.
 import http from "node:http";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const BOOKED = [];
 export const log = { anthropic: [], ghl: [], tg: [], voice: [], hang: [] };
 const f0 = globalThis.fetch;

@@ -2,7 +2,7 @@
 // builds a streak through the real hourly run, and after 3 runs the client gets a calm heads-up and
 // Studio's console sees the failure (so Ty's 24-hour fix promise can work). A Command that has never
 // used the phone isn't flagged for missing Voice AI scopes.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] };
 const tg = []; let seq = 0, ghlDown = true;

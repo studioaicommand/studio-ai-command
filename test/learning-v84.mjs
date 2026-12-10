@@ -1,5 +1,5 @@
 // v84 learning engine: one rulebook every agent reads, corrections caught and confirmed, memory by relevance, nightly Librarian.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_actions: [], team_audit: [], team_memory: [], team_threads: [], team_messages: [], team_usage: [], team_reports: [] };

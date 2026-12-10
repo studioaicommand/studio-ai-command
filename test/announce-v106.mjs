@@ -1,5 +1,5 @@
 // v106 Update Announcer teaches every agent after a deploy; Ty's own DMs answered in Ty's voice; pilots open to all.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [
   { key: "telegram", value: { chat_id: 42 } },

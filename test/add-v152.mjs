@@ -1,7 +1,7 @@
 // v152 add businesses Ty names himself (a screenshot, a link): no search, straight into the hunt's research, concept, email and approval
 // steps, with a new "Full front desk" pitch. Businesses Ty picks are never dropped for a low score.
 import { readFileSync } from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], team_audit: [], agent_prospects: [{ id: "p0", website: "knowndental.com.au", business_name: "Known Dental" }] }; let seq = 0;
 const val = (r, k) => r[k] == null ? "" : String(r[k]);

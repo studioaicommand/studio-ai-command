@@ -1,6 +1,6 @@
 // v127 security patch: opt-out replies are honoured straight away (Spam Act), scans can't follow/like/message, secrets compared in constant time.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }], team_usage: [], team_audit: [], team_memory: [],
   agent_prospects: [{ id: "p1", business_name: "Midway Dental", ghl_contact_id: "c1", status: "sent" }, { id: "p2", business_name: "Keen Physio", ghl_contact_id: "c2", status: "sent" }],

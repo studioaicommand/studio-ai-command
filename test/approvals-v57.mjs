@@ -1,6 +1,6 @@
 // v57: Telegram Approve answers instantly and runs straight away; daily email limit is editable; held approvals keep their approval.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_actions: [{ id: "a1", type: "owner_task", title: "Call Matty", department: "chief_of_staff", status: "pending", params: {}, created_at: new Date().toISOString() }, { id: "a2", type: "campaign_enrol", title: "Email Helcro", department: "head_of_marketing", status: "pending", params: { email: "x@helcro.test", subject: "Hello there", body: "x".repeat(60) }, result: { held: "Daily limit", approved: true }, created_at: new Date().toISOString() }], studio_command_jobs: [] };
 let seq = 0; const log = [];

@@ -25,7 +25,7 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const m=(o.method||"GET").toUpperCa
  if(u.includes("api.anthropic.com")){{const _s=JSON.parse(o.body).system;if(/QA reviewer/.test(_s))return J({content:[{type:"text",text:"{\"verdict\":\"ok\",\"notes\":\"fine\"}"}],stop_reason:"end_turn"});lastSystem=_s;}return J({content:[{type:"text",text:typeof modelReply==="string"?modelReply:JSON.stringify(modelReply)}],stop_reason:"end_turn"})}
  if(u.includes("api.telegram.org")){tgSent.push(body);return J({ok:true,result:{message_id:900+tgSent.length}})}
  return J({})};
-const w=(await import(process.argv[2]||"/home/claude/w/worker.mjs")).default;
+const w=(await import(process.argv[2]||new URL("../worker.mjs", import.meta.url).pathname)).default;
 const hook=async(b,key=KEY)=>{const jobs=[];const r=await w.fetch(new Request("https://studioflowandsystems.app/api/v1/inbox/ghl/"+key,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}),env,{waitUntil(p){jobs.push(p)}});await Promise.all(jobs);return r};
 const inb=(id,body,type="TYPE_INSTAGRAM",mins=1)=>({id,direction:"inbound",body,messageType:type,dateAdded:new Date(Date.now()-mins*6e4).toISOString()});
 

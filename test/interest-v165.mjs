@@ -1,7 +1,7 @@
 // v165 Build on interest: nothing is built up front for cold leads. When a business opens its Growth Pack (or replies),
 // a Studio-quality concept is built with their own photos, a follow-up email waits for Ty's OK, and Ty is pinged to call.
 // A monthly budget caps it.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const T5 = "e".repeat(40), T1 = "a".repeat(40), T2 = "b".repeat(40), T3 = "c".repeat(40), T4 = "d".repeat(40);

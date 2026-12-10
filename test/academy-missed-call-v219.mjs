@@ -3,7 +3,7 @@
 // The client owner is told once, calmly (never sent to console.anthropic.com, nothing about Ty), the customer's
 // message is kept and drafted once credit is back, the website receptionist stays polite, and Studio's hourly
 // client check tells Ty to top up. Studio's own Command keeps its Anthropic wording.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
 const sent = [], tg = []; let seq = 0, ai = 0, credit = false;

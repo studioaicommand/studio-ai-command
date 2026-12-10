@@ -1,6 +1,6 @@
 // v47 Outreach engine: autopilot settings + warm-up, Google/AI search research, no-website call list,
 // homepage concept per top prospect (reusing the hunt's work), premium email brief, daily ready alert, Outreach today view.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("\u2713", m); };
 const DB = { studio_command_jobs: [], team_settings: [{ key: "telegram", value: { chat_id: 42 } }], agent_demos: [], agent_prospects: [], team_usage: [], team_actions: [], team_audit: [] };
 let seq = 0; const EVENTS = {}; const tgs = [], asks = []; let cands = [];

@@ -1,5 +1,5 @@
 // v105 No main niche: every switched-on industry gets equal weight.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 const ideal = src.slice(src.indexOf("var IDEAL_CLIENT = `"), src.indexOf("`.trim();", src.indexOf("var IDEAL_CLIENT = `")));

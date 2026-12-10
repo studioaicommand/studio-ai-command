@@ -1,6 +1,6 @@
 // v175 Exact cost meter: every Claude call is priced at the exact model's rates (input, output, 5m and 1h cache
 // writes, cache reads, web searches, Haiku's long-prompt rate), tagged with the job, and shown as cost per lead.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const close = (a, b) => Math.abs(a - b) < 1e-9;
 let seq = 0;

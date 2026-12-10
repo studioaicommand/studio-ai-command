@@ -4,7 +4,7 @@
 // with before (and send the reply that fits once Ty approves it on Telegram), skip clients and rule-breaking messages, connect on
 // LinkedIn without a note, and then check replies: read the inbox, draft the answer that's needed and send it once approved.
 import http from "node:http"; import { spawn } from "node:child_process"; import fs from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); cleanup(); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
 const item = (id, channel, name, url, message, step = "warm") => ({ id, channel, step, person_name: name, business_name: name, profile_url: url, message, hook: "", status: "ready", created_at: now, updated_at: now, prospect_id: "p" + id });

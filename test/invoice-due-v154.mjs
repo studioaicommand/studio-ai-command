@@ -1,7 +1,7 @@
 // v154 Invoices are due on receipt by default (Ty: "I don't want invoices to be paid in 7 days"). An old stored default of 7
 // becomes 0; a value Ty saves himself is kept.
 import { readFileSync } from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = readFileSync(W, "utf8");
 const m = src.match(/function moneyCfg\(v\) \{[\s\S]*?\n\}/);

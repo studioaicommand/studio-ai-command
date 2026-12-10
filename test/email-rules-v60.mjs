@@ -1,6 +1,6 @@
 // v60: email rules - Studio AI blocks senders, filters pitches/phishing, sweeps the inbox; clients and prospects are never touched.
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], team_usage: [], team_actions: [] };
 const contacts = { amex: { email: "alerts@amex-secure-help.com", firstName: "American", lastName: "Express", tags: [] }, client: { email: "matty@purelifeforce.com.au", firstName: "American Express", lastName: "Client", tags: ["client"] }, seo: { email: "raj@growthseo.example", firstName: "Raj", tags: [] }, mum: { email: "jess@example.com", firstName: "Jess", tags: [] } };

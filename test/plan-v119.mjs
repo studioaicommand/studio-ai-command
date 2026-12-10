@@ -1,5 +1,5 @@
 // v119 Homepage concept on open + daily plan of attack.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const T1 = "1".repeat(40), T2 = "2".repeat(40);

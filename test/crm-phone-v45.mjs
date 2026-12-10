@@ -1,6 +1,6 @@
 // v45: Studio AI adds/updates contacts, deals and bookings; hands jobs to heads; Phone AI calls land in Command;
 // phone script builder; margins in Client Commands.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }], studio_command_records: [], team_usage: [], team_actions: [], team_audit: [], agent_clients: [{ id: "11111111-1111-1111-1111-111111111111", business_name: "Harbour Physio", vertical: "allied", status: "live", kb: { summary: "Physio clinic in Manly", services: ["Physio", "Clinical pilates"], open_hours: "Mon-Fri 7am-7pm", state: "NSW" }, knowledge: { services_prices: "Initial consult $95", never: "Never diagnose" }, alert_name: "Sam" }] };
 const tg = [], ghl = [], asks = [];

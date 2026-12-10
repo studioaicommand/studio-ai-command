@@ -1,6 +1,6 @@
 // v100 "Try the AI Front Desk": the Upgraded public page (/experience-next) is a live demo of the AI receptionist.
 // Visitors pick an industry and talk as their own customer; the original page and assistant stay as they were.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const oa = [], rt = [];
 globalThis.fetch = async (u, init = {}) => { u = String(u);

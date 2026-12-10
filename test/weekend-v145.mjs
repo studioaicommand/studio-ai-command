@@ -1,5 +1,5 @@
 // v145 Weekends off: Studio's own background AI rests on Saturday and Sunday daytime, then preps Monday from 6pm Sunday.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], agent_prospects: [{ id: "p1", business_name: "Harbour Physio", phone: "0400000001", status: "sent", website: "https://harbour.test", vertical: "allied" }] };
 let seq = 0; const asks = [];

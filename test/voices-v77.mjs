@@ -1,5 +1,5 @@
 // v77: Calm British personality + your own ElevenLabs voices for Command's voice notes, with OpenAI as the safety net.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "1" } }] };
 let elevenOk = true; const calls = [];

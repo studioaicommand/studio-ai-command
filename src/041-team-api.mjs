@@ -817,7 +817,7 @@ async function summary(env) {
   };
 }
 async function health(env) {
-  const out = { ok: Boolean(env.ANTHROPIC_API_KEY), claude: Boolean(env.ANTHROPIC_API_KEY), stripe_write: env.STRIPE_CAN_WRITE === "true", ghl: enabled(env), ghl_calendar: true, calendars: 3, stripe: enabled2(env), web_search: env.ENABLE_WEB_SEARCH === "true" };
+  const out = { ok: Boolean(env.ANTHROPIC_API_KEY), claude: Boolean(env.ANTHROPIC_API_KEY), stripe_write: env.STRIPE_CAN_WRITE === "true", ghl: enabled(env), stripe: enabled2(env), web_search: env.ENABLE_WEB_SEARCH === "true" };
   try {
     await select(env, "team_memory", "limit=1&select=id");
     out.supabase_team_tables = true;
@@ -828,6 +828,12 @@ async function health(env) {
   }
   out.departments = DEPARTMENT_IDS.length;
   out.ai_gateway = Boolean(aigTarget(env)) && Date.now() >= (globalThis.__sfAigDown || 0);
+  // v241 (NICE 1): GoHighLevel and its booking calendars checked live for this Command (its own location and
+  // calendars), not fixed values. A check that can't finish reads as not working, never as fine.
+  const [live, cals] = await Promise.all([sgLive(env, "ghl").catch(() => false), calendarsFor(env).catch(() => [])]);
+  out.ghl_live = !!live;
+  out.calendars = Array.isArray(cals) ? cals.length : 0;
+  out.ghl_calendar = out.ghl_live && out.calendars > 0;
   return out;
 }
 var slim = ({ candidates, ...j }) => ({ ...j, candidates: (candidates || []).map((c) => ({ name: c.business_name, state: c.state })) });

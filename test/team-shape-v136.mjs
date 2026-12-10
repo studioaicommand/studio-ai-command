@@ -1,5 +1,5 @@
 // v136 simpler team: Command, Sales and Clients lead with one score each; the rest is a quiet back office.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const fs = await import("node:fs");
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 globalThis.fetch = async (u, init = {}) => { u = String(u); if (u.includes("sb.test/rest/v1/")) return Response.json([]); return Response.json({}); };

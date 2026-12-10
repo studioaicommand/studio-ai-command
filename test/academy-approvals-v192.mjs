@@ -1,7 +1,7 @@
 // v192 Test Academy approvals: approve (with the owner's edits), skip with a note, bad data, and Telegram down.
 // Nothing reaches the customer without an approval; an edit is what gets sent; a broken card fails cleanly; when
 // Telegram is down the Inbox still lists and approves everything.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }], team_actions: [], team_memory: [] };
 const sent = []; let seq = 0, tgCalls = 0;

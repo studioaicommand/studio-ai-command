@@ -1,7 +1,7 @@
 const assert=(c,m)=>{if(!c){console.error("FAIL:",m);process.exit(1)}console.log("✓",m)};
 const SETTINGS=[{key:"offer",value:{pilot_price:497,monthly:597,pilot_price_voice:697,monthly_voice:797,payment_link:"https://buy.stripe.com/8x214oggZ72I5ENboOeZ204",payment_link_voice:"https://buy.stripe.com/8x24gAe8Rcn20ktakKeZ205"},updated_at:"2026-11-04T00:00:00Z"},{key:"offer_catalog",value:{published:true,headline:"Smarter reception. Better websites.",intro:"AI receptionists, done-for-you websites and connected packages for established businesses.",items:{chat:{title:"AI receptionist · website chat",description:"Help website visitors get answers and find the right next step, including when the front desk is busy.",enabled:true}}},updated_at:"2026-11-04T00:00:00Z"}];
 globalThis.fetch=async(u)=>{u=String(u);if(u.includes("sb.test"))return Response.json(u.includes("team_settings")?SETTINGS:[]);return Response.json({})};
-const w=(await import(process.argv[2]||"/home/claude/w/worker.mjs")).default;
+const w=(await import(process.argv[2]||new URL("../worker.mjs", import.meta.url).pathname)).default;
 const env={SUPABASE_URL:"https://sb.test",SUPABASE_SECRET_KEY:"s"};
 let r=await w.fetch(new Request("https://studioflowandsystems.app/offers"),env,{waitUntil(){}});const h=await r.text();
 assert(r.status===200,"Offers page loads ("+r.status+")");

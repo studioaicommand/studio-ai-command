@@ -1,6 +1,6 @@
 // v70: a client copy never shows or says what the AI costs to run (AI usage is included in their plan).
 // Studio sees cost + margin per client and sets a hidden fair-use cap; at 80% Ty gets a nudge, at 100% background AI pauses.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
 const DB = { team_settings: [{ key: "instance", value: { business_name: "Glow Lab Skin Clinic", product_name: "Glow Lab Command", owner_first: "Sarah", industry: "skin clinic", colours: { primary: "#a0766a" }, modules: {} } }],

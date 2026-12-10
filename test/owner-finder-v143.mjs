@@ -1,5 +1,5 @@
 // v143 Owner finder: demo openers get their owner's name found first, and the call list says who to ask for.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const T1 = "a".repeat(40), T2 = "b".repeat(40);
 const DB = {

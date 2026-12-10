@@ -1,5 +1,5 @@
 // v120 The calls log and business timeline reflect the Growth Pack approach.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 assert(/Send their Growth Pack while you talk/.test(src) && /Open Growth Pack/.test(src) && /Copy pack link/.test(src) && /Growth Pack ready/.test(src) && !/Open demo<|Draft demo email|Send demo now|demo ready<\/span>/.test(src), "Call cards: Growth Pack buttons, chip and email box (old demo labels gone)");

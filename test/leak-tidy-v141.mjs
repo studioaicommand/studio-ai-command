@@ -1,5 +1,5 @@
 // v141 the AI checks every saved leak report's business type and fixes the wording and estimate to fit.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { agent_prospects: [
   { id: "p1", business_name: "Miles Real Estate", website: "https://milesre.com.au", vertical: "allied", leak_report: { scan_version: 2, vertical: "allied", estimate: { missed_per_month: [4, 8], monthly_aud: [380, 760], value_per: 95, unit: "new patient (first visit)" }, checks: [] } },

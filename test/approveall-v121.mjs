@@ -1,5 +1,5 @@
 // v121 One tap on Telegram approves every Growth Pack email waiting.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_audit: [], team_memory: [], team_usage: [], studio_command_jobs: [],

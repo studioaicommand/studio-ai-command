@@ -2,7 +2,7 @@
 // the "website + front desk + CRM + automatic Google reviews" email for Ty's approval; and the cold-email pitch switch
 // (Growth Pack or Studio Command with the live demo).
 import { readFileSync } from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 // v176: run with the v151 behaviour (no review minimum, no brand checks, concepts up front) so it still covers that path.
 const DB = { team_settings: [{ key: "nosite", value: { preset_v176: true, min_reviews: 0, min_rating: 0, brand_checks: 0, exclude: [] } }, { key: "studio_build_budget", value: { on_interest: false, builder: "api", monthly_aud: 50, spent: {} } }], team_actions: [], agent_prospects: [], team_memory: [], team_audit: [], team_usage: [] }; let seq = 0;

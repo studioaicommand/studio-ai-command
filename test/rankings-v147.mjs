@@ -1,7 +1,7 @@
 // v147 Google rankings: track businesses on Google and Google Maps (DataForSEO), real Search Console numbers,
 // a quick rank check on call cards, a monthly spend cap, and a Studio AI tool.
 import { generateKeyPairSync } from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], agent_prospects: [{ id: "p1", business_name: "Harbour Physio", phone: "0400000001", status: "sent", website: "https://www.harbourphysio.com.au", vertical: "allied", location: "Noosa Heads QLD", score: 80 }] };
 let seq = 0; const dfs = []; let gscCalls = 0;

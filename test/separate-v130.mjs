@@ -1,5 +1,5 @@
 // v130: white-label clients are always separate, and their AI team never gets Studio's brief or prices.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [] };
 const asks = [];

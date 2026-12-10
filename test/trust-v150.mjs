@@ -1,7 +1,7 @@
 // v150 Trust pack: privacy policy wording for automated decisions (from 10 Dec 2026), written from what this Command
 // actually does, plus one-click export of everything Command stores (never logins or keys), owner only.
 import { readFileSync } from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], team_actions: [], studio_command_records: [], team_audit: [], team_memory: [], team_usage: [], agent_prospects: [] }; let seq = 0;
 const val = (r, k) => r[k] == null ? "" : String(r[k]);

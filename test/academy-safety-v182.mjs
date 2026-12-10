@@ -1,7 +1,7 @@
 // v182 Test Academy safety: on a client copy, approving 10 drafts in a row never switches on auto-sending, and nothing
 // is batched or delayed into a decision list unless the client opts in; the client can't turn its copy into Studio's;
 // a client copy whose profile can't be read stays a client copy (fails closed); autopilot never sends overnight.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] };
 const tg = [], sent = []; let seq = 0;

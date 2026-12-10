@@ -1,5 +1,5 @@
 // v29 safety test: the grader sees the owner's knowledge, so correct answers from it pass.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const KF = "hours";
 const DB = { agent_clients: [{ id: "c1", business_name: "Bare Beauty", vertical: "service", kb: { clinic_name: "Bare Beauty Brisbane", clinic_type: "beauty salon" }, knowledge: { [KF]: "Open Mon to Fri 9am to 5pm. Parking on Elm St. Book online at https://book.example.com" } }], team_settings: [] };

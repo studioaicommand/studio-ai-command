@@ -1,5 +1,5 @@
 // v112 Command can open its own status pages (system_check) instead of saying "I can't open the hourly run page".
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }, { key: "release_state", value: { done: [104, 105, 106, 107, 108, 111], at: "2026-11-15T11:45:00Z" } }], team_usage: [], team_actions: [], team_messages: [] };

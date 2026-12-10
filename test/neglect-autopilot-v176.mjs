@@ -2,7 +2,7 @@
 // ranked; quiet ones and ruled-out niches left out; branding judged from a real screenshot; no concept up front.
 // (2) Autopilot levels: 10 approvals in a row unchanged → that kind sends on its own after a delay; an edit puts it
 // back. Decision list: non-urgent approvals gathered into one Telegram message.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const now = () => new Date().toISOString();

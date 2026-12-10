@@ -2,7 +2,7 @@
 // (speech) are written to the client's own usage, count toward its AI allowance, and stop at the hard monthly limit
 // with a plain message (no OpenAI call goes out). Studio's own Command is metered too but never hard-stopped, and
 // one Command's voice use never lands in another's database. All OpenAI, Telegram and Supabase calls are mocked.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = () => new Date().toISOString();
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };

@@ -1,5 +1,5 @@
 // v137 Task doer: the AI does the to-dos it left on Ty's list, marks them done, and tells Ty what it did.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const fs = await import("node:fs");
 const src = fs.readFileSync(W, "utf8");

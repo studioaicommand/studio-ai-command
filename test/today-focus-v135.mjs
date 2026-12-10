@@ -1,6 +1,6 @@
 // v135 Today focus: the owner opens Command and sees only today's few actions, warm (demo viewed) calls first;
 // the full list, numbers and warnings are folded under "Everything else".
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const tokA = "a".repeat(40), tokB = "b".repeat(40);
 const P = (id, name, extra = {}) => ({ id, business_name: name, phone: "0400 000 00" + id.slice(-1), status: "sent", vertical: "allied", score: 50, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", ...extra });

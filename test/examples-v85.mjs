@@ -1,5 +1,5 @@
 // v85 learning from examples (approved, edited, turned down, DMs sent) and meaning-based memory search.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const now = () => new Date().toISOString();

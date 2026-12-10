@@ -1,6 +1,6 @@
 // v36: multi-industry outreach. Ty switches industries on/off; hunts target the furthest-behind switched-on industry
 // with that industry's fit rules; trades businesses are no longer thrown out as "not a clinic".
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], agent_prospects: [
   { id: "p1", business_name: "Allied A", vertical: "allied", website: "a.com.au", created_at: new Date().toISOString() },

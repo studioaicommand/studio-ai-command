@@ -1,5 +1,5 @@
 // (v62 copy of the v33 harness) v33: Money: P&L, per-client profit, drafting + sending branded GHL invoices, monthly autopilot.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
 let seq = 0;

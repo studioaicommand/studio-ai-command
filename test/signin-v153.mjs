@@ -1,7 +1,7 @@
 // v153 Logins stay: sign in once in a normal (not automated) Chrome window on Command Chrome's profile, saved with the Mac's Keychain.
 let AG = "8";
 import crypto from "node:crypto";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const TOK = "a".repeat(64), now = () => new Date().toISOString();
@@ -52,7 +52,7 @@ r = await w.fetch(new Request(O + "/api/v1/link/signin", { method: "POST", heade
 assert(r.status === 401, "Only Ty's own helper can report");
 AG = "6"; r = await agent("next");
 assert(r.update === true, "Older helpers update themselves to v7 first");
-const ag = fs.readFileSync("/home/claude/w/link-agent.mjs", "utf8");
+const ag = fs.readFileSync(new URL("../link-agent.mjs", import.meta.url).pathname, "utf8");
 assert(/ignoreDefaultArgs: \['--use-mock-keychain', '--password-store=basic'\]/.test(ag), "Command Chrome keeps logins locked with the Mac's real Keychain, not Playwright's stand-in key");
 assert(!/AutomationControlled|navigator\.webdriver/.test(ag) && /--enable-automation/.test(ag) === false, "It doesn't hide that it's automated (the sign-in window is a normal Chrome instead)");
 assert(/'-na', 'Google Chrome', '--args'/.test(ag) && /--user-data-dir=' \+ PROFILE/.test(ag) && /while \(chromeOpen\(\)/.test(ag), "The sign-in window uses the same profile, and the helper waits until Ty closes it");

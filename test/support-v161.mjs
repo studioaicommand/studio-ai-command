@@ -1,6 +1,6 @@
 // v161: Sub-account care step 2 - support inbox. The AI investigates a client's sub-account read-only and reports
 // cause, evidence, fix and a draft reply; the reply only goes out when Ty approves it.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 let seq = 0;
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: "42" } }], team_audit: [], team_actions: [] };

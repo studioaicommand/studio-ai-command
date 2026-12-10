@@ -1,5 +1,5 @@
 // v32: client book API: receptionist clients merged, products saved, upsells, Command checklist.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
 const DB = { team_settings: [], agent_clients: [{ id: "c1", business_name: "Pure Life Force", website: "https://purelifeforce.com.au", vertical: "allied", status: "live", plan_monthly: 297, pilot_price: 497, paid_at: now, kb: { clinic_type: "men's coaching", services: [{ name: "coaching program" }] }, checklist: {} }], client_conversations: [], team_audit: [] };

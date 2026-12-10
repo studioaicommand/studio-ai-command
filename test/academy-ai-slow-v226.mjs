@@ -2,7 +2,7 @@
 // Every Claude call has a time limit (AI_TIMEOUT_MS) and one calm retry on 529/overloaded. A hung AI never hangs
 // the inbox, the website receptionist or Command chat: the owner gets "The AI is slow right now", the customer's
 // message is kept for the next sweep, nothing is sent, and a timeout is never retried (no doubled wait).
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] } };
 const sent = [], tg = []; let seq = 0, ai = 0, mode = "ok", overloads = 0;

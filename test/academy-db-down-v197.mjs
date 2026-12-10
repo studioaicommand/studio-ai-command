@@ -3,7 +3,7 @@
 // the owner gets one urgent, calm alert through the chat remembered from a healthy run (or ALERT_CHAT_ID), it
 // repeats only every 6 hours, and a "back" message follows. Studio gets the technical version. One Command never
 // learns another Command's chat.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-other.test": { team_settings: [] }, "sb-studio.test": { team_settings: [] } };
 const down = new Set();

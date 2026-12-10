@@ -1,5 +1,5 @@
 // v111 Reliable hourly run: time limit per job, client jobs first, budget, alerts on repeated failures, /cron-health.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 const grab = (name) => { const i = src.indexOf("function " + name + "("); let d = 0, j = src.indexOf(") {\n", i) + 2; for (let k = j; k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}") { d--; if (!d) return src.slice(i, k + 1); } } };

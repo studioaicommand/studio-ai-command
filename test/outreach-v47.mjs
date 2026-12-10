@@ -1,6 +1,6 @@
 // v47 Outreach engine: autopilot settings + warm-up, Google/AI search research, no-website call list,
 // homepage concept per top prospect (reusing the hunt's work), premium email brief, daily ready alert, Outreach today view.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("\u2713", m); };
 // v165: this test covers the up-front concept build, which now only runs with "build on interest" switched off.
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }, { key: "studio_build_budget", value: { on_interest: false, monthly_aud: 50, spent: {} } }], agent_demos: [], agent_prospects: [], team_usage: [], team_actions: [], team_audit: [] };

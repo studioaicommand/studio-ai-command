@@ -1,6 +1,6 @@
 // v69 button audit: Today can't crash on an untitled approval, client copies show THEIR name/colours (never Studio's logo),
 // no dead nav links or empty buttons, dialogs close on navigation, approvals say what they are.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_actions: [{ id: "a1", type: "ghl_task", status: "pending", params: {}, created_at: "2026-11-01T00:00:00Z" }, { id: "a2", type: "ghl_email", status: "pending", title: "Email Jo", params: {}, created_at: "2026-11-01T00:00:00Z" }], team_settings: [] };
 globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.method || "GET").toUpperCase();

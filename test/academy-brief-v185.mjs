@@ -1,6 +1,6 @@
 // v185 Test Academy: the client's morning brief is about their business (bookings today, messages, replies waiting,
 // tasks), addressed to the owner, with none of Studio's outreach, call lists, demos, hunts or Ty.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const STUDIO_IDS = ["tfzrthnax3Ldpncejghq", "letd3kiR8QpsaVL6SXkJ", "HIEyBHL0FJ5rzvGOpLA5"];
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };

@@ -2,7 +2,7 @@
 // against what it costs, on client copies and on Studio's own Command. Shown on Home, its own screen, the Monday report,
 // a monthly report on the 1st, the fleet console, and as a Studio AI tool. Money stays owner-only.
 import { readFileSync } from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [], team_actions: [], studio_command_records: [], team_usage: [], agent_demos: [], team_reports: [], team_audit: [] }; let seq = 0; const tg = [];
 const val = (r, k) => { const v = k.includes("->>") ? (r[k.split("->>")[0]] || {})[k.split("->>")[1]] : r[k]; return v == null ? "" : String(v); };

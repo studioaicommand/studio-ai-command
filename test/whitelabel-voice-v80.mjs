@@ -1,5 +1,5 @@
 // v80: client copies get the same voices and personalities, but never the "Jarvis" name.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "instance", value: { business_name: "Glow Lab Skin Clinic", product_name: "Glow Lab Command", owner_first: "Sarah", modules: {} } }] };
 globalThis.fetch = async (u) => { u = String(u); if (u.includes("sb.test/rest/v1/")) { const q = decodeURIComponent(u.split("?")[1] || ""); const key = (q.match(/key=eq\.([^&]+)/) || [])[1]; return Response.json(key ? DB.team_settings.filter((r) => r.key === key) : []); } return Response.json({}); };

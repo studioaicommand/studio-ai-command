@@ -1,5 +1,5 @@
 // v35: two-step login. Key alone is refused; key + code from Telegram/SMS gives a signed session cookie.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_actions: [], agent_clients: [] };
 const tg = [], ghl = [];

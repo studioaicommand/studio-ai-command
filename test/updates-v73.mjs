@@ -1,5 +1,5 @@
 // v73: no OpenAI model that has been or is about to be switched off. Every swap can be overridden from Cloudflare variables.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 assert(!/"gpt-image-1"/.test(src) && /WSD_IMG_MODELS = \["gpt-image-2\.6-flare", "gpt-image-2\.5-flare"\]/.test(src), "Website demo photos use current image models (gpt-image-1 was shut down 23 Oct 2026)");

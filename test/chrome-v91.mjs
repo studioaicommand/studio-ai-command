@@ -1,7 +1,7 @@
 // v91 Command Link 3, end to end: the real Command Link agent drives a real (headless) Chromium against a test site,
 // position clicks on a page builder, typing where the cursor is, tabs, the visible pointer, and the Send guard.
 import http from "node:http"; import { spawn } from "node:child_process"; import fs from "node:fs";
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); cleanup(); process.exit(1); } console.log("✓", m); };
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_usage: [], team_actions: [] };
 let seq = 0; const FLOW = {}; const tgs = [], asks = [];

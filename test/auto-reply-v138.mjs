@@ -1,5 +1,5 @@
 // v138 automatic replies (out of office, "we'll get back to you") are never answered and never count as a reply.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 const a = src.indexOf("var AUTO_REPLY_RES"), b = src.indexOf("async function checkReplies");

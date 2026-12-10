@@ -52,7 +52,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
     if (m === "POST") { for (const r of [].concat(body)) { const i = t.findIndex((x) => r.key && x.key === r.key); if (i >= 0) t[i] = { ...t[i], ...r }; else t.push(r); } return Response.json([].concat(body)); }
     return Response.json([]); }
   return Response.json({}); };
-const w = (await import(process.argv[2] || "/home/claude/w/worker.mjs")).default;
+const w = (await import(process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname)).default;
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "k", SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "s", ANTHROPIC_API_KEY: "a", INSTANCE_MODE: "client" };
 const O = "https://harbour-physio.studioflowandsystems.app";
 const up = await w.fetch(new Request(O + "/api/v1/team/instance/asset", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer k" }, body: JSON.stringify(uploads[0]) }), env, { waitUntil() {} });

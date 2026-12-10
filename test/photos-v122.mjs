@@ -1,5 +1,5 @@
 // v122 Web designer photos: journey steps and image cards get real photos, and "Done" only when they really landed.
-const W = process.argv[2] || "/home/claude/w/worker.mjs";
+const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const O = "https://studioflowandsystems.app";
 const T = "9".repeat(40);
