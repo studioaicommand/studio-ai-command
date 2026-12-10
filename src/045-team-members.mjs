@@ -141,19 +141,19 @@ function memAllowed(role, p, m) {
   // v160 client sub-account tokens and health: owner only
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   if (role === "support") {
-    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|sources)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (m === "DELETE") return false;
     if (team != null && /^\/(actions|instance|settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|book|clients|demo-followups)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
   if (role === "manager") {
-    if (team != null && /^\/(money|costs|mission|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|sources)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (team != null && /^\/(settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|instance)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
-  if (team != null && /^\/(money|costs|mission|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
+  if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|sources)(\/|$)/.test(team)) return false;
   if (!write) return true;
   if (/^\/api\/v1\/operator\/(chat|voice|tool)$/.test(p)) return true;
   return team != null && /^\/(website-demos|demos\/build|analyse|scan|rescan|business|chat|threads)(\/|$)/.test(team);
@@ -548,6 +548,7 @@ async function instBrief(env, i) {
     raw.brief ? "\nWHAT THE BUSINESS DOES (from the owner)\n" + String(raw.brief).slice(0, 3000) : "",
     svc.length ? "\nSERVICES (from their website)\n" + svc.join("\n") : "",
     faqs.length ? "\nCOMMON QUESTIONS (from their website)\n" + faqs.join("\n") : "",
+    typeof bizBriefBlock === "function" ? bizBriefBlock(await bizUpdates(env).catch(() => [])) : "",
     offers194.length ? "\nOFFERS AND PRICES (from the owner: these are the current offers and prices, and they win over anything else)\n" + offers194.map((o) => "- " + [o.name, o.price, o.who, o.details, o.link].filter(Boolean).join(" · ").slice(0, 400)).join("\n") : "",
     `\nThis is ${i.business_name}'s own private Command. It is not Studio Flow & Systems. Never offer or quote websites, AI receptionists, Command plans or any other Studio Flow product or price unless ${i.business_name} sells it. If you don't know a price or detail, say so and ask the owner.`].filter(Boolean).join("\n");
   let ch = ""; try { ch = globalThis.__SF_INST_CHARTER ? globalThis.__SF_INST_CHARTER({ ...raw, business_name: i.business_name, product_name: i.product_name, owner_name: i.owner_name, owner_first: i.owner_first }) : ""; } catch {}

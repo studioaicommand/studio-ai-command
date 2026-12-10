@@ -432,6 +432,20 @@ var TOOL_DEFS = {
     description: "Have the marketing team find businesses on social media and write more unique DMs into Ty's queue now (up to 25), or with channel linkedin_connections, find decision makers at businesses that need us and queue LinkedIn connection requests. Ty still sends each one himself.",
     input_schema: { type: "object", properties: { count: { type: "integer", description: "How many (1-25, default 10)." }, channel: { type: "string", enum: ["dms", "linkedin_connections"] } } }
   },
+  propose_business_update: {
+    description: "The owner told you about a change to the business: new or holiday hours, a closure, a new or removed service, a price change, a special, a staff change, anything customers should be told. Write it as one clear fact customers can rely on, with dates when it's temporary. It goes to the owner to approve (with a preview); once approved, the inbox replies, the website receptionist and the AI team all use it straight away, and a temporary one expires by itself. Use this instead of a to-do whenever the owner says something about the business has changed.",
+    input_schema: {
+      type: "object",
+      properties: {
+        fact: { type: "string", description: "One or two sentences customers can rely on, e.g. 'Closed from 24 December to 2 January. Back on 3 January at 9am.'" },
+        kind: { type: "string", enum: ["hours", "closure", "service", "price", "special", "team", "other"] },
+        starts: { type: "string", description: "YYYY-MM-DD when customers should start being told (today if now). Optional." },
+        ends: { type: "string", description: "YYYY-MM-DD after which it no longer applies (for temporary changes). Leave out for permanent ones." },
+        reason: { type: "string", description: "What the owner said, briefly." }
+      },
+      required: ["fact", "kind", "reason"]
+    }
+  },
   propose_owner_task: {
     description: "Put a to-do on Ty's list. ONLY for things Ty must do in person: a phone call he makes, a decision only he can make, a login or password, money. NEVER for checking GHL, a contact, its history or tags, a website, an email address or a campaign: do those yourself with your tools (Ty is overwhelmed by homework). One short title; for a call include business, phone and why now.",
     input_schema: {
@@ -3763,6 +3777,7 @@ var ACTION_TYPES = {
   propose_ghl_opportunity_status: "ghl_opportunity_status",
   propose_stripe_draft_invoice: "stripe_draft_invoice",
   propose_owner_task: "owner_task",
+  propose_business_update: "business_update",
   propose_leak_test: "leak_test",
   propose_outreach_email: "outreach_email",
   propose_campaign_enrol: "campaign_enrol",
@@ -3775,6 +3790,8 @@ var ACTION_TYPES = {
 function actionTitle(type, p) {
   const who = p.contact_name || p.customer_name || p.customer_email || p.opportunity_name || "";
   switch (type) {
+    case "business_update":
+      return "Tell customers: " + String(p.fact || "").slice(0, 160) + (p.ends ? " (until " + p.ends + ")" : "");
     case "ghl_email":
       return `Email ${who}: \u201C${p.subject}\u201D`;
     case "ghl_sms":

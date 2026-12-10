@@ -15,7 +15,7 @@ var DEPARTMENTS = {
     icon: "\u25CE",
     color: "#5aa2ff",
     tagline: "Runs the team, briefs you daily, routes every request",
-    tools: [...CORE, ...LEADS, ...GHL_READ, ...STRIPE_READ, ...CONTACT_ACTIONS, "propose_ghl_opportunity_status", "propose_ghl_contact_delete", "propose_owner_task", "analyse_website", "acquisition_costs", "outreach_snapshot", "call_list", ...CONSULT],
+    tools: [...CORE, ...LEADS, ...GHL_READ, ...STRIPE_READ, ...CONTACT_ACTIONS, "propose_ghl_opportunity_status", "propose_ghl_contact_delete", "propose_owner_task", "propose_business_update", "analyse_website", "acquisition_costs", "outreach_snapshot", "call_list", ...CONSULT],
     webSearch: true,
     playbook: `
 MISSION

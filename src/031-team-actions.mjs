@@ -95,6 +95,8 @@ async function execute(env, type, p) {
     }
     case "owner_task":
       return { ok: true, note: "Marked done" };
+    case "business_update":
+      return bizUpdateApply(env, p);
     case "browser_step":
       return { ok: true, note: "Approved: Command does this step in the Command Chrome window now." };
     case "dm_reply":
