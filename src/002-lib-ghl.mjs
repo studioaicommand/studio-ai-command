@@ -29,22 +29,57 @@ __export(ghl_exports, {
 });
 var fmtBne = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : String(iso || "?"); };
 var GHL = "https://services.leadconnectorhq.com";
+// v215: every GoHighLevel call has a time limit, and short-lived trouble is retried (SHOULD 5b).
+// A 429 means GHL turned the request away (nothing was done), so any call is retried up to twice,
+// honouring Retry-After (max 2s). Timeouts, network errors and 5xx are retried once for reads only
+// (GET and contact searches): a message send or any other write that may have gone through is never
+// repeated, so nobody gets a message twice. When one GHL account keeps failing, retries pause for 60
+// seconds for that account only (another client's account still gets its retry).
+var GHL_TROUBLE = {};
+var GHL_TROUBLE_MS = 6e4;
+var ghlWait = (ms) => new Promise((r) => setTimeout(r, ms));
+function ghlRetryDelay(res, attempt) {
+  const ra = Number(res && res.headers && res.headers.get && res.headers.get("retry-after"));
+  if (ra > 0) return Math.min(ra * 1000, 2000);
+  return 250 * attempt;
+}
 async function req(env, method, path, body, version = "2021-07-28") {
   body = tyStrip(body);
   if (path === "/conversations/messages" && body && typeof body === "object" && typeof instGet === "function") { const i128 = await instGet(env).catch(() => null); if (i128 && i128.custom) { body = { ...body }; for (const k of ["subject", "html", "message"]) if (typeof body[k] === "string") body[k] = instRewriteOut(body[k], i128); } }
-  const res = await fetch(`${GHL}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${env.GHL_TOKEN}`,
-      Version: version,
-      "Content-Type": "application/json",
-      Accept: "application/json"
-    },
-    body: body ? JSON.stringify(body) : void 0
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`GHL ${method} ${path.split("?")[0]} ${res.status}: ${JSON.stringify(data).slice(0, 300)}`);
-  return data;
+  const where = path.split("?")[0];
+  const read = method === "GET" || (method === "POST" && /^\/contacts\/search(\/|$)/.test(where));
+  const key = String(env.GHL_LOCATION_ID || "") + "|" + String(env.GHL_TOKEN || "").slice(-6);
+  const limitMs = Math.max(1, Number(env.GHL_TIMEOUT_MS) || 2e4);
+  const troubled = () => (GHL_TROUBLE[key] || 0) > Date.now();
+  const headers = {
+    Authorization: `Bearer ${env.GHL_TOKEN}`,
+    Version: version,
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  };
+  const payload = body ? JSON.stringify(body) : void 0;
+  for (let attempt = 1; ; attempt++) {
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), limitMs) : null;
+    let res, err;
+    try {
+      res = await fetch(`${GHL}${path}`, { method, headers, body: payload, ...ac ? { signal: ac.signal } : {} });
+    } catch (x) {
+      err = ac && ac.signal.aborted ? new Error(`GHL ${method} ${where} timed out after ${Math.round(limitMs / 1000)}s`) : x;
+    } finally { if (timer) clearTimeout(timer); }
+    const busy = !!res && res.status === 429;
+    const flaky = !!err || (!!res && res.status >= 500);
+    const again = !troubled() && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
+    if (again) { await ghlWait(ghlRetryDelay(res, attempt)); continue; }
+    if (err) { if (read || attempt > 1) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS; throw err; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (busy || flaky) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS;
+      throw new Error(`GHL ${method} ${where} ${res.status}: ${JSON.stringify(data).slice(0, 300)}`);
+    }
+    if (attempt > 1) delete GHL_TROUBLE[key];
+    return data;
+  }
 }
 var enabled = (env) => Boolean(env.GHL_TOKEN && env.GHL_LOCATION_ID);
 var q = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== void 0 && v !== null && v !== "")).toString();

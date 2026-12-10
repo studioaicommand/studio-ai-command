@@ -50,8 +50,9 @@ const code = "SFC1." + Buffer.from(JSON.stringify({ h: "https://academy.test", t
 assert((await S("/api/v1/team/fleet/add", { code })).j.ok, "Studio is connected to Test Academy's Command");
 
 const seenNow = () => (DB.team_settings.find((r) => r.key === "inbox_sweep") || {}).value?.seen?.cv1;
-// 1. GoHighLevel fails once: the message is kept, and the next sweep drafts it
-ghlDown = 1; tg.length = 0;
+// 1. GoHighLevel fails for one sweep: the message is kept, and the next sweep drafts it
+// (v215: a single failed read is retried once inside the same call, so "fails for one sweep" is two failures in a row)
+ghlDown = 2; tg.length = 0;
 const s1 = await C("/api/v1/team/inbox-sweep", { force: true });
 assert(!drafts().length, "No draft while GoHighLevel is failing");
 assert(!seenNow(), "The customer's message is kept for the next sweep, not marked done");

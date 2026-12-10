@@ -63,6 +63,10 @@ fl.items.push({ ...fl.items[0], id: "down1", host: "https://down.test", business
 const kept3 = DBS["sb-studio.test"].team_settings.find((r) => r.key === "fleet_fair_use_alerts").value; kept3.checked_at = new Date(Date.now() - 7 * 36e5).toISOString();
 tg.length = 0;
 await cron(studio, envS);
+// v214: one failed hourly check isn't an outage; Ty is told after two in a row
+assert(!tg.some((t) => /Harbour Physio's Command isn't answering/.test(t)), "One failed check alone doesn't alert Ty (v214)");
+DBS["sb-studio.test"].team_settings.find((r) => r.key === "fleet_fair_use_alerts").value.checked_at = new Date(Date.now() - 7 * 36e5).toISOString();
+await cron(studio, envS);
 assert(tg.some((t) => /Harbour Physio's Command isn't answering/.test(t)), "Ty is told when a client's Command isn't answering");
 fl.items.pop();
 
