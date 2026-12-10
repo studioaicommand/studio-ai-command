@@ -108,8 +108,8 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
-2. **IN PROGRESS (chat)** Rate limits per client and not per data centre. `src/045-team-members.mjs:1101-1110`.
-3. **IN PROGRESS (chat)** Strip Studio showcase, brief and calendar data out of client builds. `src/065-command-showcases.mjs`, `src/006-config.mjs`.
+2. **DONE v241** (the quick per-IP limits are now counted per Command web address, so one client's busy traffic never blocks another's visitors; the limits that protect money were already per client in each Command's own database and hold across data centres: receptionist chats a day, sessions, sign-in lockouts, the monthly AI limit; test/security-v71.mjs) Rate limits per client and not per data centre. `src/045-team-members.mjs:1101-1110`.
+3. **DONE v241** (scripts/client-build.mjs: every client gets a client build without prospect showcases, other clients' website demos, Studio's calendars and ideal-client notes, 247 KB lighter, same version stamp; build.py writes worker-client.mjs, Update all clients always sends it, the kit converts Studio's copy or stops; Studio's website assistant and public trial are Studio-only; test/client-build-v241.mjs) Strip Studio showcase, brief and calendar data out of client builds. `src/065-command-showcases.mjs`, `src/006-config.mjs`.
 4. **DONE** Fix kit doc mismatches (22 vs 27 tables, 11 vs 13 steps, Desktop paths). `kit/HOW TO SET UP A CLIENT.txt`.
 5. **DONE** "Update all clients": pick the canary explicitly, not any name with "test".
 7. Found v232: Workers AI text answers (FREE_AI_MODEL in the team API) and memory embeddings (`@cf/baai/bge-base-en-v1.5`, `src/036-team-runner.mjs`) run through env.AI.run and aren't metered or stopped at the hard limit. Cost is tiny (Cloudflare's free tier covers most of it), so NICE; wrap them with meterRunVoice's pattern if a client's Cloudflare bill ever shows it. `src/034-team-tools.mjs:3069`.

@@ -64,7 +64,9 @@ export async function run(o = {}) {
     return { rolled_back: o.rollback, healthy: hc.ok };
   }
 
-  const code = o.code ?? fs.readFileSync(o.file || "worker.mjs", "utf8");
+  // v241: clients always get the client build (Studio's own data taken out), whichever file was given.
+  const { clientStrip } = await import(new URL("./client-build.mjs", import.meta.url).href).catch(() => { throw new Error("client-build.mjs is missing next to update-clients.mjs, so no client was updated. Ask Claude for the newest kit."); });
+  const code = clientStrip(o.code ?? fs.readFileSync(o.file || "worker.mjs", "utf8")).code;
   const NEWV = (code.match(/var APP = \{ "v": "([0-9a-f]+)"/) || [])[1];
   if (!NEWV || !code.trimEnd().endsWith("};")) throw new Error("The built worker looks incomplete.");
   if (!names.length) throw new Error("No client Commands found (Workers named command-<name>).");

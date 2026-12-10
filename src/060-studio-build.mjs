@@ -86,7 +86,7 @@ WHAT'S HOLDING THEIR CURRENT SITE BACK (fix these in the design): ${JSON.stringi
 async function sbBuild(env, slug, { manual = false } = {}) {
   const draft = await secGet(env, "sbuild_draft:" + slug).catch(() => null);
   if (!draft) throw new Error("Start the build first (research step).");
-  const ref = SITE_DEMOS["playball-sunny-coast"].page;
+  const ref = (SITE_DEMOS["playball-sunny-coast"] || {}).page || "";
   const brief = sbBrief(draft);
   const system = [{ type: "text", text: SB_RULES + "\n\nREFERENCE PAGE (match this standard of craft, not its look or content):\n" + ref, cache_control: { type: "ephemeral" } }];
   const cost = { aud: 0 };

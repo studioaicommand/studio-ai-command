@@ -26,6 +26,7 @@ Every client is told: "If something breaks, Studio Flow is alerted automatically
 2. Double-click `kit/Update all clients.command`. Test Academy (`command-test-academy`) goes first, then you confirm the rest.
 3. Each client is backed up first, health-checked after (new version live and its database answering) and put straight back if it fails. The rollout stops at the first failure.
 4. Put any one client back later: `./"Update all clients.command" --rollback command-<name>`.
+5. Clients always get the **client build** (v241): the same version as Studio's Command, without Studio's own data (prospect showcases, other clients' website demos, Studio's calendars and ideal-client notes). `scripts/client-build.mjs` makes it; Update all clients and the setup kit use it automatically. On the Mac, `client-build.mjs` must sit in the kit folder next to `update-clients.mjs`, otherwise the update stops without touching any client.
 
 ## Multi-location clients (v240)
 

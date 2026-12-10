@@ -47,7 +47,7 @@ async function brPublic(request, env, url) {
       const draft = await secGet(env, "sbuild_draft:" + it.slug).catch(() => null);
       if (draft) jobs.push({ slug: it.slug, name: it.name, queued_at: it.at, brief: sbBrief(draft) });
     }
-    return J({ ok: true, rules: SB_RULES, reference_html: jobs.length ? SITE_DEMOS["playball-sunny-coast"].page : "", jobs });
+    return J({ ok: true, rules: SB_RULES, reference_html: jobs.length ? ((SITE_DEMOS["playball-sunny-coast"] || {}).page || "") : "", jobs });
   }
   if (p === "/deliver" && request.method === "POST") {
     const raw = await request.text().catch(() => "");

@@ -85,6 +85,16 @@ else
   fi
 fi
 tail -c 5 "$WORKER" | grep -q '};' || die "The Command file looks incomplete (it should end with };)."
+# v241: a client always gets the client build (Studio's showcases, other clients' demos, Studio's calendars and
+# ideal-client notes taken out). "Command live version.mjs" from Claude already is one; a copy of Studio's live
+# Command is converted here, and if that can't be done the setup stops rather than hand a client Studio's data.
+CB="$(cd "$(dirname "$0")" && pwd)/client-build.mjs"; [ -f "$CB" ] || CB="$(cd "$(dirname "$0")/.." && pwd)/scripts/client-build.mjs"
+if [ -f "$CB" ] && command -v node >/dev/null; then
+  node "$CB" "$WORKER" "$TMP/client.mjs" >/dev/null || die "Couldn't make the client version of Command. Ask Claude for the newest kit."
+  WORKER="$TMP/client.mjs"; ok "Client version ready (Studio's own data taken out)"
+elif grep -q -e '^var COMMAND_SHOWCASES = {"' -e '^var SITE_DEMOS = {"' "$WORKER"; then
+  die "This Command copy still holds Studio's own data and this Mac can't convert it (needs Node and client-build.mjs in the kit). Ask Claude for the newest kit."
+fi
 LIVEV="$(grep -o 'var APP = { "v": "[0-9a-f]*"' "$WORKER" | head -1 | grep -o '[0-9a-f]\{10\}"$' | tr -d '"' || true)"
 ok "Copying version ${LIVEV:-unknown} (the same one you run)"
 

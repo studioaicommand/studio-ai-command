@@ -42,4 +42,7 @@ assert(r.status !== 429, "A different visitor isn't affected");
 let login = [];
 for (let i = 0; i < 31; i++) login.push((await go("/api/v1/auth/start", { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9" }, body: "{}" })).status);
 assert(login[30] === 429, "Sign-in guessing from one IP is cut off after 30 tries in 10 minutes");
+// v241 (NICE 2): counted per Command, so the same IP on another client's Command still gets through.
+r = await w.fetch(new Request("https://other-client.studioflowandsystems.app/api/v1/auth/start", { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9" }, body: "{}" }), env, { waitUntil() {} });
+assert(r.status !== 429, "Busy sign-ins on one Command don't block the same visitor on another Command");
 console.log("security-v71 OK");

@@ -11,3 +11,6 @@ v = hashlib.sha256(pat.sub('var APP = { "v": ""', out).encode()).hexdigest()[:10
 out = pat.sub('var APP = { "v": "' + v + '"', out)
 open('worker.mjs', 'w').write(out)
 print('worker.mjs built from', len(order), 'source files,', len(out), 'bytes, version', v)
+# v241 (NICE 3): the client build, the same code without Studio's own data (scripts/client-build.mjs).
+import subprocess
+subprocess.run(['node', 'scripts/client-build.mjs', 'worker.mjs', 'worker-client.mjs'], check=True)

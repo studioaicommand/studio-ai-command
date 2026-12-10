@@ -10,3 +10,4 @@ Client setups/
 kit/Client setups/
 kit/Command live version.mjs
 .health-watch/
+worker-client.mjs

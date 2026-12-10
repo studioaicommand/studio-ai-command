@@ -601,7 +601,7 @@ async function selfWidgetPath(env, p) {
   const st = (await secGet(env, "site_widget").catch(() => null)) || {};
   return !!st.key && st.key === (m[1] || m[3]);
 }
-var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
+var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/site\/|^\/api\/v1\/public\/(trial|voice|chat|end|stop)$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
   if (!STUDIO_ONLY_RE.test(p)) return null;
@@ -1180,7 +1180,11 @@ async function sfRateLimited(request) {
   if (!ip) return false;
   const win = Math.floor(Date.now() / 6e5);
   const bucket = String(rule[0]).replace(/[^a-z0-9]+/gi, "").slice(0, 40);
-  const h = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + "|" + bucket + "|" + win)))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+  // v241 (NICE 2): counted per Command (its own web address), so busy traffic on one client's Command or on Studio's
+  // never uses up another's allowance. Limits that protect money (receptionist chats a day per client, sign-in
+  // lockouts, the monthly AI limit) are kept in each Command's own database, so they hold across data centres.
+  const host = new URL(request.url).hostname.toLowerCase();
+  const h = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(host + "|" + ip + "|" + bucket + "|" + win)))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
   const key = new Request("https://rate.internal/" + h);
   try {
     const hit = await caches.default.match(key);
