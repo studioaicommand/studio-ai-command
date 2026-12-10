@@ -105,12 +105,12 @@ async function outScoreboard(env) {
   const replies = (P || []).filter((p) => p.status === "replied" && p.updated_at >= ws);
   const booked = (P || []).filter((p) => p.call_status === "booked" && (p.last_call_at || "") >= ws).length;
   const rep = await secGet(env, "out_repair_v178").catch(() => null);
-  const pts = await outCallPoints(env, [...replies.slice(0, 6).map((p) => p.business_name), ...((snap && snap.top_calls) || []).slice(0, 5).map((c) => c.name)]).catch(() => ({}));
+  const pts = await outCallPoints(env, [...replies.slice(0, 6).map((p) => p.business_name), ...((snap && snap.top_calls) || []).slice(0, 10).map((c) => c.name)]).catch(() => ({}));
   return {
     ok: true,
     week: { emailed: cold, concept_ready: concept, follow_ups: fups, replies: replies.length, booked, target_booked: 20 },
-    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: pts[p.business_name] || [] })),
-    calls: ((snap && snap.top_calls) || []).slice(0, 5).map((c) => ({ ...c, points: pts[c.name] || [] })),
+    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: (pts[p.business_name] || {}).points || [], links: (pts[p.business_name] || {}).links || {} })),
+    calls: ((snap && snap.top_calls) || []).slice(0, 10).map((c) => ({ ...c, who: c.who || (pts[c.name] || {}).who || null, points: (pts[c.name] || {}).points || [], links: (pts[c.name] || {}).links || {} })),
     repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
   };
 }
@@ -181,7 +181,7 @@ async function outCallPoints(env, names) {
   const inList = "(" + want.map((n) => '"' + String(n).replace(/["\\]/g, "") + '"').join(",") + ")";
   const [P, D] = await Promise.all([
     select(env, "agent_prospects", "business_name=in." + encodeURIComponent(inList) + "&select=business_name,decision_maker,google_rating,google_reviews,leak,leak_report,status,location,vertical,email,demo_token,report_token&limit=50").catch(() => []),
-    select(env, "agent_demos", "business_name=in." + encodeURIComponent(inList) + "&select=business_name,views,chats,last_view_at&limit=50").catch(() => [])
+    select(env, "agent_demos", "business_name=in." + encodeURIComponent(inList) + "&select=business_name,token,views,chats,last_view_at&order=created_at.desc&limit=50").catch(() => [])
   ]);
   const out = {};
   for (const p of P || []) {
@@ -198,7 +198,55 @@ async function outCallPoints(env, names) {
     if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
     else if (p.status === "sent" || p.email) pts.push("They've had an email from you but haven't replied yet. \"I sent you a short note last week, just following up in person.\"");
     pts.push("The ask: \"Would a 15-minute call this week be useful? I'll walk you through what I found and how we'd fix it.\"");
-    out[p.business_name] = pts.slice(0, 5);
+    // v210 links to everything they were sent, so Ty can open it while he talks
+    const o = String(env.PUBLIC_ORIGIN || "https://studioflowandsystems.app").replace(/\/+$/, "");
+    const links = {};
+    if (d && /^[a-f0-9]{40}$/.test(d.token || "")) {
+      links.pack = o + "/demo/" + d.token + "/pack";
+      const pb = await secGet(env, "packbuild:" + d.token).catch(() => null);
+      links.site = pb && pb.slug && pb.status === "done" ? o + "/demo/" + pb.slug : o + "/demo/" + d.token + "/site";
+    }
+    if (p.report_token) links.report = o + "/leak-report/" + p.report_token;
+    out[p.business_name] = { points: pts.slice(0, 5), links, who: p.decision_maker || null };
   }
   return out;
+}
+
+// v210 Ty's call sheet on Telegram every weekday at 10am Sydney time, just before his 10:30 calling hour: up to 10
+// businesses, warmest first, each with who to ask for, the number, what to say and links to what they were sent.
+async function callSheetText(env) {
+  const sb = await outScoreboard(env);
+  const rows = [...(sb.replies || []).map((r) => ({ ...r, replied: true })), ...(sb.calls || [])].filter((r) => r.phone).slice(0, 10);
+  if (!rows.length) return null;
+  const e = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const L = ["\u{1F4DE} <b>Today's calls</b> (" + rows.length + "). Warmest first. Log each one in Command › Outreach › Calls.", ""];
+  rows.forEach((r, i) => {
+    const pts = r.points || [], k = r.links || {};
+    const say = pts.find((x) => /^The gap:/.test(x)) || pts.find((x) => /^Open warm:/.test(x)) || "";
+    const looked = pts.find((x) => /opened what we sent/.test(x));
+    L.push("<b>" + (i + 1) + ". " + e(r.name) + "</b>" + (r.replied ? " \u{1F525} replied" : "") + "\n" + e(r.phone) + (r.who ? " · ask for " + e(r.who) : ""));
+    if (say) L.push("Say: " + e(say.replace(/^(The gap|Open warm): /, "")));
+    if (looked) L.push("They've opened what we sent. Mention it lightly.");
+    const ln = [k.site ? '<a href="' + e(k.site) + '">their concept</a>' : "", k.pack ? '<a href="' + e(k.pack) + '">their pack</a>' : "", k.report ? '<a href="' + e(k.report) + '">their report</a>' : ""].filter(Boolean);
+    if (ln.length) L.push("Open: " + ln.join(" · "));
+    L.push("");
+  });
+  L.push("The ask: \"Would a 15-minute call this week be useful? I'll walk you through what I found.\"");
+  return L.join("\n");
+}
+async function callSheetTick(env) {
+  const i = await instGet(env).catch(() => ({}));
+  if (i.custom) return CRON_NOT_DUE;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", hour12: false, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  if (["Sat", "Sun"].includes(parts.weekday) || Number(parts.hour) !== 10) return CRON_NOT_DUE;
+  const day = parts.year + "-" + parts.month + "-" + parts.day;
+  const st = (await secGet(env, "call_sheet").catch(() => null)) || {};
+  if (st.day === day) return CRON_NOT_DUE;
+  const settings = await getSettings(env).catch(() => ({}));
+  if (!telegramReady(env, settings)) return CRON_NOT_DUE;
+  const text = await callSheetText(env);
+  await secPut(env, "call_sheet", { day, sent: !!text, at: new Date().toISOString() });
+  if (!text) return { sent: false };
+  await notify(env, text);
+  return { sent: true };
 }

@@ -697,7 +697,7 @@ async function outreachSnapshot(env) {
   if (refused.length) flags.push(`${refused.length} enrolment(s) refused today by the safety checks.`);
   const holds = A.filter((a) => a.type === "ghl_tags" && a.status === "pending" && (a.params?.add || []).includes("hold-do-not-send"));
   if (holds.length) flags.push(`${holds.length} campaign hold(s) waiting for your approval.`);
-  const calls = P.filter((p) => p.phone && outreachOn(settings).includes(p.vertical) && ["to_send", "sent", "nurture", "needs_research"].includes(p.status) && (!p.call_status || ["no_answer", "voicemail"].includes(p.call_status))).sort((x, y) => !y.email - !x.email || (y.score || 0) - (x.score || 0)).slice(0, 5).map((p) => ({ name: p.business_name, phone: p.phone, phone_only: !p.email, demo: /^[a-f0-9]{40}$/.test(p.demo_token || "") }));
+  const calls = P.filter((p) => p.phone && outreachOn(settings).includes(p.vertical) && ["to_send", "sent", "nurture", "needs_research"].includes(p.status) && (!p.call_status || ["no_answer", "voicemail"].includes(p.call_status))).sort((x, y) => !y.email - !x.email || (y.score || 0) - (x.score || 0)).slice(0, 10).map((p) => ({ name: p.business_name, phone: p.phone, phone_only: !p.email, demo: /^[a-f0-9]{40}$/.test(p.demo_token || "") }));
   const enrol = A.filter((a) => a.type === "campaign_enrol");
   const waits = enrol.filter((a) => a.decided_at).map((a) => (Date.parse(a.decided_at) - Date.parse(a.created_at)) / 36e5).sort((x, y) => x - y);
   const drafted = enrol.length, approved = enrol.filter((a) => a.status === "done").length;
