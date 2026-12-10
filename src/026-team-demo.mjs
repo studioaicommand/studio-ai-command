@@ -335,8 +335,8 @@ async function packSeen(env, token, pd, request, url) {
   if (due) {
     v.last_alert = new Date().toISOString();
     if (!/^test/i.test(pd.name)) {
-      await watchHot(env, { name: pd.name, prospect_id: pd.d.prospect_id, what: "Growth Pack", views: v.views, link: url.origin + url.pathname }).catch(() => {});
-      await notify(env, "\u{1F440} <b>" + esc6(pd.name) + " just opened their Growth Pack</b> (" + (v.views === 1 ? "first time" : "view " + v.views) + ").\nGood moment to call." + (pd.p && pd.p.email ? "" : "")).catch(() => {});
+      await watchHot(env, { name: pd.name, prospect_id: pd.d.prospect_id, what: lrIsLost(pd) ? "Lost Revenue Report" : "Growth Pack", views: v.views, link: url.origin + url.pathname }).catch(() => {});
+      await notify(env, "\u{1F440} <b>" + esc6(pd.name) + " just opened their " + (lrIsLost(pd) ? "Lost Revenue Report" : "Growth Pack") + "</b> (" + (v.views === 1 ? "first time" : "view " + v.views) + ").\nGood moment to call." + (pd.p && pd.p.email ? "" : "")).catch(() => {});
       if (v.views === 1) await demoOpenTag(env, { email: pd.p && pd.p.email, what: "Growth Pack" }).catch(() => {});
     }
   }
@@ -351,7 +351,7 @@ async function packBuildPress(request, env, url, ctx, token) {
   if (!ty && pd.canBuild && !pd.requested && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "")) {
     const work = (async () => {
       await packConceptRequest(env, token);
-      await notify(env, "\u{1F525} <b>" + esc6(pd.name) + " pressed \u201CDesign my new homepage\u201D</b> on their Growth Pack. They want to see it: it's being built now." + (pd.p && pd.p.phone ? "\nCall them: " + esc6(pd.p.phone) : ""), { urgent: true }).catch(() => {});
+      await notify(env, "\u{1F525} <b>" + esc6(pd.name) + " pressed \u201CDesign my new homepage\u201D</b> on their " + (lrIsLost(pd) ? "Lost Revenue Report" : "Growth Pack") + ". They want to see it: it's being built now." + (pd.p && pd.p.phone ? "\nCall them: " + esc6(pd.p.phone) : ""), { urgent: true }).catch(() => {});
       await audit(env, { actor: "Prospect", action: "concept_requested", target_type: "prospect", target_id: (pd.p && pd.p.id) || "", summary: pd.name + " asked for their homepage concept" }).catch(() => {});
     })().catch(() => {});
     ctx?.waitUntil ? ctx.waitUntil(work) : await work;
