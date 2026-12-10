@@ -391,7 +391,7 @@ async function memRoute(request, env, url) {
 async function secRest(env, method, path, bodyObj, prefer) {
   const s = secSb(env);
   if (!s.url || !s.key) return null;
-  const r = await fetch(s.url + "/rest/v1/" + path, { method, headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) }, body: bodyObj ? JSON.stringify(bodyObj) : undefined }).catch(() => null);
+  const r = await fetch(s.url + "/rest/v1/" + path, secDbLimit(env, { method, headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) }, body: bodyObj ? JSON.stringify(bodyObj) : undefined })).catch(() => null);
   if (!r || !r.ok) return null;
   return r.status === 204 ? [] : r.json().catch(() => []);
 }
@@ -848,11 +848,15 @@ async function supportAdmin(env, request, who, body) {
   return secJson({ ok: false, error: "Choose approve, decline or end." }, 400);
 }
 
+// v230 (SHOULD 5d): these direct Supabase fetches (security settings, the sealed security log, saved demo
+// pages) get the same time limit as the database library (SUPABASE_TIMEOUT_MS, default 15s), so a hung
+// database can't leave a sign-in or a page waiting forever. Callers already treat a failed read as "nothing saved".
+var secDbLimit = (env, init = {}) => init.signal ? init : { ...init, signal: AbortSignal.timeout(Math.max(1, Number(env && env.SUPABASE_TIMEOUT_MS) || 15e3)) };
 function secSb(env) { return { url: String(env.SUPABASE_URL || env.SUPABASS_URL || "").replace(/\/+$/, ""), key: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY }; }
 async function secGet(env, key) {
   const s = secSb(env);
   if (!s.url || !s.key) return null;
-  const r = await fetch(s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", { headers: { apikey: s.key, Authorization: "Bearer " + s.key } }).catch(() => null);
+  const r = await fetch(s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", secDbLimit(env, { headers: { apikey: s.key, Authorization: "Bearer " + s.key } })).catch(() => null);
   if (!r || !r.ok) return null;
   const rows = await r.json().catch(() => []);
   return rows?.[0]?.value ?? null;
@@ -860,7 +864,7 @@ async function secGet(env, key) {
 async function secPut(env, key, value) {
   const s = secSb(env);
   if (!s.url || !s.key) return;
-  await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) }).catch(() => {});
+  await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) })).catch(() => {});
   SEC_CACHE = { at: 0, v: null };
 }
 async function secLoad(env, fresh) {

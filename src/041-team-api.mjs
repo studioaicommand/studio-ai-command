@@ -220,10 +220,7 @@ async function route2(request, env, url, ctx) {
     return json({ ok: true, memory: row });
   }
   if (seg[0] === "memory" && seg[1] && m === "DELETE") {
-    await fetch(`${env.SUPABASE_URL}/rest/v1/team_memory?id=eq.${enc3(seg[1])}`, {
-      method: "DELETE",
-      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` }
-    });
+    await remove(env, "team_memory", "id=eq." + enc3(seg[1])); // v230: through the library (time limit, 429 retry)
     return json({ ok: true });
   }
   if (p === "/settings" && m === "GET") {
