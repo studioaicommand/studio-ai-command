@@ -217,7 +217,8 @@ async function startHunt(env, { vertical, city, count: count2 = 15, source = "pr
   const knownSites = new Set(existing.map((r) => siteKey(r.website)).filter(Boolean));
   // v151 what the cold emails sell: the Growth Pack (default) or Studio Command with the live demo
   pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
-  const job = { id: crypto.randomUUID(), vertical, city, count: n, source, pitch, status: "searching", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
+  const style = outResolveStyle((await outCfg(env).catch(() => ({}))).style);
+  const job = { id: crypto.randomUUID(), vertical, city, count: n, source, pitch, style, status: "searching", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
   await saveJob(env, job);
   const usage = emptyUsage();
   const model2 = env.TEAM_MODEL || MODEL;
@@ -395,7 +396,7 @@ async function huntStep(env, id) {
     const feedback = await select(env, "team_memory", "category=eq.feedback&order=created_at.desc&limit=12&select=fact").catch(() => []);
     const system = `You are the Head of Sales at Studio Flow & Systems (Brisbane), writing outreach to established Australian ${(OUTREACH[job.vertical] || {}).name || "service"} businesses for Ty's GHL campaign. The offer behind it: their Growth Pack (where enquiries slip, a homepage concept in their brand, and a front desk that answers every enquiry in under a minute with missed-call text-back and follow-up until they book), and for bigger teams a command hub that runs the whole back office. Never promise ROI or quote prices.
 ${industryBrief(job.vertical)}${brainRulesText(await brainRules(env).catch(() => []), "outreach")}${await brainMarket(env, job.vertical).catch(() => "")}
-${EMAIL_RULES}${outPitchText(env, job.pitch)}${job.manual ? "\nTy picked these businesses himself. Where a clinic has angle_from_ty, build the email around that angle, still only claiming what its research confirmed." : ""}${feedback.length ? "\nTy's feedback on past drafts (follow it):\n" + feedback.map((f) => "- " + f.fact).join("\n") : ""}`;
+${EMAIL_RULES}${outPitchText(env, job.pitch)}${outStyleText(job.style)}${job.manual ? "\nTy picked these businesses himself. Where a clinic has angle_from_ty, build the email around that angle, still only claiming what its research confirmed." : ""}${feedback.length ? "\nTy's feedback on past drafts (follow it):\n" + feedback.map((f) => "- " + f.fact).join("\n") : ""}`;
     await Promise.all(ready.map(async (r) => {
       const band = job.manual ? "high" : scoreProspect({ leak_score: r.leak.leak_score, google_rating: r.c.google_rating, google_reviews: r.c.google_reviews, locations: r.c.locations, practitioners: r.c.practitioners }).band;
       if (band === "low") return;
@@ -460,7 +461,7 @@ ${EMAIL_RULES}${outPitchText(env, job.pitch)}${job.manual ? "\nTy picked these b
       const plink = demo?.token && (dlink || site?.site) ? wsdLinks(env, demo.token).pack : null;
       const clink = job.pitch === "command" || job.pitch === "front_desk" ? outCommandDemo(env) : null;
       if (w && clink && c.email && !String(w.body || "").includes(clink)) w.body = String(w.body || "").trim() + "\n\n" + clink;
-      else if (w && plink && c.email && !String(w.body || "").includes(plink)) w.body = String(w.body || "").trim() + "\n\n" + plink;
+      else if (w && plink && c.email && job.style !== "permission" && !String(w.body || "").includes(plink)) w.body = String(w.body || "").trim() + "\n\n" + plink;
       if (w && plink && c.email && w.follow_up_1 && !String(w.follow_up_1).includes(plink)) w.follow_up_1 = String(w.follow_up_1).trim() + "\n\n" + plink;
       const sc = scoreProspect({ leak_score: leak.leak_score, google_rating: c.google_rating, google_reviews: c.google_reviews, locations: c.locations, practitioners: c.practitioners });
       const packet = { snapshot: { vertical: c.vertical, location: c.location || job.city, locations: c.locations || null, practitioners: c.practitioners || null, google_rating: c.google_rating || null, google_reviews: c.google_reviews ?? null, contact: { email: c.email || null, phone: c.phone || null } }, gaps: leak.top, fit_notes: w?.fit_notes || c.why_fit || null, score: sc.score, track: sc.track, score_reason: sc.reason, route: null, drafted: !!w, follow_up_1: w?.follow_up_1 || null, follow_up_2: w?.follow_up_2 || null };
@@ -475,7 +476,7 @@ ${EMAIL_RULES}${outPitchText(env, job.pitch)}${job.manual ? "\nTy picked these b
         }
       }
       packet.route = route3;
-      const patch = { leak_report: { ...leak, packet, pitch: job.pitch || "growth_pack" }, score: Math.max(1, Math.min(10, Math.round(sc.score / 10))), updated_at: now2() };
+      const patch = { leak_report: { ...leak, packet, pitch: job.pitch || "growth_pack", style: job.style || "standard" }, score: Math.max(1, Math.min(10, Math.round(sc.score / 10))), updated_at: now2() };
       if (w) Object.assign(patch, { leak: String(w.leak).slice(0, 500), evidence: String(w.evidence).slice(0, 2e3), opener: String(w.opener).slice(0, 1500) });
       if (w && c.email) Object.assign(patch, { email_subject: String(w.subject).slice(0, 500), email_body: demoPersonaliseGreeting(demoContactName(c.decision_maker),stripSignoff(w.body)).slice(0, 3e3) });
       patch.status = { skip: "skipped", nurture: "nurture", enrol: "queued", suppressed: "do_not_contact", needs_draft: "needs_research", call: "to_send" }[route3] || "to_send";

@@ -5,7 +5,8 @@ const m = src.match(/async function outCallPoints\([\s\S]*?\n}/); assert.ok(m);
 let P = [], D = [];
 const select = async (env, t) => t === "agent_prospects" ? P : D;
 const secGet = async () => ({ slug: "brisbane-smiles", status: "done" });
-const outCallPoints = new Function("select", "secGet", m[0] + ";return outCallPoints")(select, secGet);
+const gs = src.match(/function outGateScript\([\s\S]*?\n}/)[0];
+const outCallPoints = new Function("select", "secGet", gs + "\n" + m[0] + ";return outCallPoints")(select, secGet);
 let ok = 0; const t = async (n, f) => { await f(); ok++; console.log("  ✓ " + n); };
 await t("Points name the person, the reviews, the after-hours gap, the opens and the ask", async () => {
   P = [{ business_name: "Brisbane Smiles", decision_maker: "Dr Paul McKay", google_rating: 4.9, google_reviews: 1390, status: "sent", email: "a@b.au",

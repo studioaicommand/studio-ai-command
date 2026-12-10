@@ -107,16 +107,17 @@ async function outScoreboard(env) {
   const rep = await secGet(env, "out_repair_v178").catch(() => null);
   // v221 which offer gets more replies (last 30 days of emailed prospects, by the pitch their email used)
   const since30 = new Date(Date.now() - 30 * 864e5).toISOString();
-  const PP = await select(env, "agent_prospects", "enrolled_at=gte." + encodeURIComponent(since30) + "&select=status,pitch:leak_report->>pitch&limit=3000").catch(() => []);
-  const pitches = {};
-  for (const x of PP || []) { const k = x.pitch || "growth_pack"; const o = pitches[k] || (pitches[k] = { emailed: 0, replied: 0 }); o.emailed++; if (x.status === "replied") o.replied++; }
+  const PP = await select(env, "agent_prospects", "enrolled_at=gte." + encodeURIComponent(since30) + "&select=status,pitch:leak_report->>pitch,style:leak_report->>style&limit=3000").catch(() => []);
+  const pitches = {}, styles = {};
+  for (const x of PP || []) { const k = x.pitch || "growth_pack"; const o = pitches[k] || (pitches[k] = { emailed: 0, replied: 0 }); o.emailed++; if (x.status === "replied") o.replied++; const sk = x.style || "standard"; const so = styles[sk] || (styles[sk] = { emailed: 0, replied: 0 }); so.emailed++; if (x.status === "replied") so.replied++; }
   const pts = await outCallPoints(env, [...replies.slice(0, 6).map((p) => p.business_name), ...((snap && snap.top_calls) || []).slice(0, 10).map((c) => c.name)]).catch(() => ({}));
   return {
     ok: true,
     week: { emailed: cold, concept_ready: concept, follow_ups: fups, replies: replies.length, booked, target_booked: 20 },
-    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: (pts[p.business_name] || {}).points || [], links: (pts[p.business_name] || {}).links || {} })),
-    calls: ((snap && snap.top_calls) || []).slice(0, 10).map((c) => ({ ...c, who: c.who || (pts[c.name] || {}).who || null, points: (pts[c.name] || {}).points || [], links: (pts[c.name] || {}).links || {} })),
+    replies: replies.slice(0, 6).map((p) => ({ name: p.business_name, phone: p.phone || null, who: p.decision_maker || null, points: (pts[p.business_name] || {}).points || [], gate: (pts[p.business_name] || {}).gate || [], links: (pts[p.business_name] || {}).links || {} })),
+    calls: ((snap && snap.top_calls) || []).slice(0, 10).map((c) => ({ ...c, who: c.who || (pts[c.name] || {}).who || null, points: (pts[c.name] || {}).points || [], gate: (pts[c.name] || {}).gate || [], links: (pts[c.name] || {}).links || {} })),
     pitches: Object.entries(pitches).map(([k, v]) => ({ pitch: k, label: (typeof OUT_PITCHES !== "undefined" && OUT_PITCHES[k]) || k, ...v, reply_rate: v.emailed ? Math.round(v.replied / v.emailed * 1000) / 10 : 0 })),
+    styles: Object.entries(styles).map(([k, v]) => ({ style: k, label: (typeof OUT_STYLES !== "undefined" && OUT_STYLES[k]) || k, ...v, reply_rate: v.emailed ? Math.round(v.replied / v.emailed * 1000) / 10 : 0 })),
     repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
   };
 }
@@ -204,7 +205,9 @@ async function outCallPoints(env, names) {
     const d = (D || []).find((x) => x.business_name === p.business_name);
     if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
     else if (p.status === "sent" || p.email) pts.push("They've had an email from you but haven't replied yet. \"I sent you a short note last week, just following up in person.\"");
-    pts.push("The ask: \"Would a 15-minute call this week be useful? I'll walk you through what I found and how we'd fix it.\"");
+    // v228 the ask matches the offer they were emailed
+    const lost = lr.pitch === "revenue_recovery";
+    pts.push(lost ? "The ask: \"Would a free 30-minute lost revenue check be useful? I'll show you where enquiries are slipping and what they're worth.\"" : "The ask: \"Would a 15-minute call this week be useful? I'll walk you through what I found and how we'd fix it.\"");
     // v210 links to everything they were sent, so Ty can open it while he talks
     const o = String(env.PUBLIC_ORIGIN || "https://studioflowandsystems.app").replace(/\/+$/, "");
     const links = {};
@@ -214,11 +217,25 @@ async function outCallPoints(env, names) {
       links.site = pb && pb.slug && pb.status === "done" ? o + "/demo/" + pb.slug : o + "/demo/" + d.token + "/site";
     }
     if (p.report_token) links.report = o + "/leak-report/" + p.report_token;
-    out[p.business_name] = { points: pts.slice(0, 5), links, who: p.decision_maker || null };
+    out[p.business_name] = { points: pts.slice(0, 5), links, who: p.decision_maker || null, gate: outGateScript(p, gap, lost) };
   }
   return out;
 }
 
+// v228 Ty (10 Dec): most calls reach a receptionist, not the owner. A short, honest script for that: ask for help, not
+// for the owner; turn every brush-off into a next step (best time, best email, their name).
+function outGateScript(p, gap, lost) {
+  const owner = String(p.decision_maker || "").trim(), first = owner.split(/\s+/)[0];
+  const who = owner ? first : "the owner";
+  const g = [];
+  g.push("Open: \"Hi, it's Ty from Studio Flow. Maybe you can help me. Who looks after new enquiries and bookings there?\"" + (owner ? " If it's " + first + ": \"Is " + first + " around for two minutes?\"" : ""));
+  g.push("Why you're calling, in one line: \"I put together a short " + (lost ? "report on where enquiries might be slipping through" : "report on how people find and book " + (p.business_name || "you")) + ", and I wanted to make sure it got to the right person.\"");
+  g.push("If " + who + " is busy: \"No worries at all. When's usually a good time to catch " + (owner ? "them" : "the owner") + "? And who am I speaking with?\" Write down their name and the time.");
+  g.push("If they say \"just email it\": \"Happy to. What's the best email, and whose attention should I put it to?\"");
+  if (gap) g.push("If they ask what it's about: \"Mostly the enquiries that come in when you're flat out. " + (/after|voicemail|6:|evening|night/i.test(gap) ? "We rang after hours as a test and it went to voicemail, which is really common." : "A few quick wins I spotted.") + "\"");
+  g.push("Next call, use their name: \"Hi [name], it's Ty again, you said " + (owner ? first : "the owner") + " is usually free around now.\"");
+  return g;
+}
 // v210 Ty's call sheet on Telegram every weekday at 10am Sydney time, just before his 10:30 calling hour: up to 10
 // businesses, warmest first, each with who to ask for, the number, what to say and links to what they were sent.
 async function callSheetText(env) {
@@ -234,6 +251,7 @@ async function callSheetText(env) {
     L.push("<b>" + (i + 1) + ". " + e(r.name) + "</b>" + (r.replied ? " \u{1F525} replied" : "") + "\n" + e(r.phone) + (r.who ? " · ask for " + e(r.who) : ""));
     if (say) L.push("Say: " + e(say.replace(/^(The gap|Open warm): /, "")));
     if (looked) L.push("They've opened what we sent. Mention it lightly.");
+    if (!r.replied) L.push("If the receptionist answers: \"Maybe you can help me. Who looks after new enquiries and bookings?\" If busy, get the best time and their name.");
     const ln = [k.site ? '<a href="' + e(k.site) + '">their concept</a>' : "", k.pack ? '<a href="' + e(k.pack) + '">their pack</a>' : "", k.report ? '<a href="' + e(k.report) + '">their report</a>' : ""].filter(Boolean);
     if (ln.length) L.push("Open: " + ln.join(" · "));
     L.push("");
