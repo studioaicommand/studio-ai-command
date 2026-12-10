@@ -1123,7 +1123,7 @@ function aigInstall(env) {
     let r = null;
     try { r = await orig(cfg.base + input.slice("https://api.anthropic.com".length), { ...(init || {}), headers: h }); } catch { r = null; }
     // The gateway itself failed (down, misconfigured, auth): use Anthropic directly and skip the gateway for 10 minutes.
-    const gwFail = !r || ((r.status === 401 || r.status === 403 || r.status >= 500) && !/anthropic|overloaded|api_error|authentication_error/i.test(await r.clone().text().catch(() => "")));
+    const gwFail = !r || (!r.headers.get("x-sf-ai") && (r.status === 401 || r.status === 403 || r.status >= 500) && !/anthropic|overloaded|api_error|authentication_error/i.test(await r.clone().text().catch(() => "")));
     if (!gwFail) return r;
     globalThis.__sfAigDown = Date.now() + 6e5;
     console.error("AI Gateway unavailable, going direct for 10 minutes" + (r ? " (HTTP " + r.status + ")" : ""));

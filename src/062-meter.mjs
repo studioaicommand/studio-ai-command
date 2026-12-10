@@ -81,6 +81,51 @@ async function meterDrain() {
     await insert(env, "team_usage", rows.map((r) => ({ department: r.dept, source: "meter:" + r.stage, model: r.model, calls: 1, input_tokens: r.inp || 0, output_tokens: r.out || 0, cache_write_tokens: (r.w5 || 0) + (r.w1 || 0), cache_read_tokens: r.hit || 0, web_searches: r.searches || 0, cost_usd: Math.round(r.usd * 1e6) / 1e6, cost_aud: Math.round(r.usd * fx * 1e6) / 1e6, prospects: 0, enrols: 0 })));
   } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); }
 }
+// v226 Every Claude call has a time limit and one calm retry when Anthropic is overloaded (529).
+// A call that runs past AI_TIMEOUT_MS (default 120s) is stopped and answered with AI_SLOW_MSG instead of hanging;
+// a caller's own time limit (Command chat) gets the same answer. Overloaded twice: same answer. Never retried on a
+// timeout, so the wait never doubles. Marked with x-sf-ai so callers (callClaude, the AI Gateway) don't retry again.
+var AI_SLOW_MSG = "The AI is slow right now and didn't answer in time. Nothing was lost; please try again in a minute.";
+function aiSlowRes(kind, status) {
+  return new Response(JSON.stringify({ type: "error", error: { type: kind === "timeout" ? "timeout_error" : "overloaded_error", message: AI_SLOW_MSG } }), { status, headers: { "content-type": "application/json", "x-sf-ai": kind } });
+}
+function aiOverloaded(status, text) { return status === 529 || ((status === 503 || status === 500) && /overloaded/i.test(String(text || ""))); }
+async function aiGuardFetch(orig, input, init) {
+  const env = globalThis.__sfMeterEnv || {};
+  // A caller can ask for a longer limit (Command chat: 150s, scheduled jobs 300s) with x-sf-ai-limit; its own signal still counts too.
+  let h = null, asked = 0;
+  const ih = init && init.headers;
+  try {
+    if (ih && typeof ih.get === "function") { if (ih.has("x-sf-ai-limit")) { h = new Headers(ih); asked = +h.get("x-sf-ai-limit") || 0; h.delete("x-sf-ai-limit"); } }
+    else if (ih && typeof ih === "object" && !Array.isArray(ih)) { const k = Object.keys(ih).find((x) => x.toLowerCase() === "x-sf-ai-limit"); if (k) { asked = +ih[k] || 0; h = { ...ih }; delete h[k]; } }
+  } catch { h = null; }
+  const ms = Math.max(50, asked || +env.AI_TIMEOUT_MS || 12e4), wait = Math.max(0, env.AI_RETRY_MS != null && env.AI_RETRY_MS !== "" ? +env.AI_RETRY_MS : 2e3);
+  const once = async () => {
+    const ctrl = new AbortController(), theirs = init && init.signal;
+    let timer = null, timedOut = false;
+    const stop = () => { try { ctrl.abort(theirs && theirs.reason); } catch {} };
+    if (theirs) { if (theirs.aborted) stop(); else theirs.addEventListener("abort", stop, { once: true }); }
+    const limit = new Promise((res) => { timer = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch {} res(null); }, ms); });
+    try {
+      const call = orig(input, { ...(init || {}), ...(h ? { headers: h } : {}), signal: ctrl.signal });
+      const r = await Promise.race([call.catch((e) => { if (timedOut) return null; throw e; }), limit]);
+      if (!r) return aiSlowRes("timeout", 504);
+      return r;
+    } catch (e) {
+      if (/TimeoutError|AbortError/.test(String(e && e.name)) || /timed? ?out|aborted/i.test(String(e && e.message))) return aiSlowRes("timeout", 504);
+      throw e;
+    } finally { if (timer) clearTimeout(timer); if (theirs) theirs.removeEventListener("abort", stop); }
+  };
+  let r = await once();
+  if (r.headers.get("x-sf-ai")) { console.error("AI call stopped: no answer within " + (ms / 1e3).toFixed(ms < 1e4 ? 1 : 0) + "s"); return r; }
+  if (r.status >= 500 && aiOverloaded(r.status, await r.clone().text().catch(() => ""))) {
+    if (wait) await new Promise((ok) => setTimeout(ok, wait));
+    r = await once();
+    if (r.headers.get("x-sf-ai")) return r;
+    if (r.status >= 500 && aiOverloaded(r.status, await r.clone().text().catch(() => ""))) { console.error("AI overloaded twice, giving up for now"); return aiSlowRes("overloaded", 529); }
+  }
+  return r;
+}
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {
   const env = globalThis.__sfMeterEnv; if (!env) return false;
@@ -115,7 +160,7 @@ function meterInstall(env, ctx) {
     const who = meterStage();
     let model = "";
     try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
-    const res = await orig(input, init);
+    const res = isClaude ? await aiGuardFetch(orig, input, init) : await orig(input, init);
     try {
       if (isClaude && res.ok && !/event-stream/.test(res.headers.get("content-type") || "")) {
         const d = await res.clone().json();

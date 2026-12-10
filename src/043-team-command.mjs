@@ -665,7 +665,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json", ...(globalThis.__sfNoBeta ? {} : { "anthropic-beta": CMD_BETA }) },
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json", "x-sf-ai-limit": String(scheduled ? 3e5 : 15e4), ...(globalThis.__sfNoBeta ? {} : { "anthropic-beta": CMD_BETA }) },
       body: JSON.stringify(globalThis.__sfNoBeta ? cmdNoBeta(b) : b),
       signal: AbortSignal.timeout(scheduled ? 3e5 : 15e4)
     });

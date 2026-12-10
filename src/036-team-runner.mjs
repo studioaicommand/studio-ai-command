@@ -18,6 +18,8 @@ async function callClaude(env, body) {
       body: JSON.stringify(body)
     });
     if (res.ok) return res.json();
+    // v226 already timed out or retried by the AI guard: say it plainly, don't wait again
+    if (res.headers.get("x-sf-ai")) throw new Error(AI_SLOW_MSG);
     const text = await res.text();
     if (res.status === 400 && body.tool_choice && /tool_choice/i.test(text)) {
       const { tool_choice, ...rest } = body;
