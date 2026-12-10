@@ -990,7 +990,9 @@ async function setupGuideRoute(p, m, body, env, request, url) {
 async function setupProgress(env) {
   if (!(await instGet(env).catch(() => ({}))).custom) return null;
   const s = await setupGuideState(env, { live: false }).catch(() => null);
-  return s ? { done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done).map((x) => x.id) } : null;
+  // v239 (36d) yes/no per channel for Studio's console: never message content, names or counts
+  const ch = s ? Object.fromEntries(["inbox", "email", "instagram", "phone"].map((k) => [k, !!(s.steps.find((x) => x.id === k) || {}).done])) : null;
+  return s ? { done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done).map((x) => x.id), channels: ch } : null;
 }
 // Daily: a gentle nudge to the client if set-up has stalled for 2 days, and a heads-up to Studio (via the console).
 async function setupNudge(env) {
