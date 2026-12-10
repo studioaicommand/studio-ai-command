@@ -844,8 +844,8 @@ async function inboxSweep(env, { force = false } = {}) {
   const r = await searchConversations(env, { limit: 50 }).catch((e) => ({ error: String(e.message).slice(0, 200) }));
   if (r.error) return { error: r.error };
   const cutoff = Date.now() - 48 * 36e5;
-  let checked = 0, acted = 0;
-  const results = [];
+  let checked = 0, acted = 0, failed = 0;
+  const results = [], gaveUp = [];
   for (const c of r.conversations || []) {
     const at = typeof c.lastMessageDate === "number" ? c.lastMessageDate : Date.parse(c.lastMessageDate || "") || 0;
     if (!at || at < cutoff || !c.contactId) continue;
@@ -860,16 +860,29 @@ async function inboxSweep(env, { force = false } = {}) {
     // v199 the AI is paused (out of credit or monthly allowance): keep the message for the next sweep instead of
     // marking it seen, so it's drafted once the AI is back, and don't try the rest this round.
     if (out && /^AI paused/.test(String(out.error || ""))) { if (prevSeen199) st.seen[c.id] = prevSeen199; else delete st.seen[c.id]; results.push({ contact: c.contactName || c.fullName || c.contactId, result: out }); break; }
+    // v212 any other error (GoHighLevel read failed, database write failed, bad data): keep the message for the next
+    // sweep instead of losing it. After 3 failed tries it's marked seen and the owner is told, so it can't loop forever.
+    if (out && (out.error || (out.history_error && !out.queued && !out.sent && !out.handoff))) {
+      st.fail = st.fail || {};
+      const n = (st.fail[c.id] || 0) + 1;
+      if (n < 3) { st.fail[c.id] = n; if (prevSeen199) st.seen[c.id] = prevSeen199; else delete st.seen[c.id]; failed++; }
+      else { delete st.fail[c.id]; gaveUp.push(c.contactName || c.fullName || "a customer"); }
+      results.push({ contact: c.contactName || c.fullName || c.contactId, result: out });
+      continue;
+    }
+    if (st.fail && st.fail[c.id]) delete st.fail[c.id];
     if (out && (out.queued || out.sent || out.handoff)) acted++;
     results.push({ contact: c.contactName || c.fullName || c.contactId, result: out });
   }
+  if (gaveUp.length) await notify(env, "\u26A0\uFE0F <b>Couldn't draft a reply to " + gaveUp.length + " message" + (gaveUp.length === 1 ? "" : "s") + "</b>\nI tried 3 times for: " + gaveUp.slice(0, 5).map((x) => esc2(String(x))).join(", ") + ". Please answer in GoHighLevel's Conversations.", { urgent: true }).catch(() => {});
   for (const [k, v] of Object.entries(st.seen)) if (v < Date.now() - 7 * 864e5) delete st.seen[k];
   const log = await select(env, "team_settings", "key=eq.inbox_log&select=value&limit=1").catch(() => []);
   const hookLast = (Array.isArray(log?.[0]?.value) ? log[0].value : [])[0]?.at || null;
   st.last_run = Date.now(); st.last = { at: new Date().toISOString(), checked, acted }; st.webhook_last = hookLast;
   await saveSetting(env, "inbox_sweep", st).catch(() => {});
   if (acted) await audit(env, { actor: "Inbox", action: "inbox_sweep", target_type: "inbox", target_id: "ghl", summary: "Safety-net sweep picked up " + acted + " message(s) the webhook missed" }).catch(() => {});
-  return { ok: true, checked, acted, webhook_last: hookLast, results };
+  if (failed && failed === checked) return { error: failed + " message(s) couldn't be handled this run; kept for the next one", checked, results };
+  return { ok: true, checked, acted, failed, webhook_last: hookLast, results };
 }
 async function inboxHealth(env) {
   const st = (await v101Get(env, "inbox_sweep").catch(() => null)) || {};

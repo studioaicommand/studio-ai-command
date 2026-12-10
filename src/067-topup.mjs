@@ -48,11 +48,14 @@ async function topupVerify(env, sessionId) {
   if ((done.ids || []).includes(sessionId)) return { ok: true, already: true, ref: (done.refs || {})[sessionId] || null };
   const s = await req2(env, "GET", "/checkout/sessions/" + encodeURIComponent(sessionId));
   if (!s || s.payment_status !== "paid") return { ok: false, error: "Stripe says that payment isn't complete yet." };
-  if (cfg.link_id && s.payment_link && s.payment_link !== cfg.link_id) return { ok: false, error: "That payment wasn't for extra AI." };
+  // v212 only a payment through Studio's own extra-AI link counts, and it must be in Australian dollars for the full price
+  if (!cfg.link_id || s.payment_link !== cfg.link_id) return { ok: false, error: "That payment wasn't for extra AI." };
+  if (String(s.currency || "").toLowerCase() !== "aud" || !(Number(s.amount_total) > 0)) return { ok: false, error: "That payment wasn't for extra AI." };
   const ref = String(s.client_reference_id || "");
   const item = (await fleetList(env)).find((x) => x.id === ref);
   if (!item) { await notify(env, "⚠️ <b>Extra AI was paid but I couldn't tell which client</b>\nStripe checkout " + sessionId + ". Find it in Stripe and add it on their card.", { urgent: true }).catch(() => {}); return { ok: false, error: "We couldn't match that payment to a Command. Studio Flow has been told and will add it." }; }
-  let qty = 1; try { const li = await req2(env, "GET", "/checkout/sessions/" + encodeURIComponent(sessionId) + "/line_items"); qty = Math.max(1, Math.min(20, +((li && li.data && li.data[0] && li.data[0].quantity) || 1))); } catch {}
+  let qty = 1, liOk = false; try { const li = await req2(env, "GET", "/checkout/sessions/" + encodeURIComponent(sessionId) + "/line_items"); const l0 = li && li.data && li.data[0]; qty = Math.max(1, Math.min(20, +((l0 && l0.quantity) || 1))); const unit = l0 && l0.price && Number(l0.price.unit_amount); liOk = !!(l0 && unit > 0 && Number(s.amount_total) >= unit * qty && (!cfg.unit_cents || unit >= cfg.unit_cents)); if (l0 && unit > 0 && !cfg.unit_cents) { cfg.unit_cents = unit; await secPut(env, "topup_cfg", cfg).catch(() => {}); } } catch (e) { liOk = false; }
+  if (!liOk) { await notify(env, "⚠️ <b>A payment for extra AI didn't add up</b>\nStripe checkout " + sessionId + ": the amount paid doesn't match the pack price, so I didn't add any AI. Check it in Stripe.", { urgent: true }).catch(() => {}); return { ok: false, error: "That payment didn't match the extra AI price. Studio Flow has been told." }; }
   const usd = (+cfg.usd_per_pack || TOPUP_DEFAULT_USD) * qty;
   const r = await fleetCall(env, item, "topup", { method: "POST", body: JSON.stringify({ usd, session: sessionId }) }).catch((e) => ({ ok: false, error: String(e.message).slice(0, 120) }));
   if (!r.ok) { await notify(env, "⚠️ <b>" + String(item.business || "").replace(/[<>&]/g, "") + " paid for extra AI but I couldn't add it</b>\n" + String(r.error || "").replace(/[<>&]/g, "").slice(0, 160) + "\nI'll try again next hour.", { urgent: true }).catch(() => {}); return { ok: false, error: "Paid. Adding it to your Command shortly." }; }
@@ -102,7 +105,8 @@ async function topupStudioRoute(p, m, body, env) {
     if (url && !/^https:\/\/buy\.stripe\.com\/\S+$/.test(url)) return json({ ok: false, error: "Paste the Stripe Payment Link (it starts https://buy.stripe.com/)." }, 400);
     const link_id = /^plink_[A-Za-z0-9]+$/.test(String(body.link_id || "")) ? String(body.link_id) : cfg.link_id || "";
     const usd = Math.max(5, Math.min(1000, Math.round(+body.usd_per_pack || cfg.usd_per_pack || TOPUP_DEFAULT_USD)));
-    const next = { url, link_id, usd_per_pack: usd, pushed_day: null };
+    if (url && !link_id) return json({ ok: false, error: "Add the Payment Link ID (plink_...) too, so only payments through this link add AI." }, 400);
+    const next = { url, link_id, usd_per_pack: usd, pushed_day: null, unit_cents: link_id === cfg.link_id ? cfg.unit_cents || null : null };
     await secPut(env, "topup_cfg", next);
     let pushed = 0;
     for (const it of await fleetList(env)) { const r = await fleetCall(env, it, "topup-config", { method: "POST", body: JSON.stringify({ url, usd_per_pack: usd, ref: it.id }) }).catch(() => null); if (r && r.ok) pushed++; }

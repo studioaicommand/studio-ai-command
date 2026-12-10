@@ -16,7 +16,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
     if (m === "POST") { const rows = [].concat(body).map((r) => ({ id: "id" + (++seq), created_at: new Date().toISOString(), ...r })); for (const r of rows) { if (path === "team_settings") { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) t[i] = r; else t.push(r); } else t.push(r); } return Response.json(rows); }
     if (m === "PATCH") { const rows = t.filter((r) => match(r, decodeURIComponent(qs))); rows.forEach((r) => Object.assign(r, body)); return Response.json(rows); } return Response.json([]); }
   if (host === "client.test") return client.fetch(new Request(u, init), envC, ctx);
-  if (u.startsWith("https://api.stripe.com/v1/")) { const pth = u.slice("https://api.stripe.com/v1".length); stripeCalls.push(pth); if (/^\/checkout\/sessions\/[^/?]+\/line_items/.test(pth)) return Response.json({ data: [{ quantity: 1 }] }); const mm = pth.match(/^\/checkout\/sessions\/([^/?]+)$/); if (mm) return SESS[mm[1]] ? Response.json(SESS[mm[1]]) : Response.json({ error: { message: "No such session" } }, { status: 404 }); if (/^\/checkout\/sessions\?/.test(pth)) return Response.json({ data: Object.values(SESS).filter((x) => x.listed) }); return Response.json({}); }
+  if (u.startsWith("https://api.stripe.com/v1/")) { const pth = u.slice("https://api.stripe.com/v1".length); stripeCalls.push(pth); if (/^\/checkout\/sessions\/[^/?]+\/line_items/.test(pth)) return Response.json({ data: [{ quantity: 1, price: { unit_amount: 9900 } }] }); const mm = pth.match(/^\/checkout\/sessions\/([^/?]+)$/); if (mm) return SESS[mm[1]] ? Response.json(SESS[mm[1]]) : Response.json({ error: { message: "No such session" } }, { status: 404 }); if (/^\/checkout\/sessions\?/.test(pth)) return Response.json({ data: Object.values(SESS).filter((x) => x.listed) }); return Response.json({}); }
   if (u.includes("api.telegram.org")) { tg.push(body?.chat_id + ":" + (body?.text || "")); return Response.json({ ok: true, result: { message_id: 1 } }); }
   if (u.includes("api.anthropic.com")) return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
   return Response.json({}); };
@@ -50,14 +50,14 @@ assert(a.buy_url === "https://buy.stripe.com/test_abc123?client_reference_id=" +
 x = await callC("/api/v1/team/fleet-topup", { usd: 500, session: "cs_test_fake1234567" });
 assert(x.s === 404, "A client can't add allowance to their own Command");
 // Unpaid or tampered checkouts are refused
-SESS.cs_test_unpaid99 = { id: "cs_test_unpaid99", payment_status: "unpaid", payment_link: "plink_1Abc", client_reference_id: itemId };
+SESS.cs_test_unpaid99 = { id: "cs_test_unpaid99", currency: "aud", amount_total: 9900, payment_status: "unpaid", payment_link: "plink_1Abc", client_reference_id: itemId };
 let r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_unpaid99"), envS, ctx); await Promise.all(waits);
 assert((await topups()) === 0, "An unpaid checkout adds nothing");
-SESS.cs_test_other999 = { id: "cs_test_other999", payment_status: "paid", payment_link: "plink_SomethingElse", client_reference_id: itemId };
+SESS.cs_test_other999 = { id: "cs_test_other999", currency: "aud", amount_total: 9900, payment_status: "paid", payment_link: "plink_SomethingElse", client_reference_id: itemId };
 r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_other999"), envS, ctx); await Promise.all(waits);
 assert((await topups()) === 0, "A payment for something else adds nothing");
 // A real payment
-SESS.cs_test_paid0001 = { id: "cs_test_paid0001", payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId };
+SESS.cs_test_paid0001 = { id: "cs_test_paid0001", currency: "aud", amount_total: 9900, payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId };
 tg.length = 0;
 r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_paid0001"), envS, ctx); await Promise.all(waits);
 assert(r.status === 302 && /^https:\/\/client\.test\/command-next\?topup=ok/.test(r.headers.get("location") || ""), "After paying, the owner lands back in their Command");
@@ -68,7 +68,17 @@ assert(tg.some((t) => /^7:/.test(t) && /Extra AI added/.test(t)) && tg.some((t) 
 r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_paid0001"), envS, ctx); await Promise.all(waits);
 assert((await topups()) === 50, "Opening the link again never adds it twice");
 // A payment whose redirect never happened is picked up by Studio's hourly check
-SESS.cs_test_missed01 = { id: "cs_test_missed01", payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId, listed: true };
+SESS.cs_test_missed01 = { id: "cs_test_missed01", currency: "aud", amount_total: 9900, payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId, listed: true };
 await cron(studio, envS);
 assert((await topups()) === 100, "Studio's hourly check credits a payment whose redirect was missed");
+// v212 an underpaid checkout through the right link adds nothing, and Ty is told
+SESS.cs_test_under001 = { id: "cs_test_under001", currency: "aud", amount_total: 100, payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId };
+r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_under001"), envS, ctx); await Promise.all(waits);
+assert((await topups()) === 100 && tg.some((t) => /didn't add up/.test(t)), "An underpaid checkout adds nothing and Ty is told");
+SESS.cs_test_usd00001 = { id: "cs_test_usd00001", currency: "usd", amount_total: 9900, payment_status: "paid", payment_link: "plink_1Abc", client_reference_id: itemId };
+r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_usd00001"), envS, ctx); await Promise.all(waits);
+assert((await topups()) === 100, "A payment in another currency adds nothing");
+SESS.cs_test_nolink01 = { id: "cs_test_nolink01", currency: "aud", amount_total: 9900, payment_status: "paid", client_reference_id: itemId };
+r = await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/topup/done?session_id=cs_test_nolink01"), envS, ctx); await Promise.all(waits);
+assert((await topups()) === 100, "A payment made outside the extra-AI link adds nothing");
 console.log("v198 AI top-up: all passed");
