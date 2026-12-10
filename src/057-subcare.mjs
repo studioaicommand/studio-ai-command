@@ -5,8 +5,8 @@
 // Each sub-account is added with its own GHL private integration token (sealed at rest, never shown again). Studio's own
 // sub-account is always included, using Command's own GHL connection.
 var SC_KEY = "subcare";
-var SC_SCOPES = "locations.readonly, conversations.readonly, conversations/message.readonly, calendars.readonly, workflows.readonly, phonenumbers.read, forms.readonly";
-async function scLoad(env) { const v = (await secGet(env, SC_KEY).catch(() => null)) || {}; return { accounts: Array.isArray(v.accounts) ? v.accounts : [], results: v.results || {}, last_notified: v.last_notified || {} }; }
+var SC_SCOPES = "locations.readonly, conversations.readonly, conversations/message.readonly, calendars.readonly, workflows.readonly, phonenumbers.read, forms.readonly, contacts.write (only for safe fixes: reply tasks and tags)";
+async function scLoad(env) { const v = (await secGet(env, SC_KEY).catch(() => null)) || {}; return { accounts: Array.isArray(v.accounts) ? v.accounts : [], results: v.results || {}, last_notified: v.last_notified || {}, fixes: Array.isArray(v.fixes) ? v.fixes : [], last_run: v.last_run }; }
 async function scSave(env, s) { await secPut(env, SC_KEY, s); }
 function scQ(o) { return new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== "")).toString(); }
 async function scGet(token, path, version = "2021-07-28") {
@@ -20,7 +20,7 @@ function scAgo(ms) { const h = ms / 36e5; return h < 1 ? Math.max(1, Math.round(
 // One sub-account. Returns { status: ok|warn|bad, issues:[{code, level, text, fix}], info:[...], checked:[...] }
 async function scCheck(token, locationId, { now = Date.now() } = {}) {
   const issues = [], info = [], checked = [];
-  const add = (code, level, text, fix) => issues.push({ code, level, text, fix });
+  const add = (code, level, text, fix, data) => issues.push({ code, level, text, fix, ...(data ? { data } : {}) });
   const noAccess = (what, r) => info.push("Can't read " + what + " (" + (r.status === 401 || r.status === 403 ? "token is missing that permission" : "GoHighLevel error " + (r.status || "timeout")) + ").");
   const loc = await scGet(token, "/locations/" + encodeURIComponent(locationId));
   if (loc.status === 401) { add("token", "bad", "GoHighLevel rejected the access token, so nothing in this account can be checked.", "Make a new private integration token in the sub-account (Settings › Private Integrations) and paste it into Sub-account care."); return { status: "bad", issues, info, checked: ["token"], name: null }; }
@@ -34,7 +34,7 @@ async function scCheck(token, locationId, { now = Date.now() } = {}) {
     const waiting = convs.filter((c) => /inbound/i.test(String(c.lastMessageDirection || "")) && (+c.unreadCount || 0) > 0 && now - (+c.lastMessageDate || Date.parse(c.lastMessageDate) || now) > 2 * 36e5 && now - (+c.lastMessageDate || Date.parse(c.lastMessageDate) || now) < 7 * 864e5);
     if (waiting.length) {
       const oldest = Math.max(...waiting.map((c) => now - (+c.lastMessageDate || Date.parse(c.lastMessageDate))));
-      add("waiting", waiting.length >= 3 || oldest > 24 * 36e5 ? "bad" : "warn", `${waiting.length} enquir${waiting.length === 1 ? "y has" : "ies have"} been waiting for a reply (the oldest for ${scAgo(oldest)}): ` + waiting.slice(0, 3).map((c) => c.fullName || c.contactName || "someone").join(", ") + (waiting.length > 3 ? " and others" : "") + ".", "Reply in Conversations, or check the AI front desk is switched on for those channels.");
+      add("waiting", waiting.length >= 3 || oldest > 24 * 36e5 ? "bad" : "warn", `${waiting.length} enquir${waiting.length === 1 ? "y has" : "ies have"} been waiting for a reply (the oldest for ${scAgo(oldest)}): ` + waiting.slice(0, 3).map((c) => c.fullName || c.contactName || "someone").join(", ") + (waiting.length > 3 ? " and others" : "") + ".", "Reply in Conversations, or check the AI front desk is switched on for those channels.", waiting.slice(0, 10).map((c) => ({ contact_id: c.contactId, name: c.fullName || c.contactName || "a customer", last: +c.lastMessageDate || Date.parse(c.lastMessageDate) || 0 })));
     }
     const recent = convs.filter((c) => now - (+c.lastMessageDate || Date.parse(c.lastMessageDate) || 0) < 48 * 36e5).slice(0, 10);
     const failed = [];
@@ -81,6 +81,55 @@ async function scCheck(token, locationId, { now = Date.now() } = {}) {
   const status = issues.some((i) => i.level === "bad") ? "bad" : issues.length ? "warn" : "ok";
   return { status, issues, info, checked, name };
 }
+// v237 Step 3: safe fixes. Only things that change nothing a customer sees and can be undone exactly:
+// for each enquiry left waiting, a "Reply to <name>" task due within the hour and a "needs-reply" tag, so the
+// client's team sees who to answer first. Never sends, deletes, publishes or changes settings. Risky fixes
+// (calendars, workflows, phone numbers, failed messages) stay as instructions for Ty or the client.
+var SC_FIX_TAG = "needs-reply", SC_FIX_MAX = 10;
+async function scSend(token, method, path, body, version = "2021-07-28") {
+  try {
+    const r = await fetch("https://services.leadconnectorhq.com" + path, { method, headers: { Authorization: "Bearer " + token, Version: version, Accept: "application/json", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15e3) });
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, j };
+  } catch (e) { return { ok: false, status: 0, j: {} }; }
+}
+async function scAutoFix(env, a, tok, r, s) {
+  const w = (r.issues || []).find((i) => i.code === "waiting");
+  if (!w || !Array.isArray(w.data)) return [];
+  const done = [];
+  for (const c of w.data.slice(0, SC_FIX_MAX)) {
+    if (!c.contact_id) continue;
+    const key = a.id + ":" + c.contact_id + ":" + c.last;
+    if (s.fixes.some((f) => f.key === key)) continue;
+    const hrs = Math.max(2, Math.round((Date.now() - (c.last || Date.now())) / 36e5));
+    const t = await scSend(tok, "POST", "/contacts/" + encodeURIComponent(c.contact_id) + "/tasks", { title: ("Reply to " + c.name + " (waiting " + hrs + " hours)").slice(0, 120), body: "Added by Command's sub-account care: this enquiry hasn't had a reply yet. Delete this task if it's handled.", dueDate: new Date(Date.now() + 36e5).toISOString(), completed: false });
+    if (t.status === 401 || t.status === 403) { (r.info = r.info || []).push("Safe fixes are off for this account: its token doesn't have contacts.write."); break; }
+    if (!t.ok) continue;
+    const g = await scSend(tok, "POST", "/contacts/" + encodeURIComponent(c.contact_id) + "/tags", { tags: [SC_FIX_TAG] });
+    const fix = { id: "fx" + crypto.randomUUID().slice(0, 8), key, at: new Date().toISOString(), account_id: a.id, account: a.name, contact_id: c.contact_id, name: c.name, task_id: t.j?.task?.id || t.j?.id || null, tagged: !!g.ok, what: "Reply task and needs-reply tag", undone: false };
+    s.fixes.unshift(fix);
+    done.push(fix);
+  }
+  s.fixes = s.fixes.slice(0, 200);
+  if (done.length) await audit(env, { actor: "system", action: "subcare_fix", target_type: "subaccount", target_id: a.location_id, summary: "Sub-account care: reply tasks for " + done.length + " waiting enquiries in " + a.name }).catch(() => {});
+  return done;
+}
+async function scUndo(env, s, id) {
+  const f = s.fixes.find((x) => x.id === id);
+  if (!f) return { ok: false, error: "That fix isn't on record." };
+  if (f.undone) return { ok: true, already: true };
+  const a = scAccounts(env, s).find((x) => x.id === f.account_id);
+  const tok = a ? await scToken(env, a) : null;
+  if (!tok) return { ok: false, error: "That account isn't connected any more, so it can't be undone from here." };
+  let ok = true;
+  if (f.task_id) { const d = await scSend(tok, "DELETE", "/contacts/" + encodeURIComponent(f.contact_id) + "/tasks/" + encodeURIComponent(f.task_id)); ok = ok && (d.ok || d.status === 404); }
+  if (f.tagged) { const d = await scSend(tok, "DELETE", "/contacts/" + encodeURIComponent(f.contact_id) + "/tags", { tags: [SC_FIX_TAG] }); ok = ok && (d.ok || d.status === 404); }
+  if (!ok) return { ok: false, error: "GoHighLevel didn't accept the undo. Try again, or remove the task and tag by hand." };
+  f.undone = true; f.undone_at = new Date().toISOString();
+  await scSave(env, s);
+  await audit(env, { actor: "owner", action: "subcare_undo", target_type: "subaccount", target_id: f.contact_id, summary: "Sub-account care: undid " + f.what + " for " + f.name }).catch(() => {});
+  return { ok: true };
+}
 async function scToken(env, a) { return a.id === "self" ? env.GHL_TOKEN : await unseal(env, a.token).catch(() => null); }
 function scAccounts(env, s) {
   const self = env.GHL_TOKEN && env.GHL_LOCATION_ID ? [{ id: "self", name: "Studio Flow & Systems (this Command)", location_id: env.GHL_LOCATION_ID }] : [];
@@ -93,8 +142,10 @@ async function scRunAll(env, { only = null, notifyChanges = true } = {}) {
     if (only && a.id !== only) continue;
     const tok = await scToken(env, a);
     const r = tok ? await scCheck(tok, a.location_id) : { status: "bad", issues: [{ code: "token", level: "bad", text: "The saved token couldn't be read.", fix: "Paste the token again." }], info: [], checked: [] };
-    s.results[a.id] = { ...r, at: new Date().toISOString() };
-    out.push({ id: a.id, name: a.name, ...r });
+    // v237 step 3: safe, reversible fixes (client accounts only), each with an undo record
+    const fixed = tok && a.id !== "self" ? await scAutoFix(env, a, tok, r, s).catch(() => []) : [];
+    s.results[a.id] = { ...r, fixed: fixed.length, at: new Date().toISOString() };
+    out.push({ id: a.id, name: a.name, fixed, ...r });
   }
   // Tell Ty only about problems that are new since the last message (so it isn't the same alert every night).
   if (notifyChanges) {
@@ -104,6 +155,8 @@ async function scRunAll(env, { only = null, notifyChanges = true } = {}) {
       if (key && s.last_notified[r.id] !== key) fresh.push(r);
       s.last_notified[r.id] = key;
     }
+    const fx = out.filter((r) => r.fixed && r.fixed.length);
+    if (fx.length) await notify(env, "🛠 <b>Sub-account care fixed this for you</b>\n" + fx.map((r) => "• <b>" + String(r.name).replace(/[<>&]/g, "") + "</b>: added a reply task and a needs-reply tag for " + r.fixed.length + " waiting enquir" + (r.fixed.length === 1 ? "y" : "ies") + " (" + r.fixed.slice(0, 3).map((f) => String(f.name).replace(/[<>&]/g, "")).join(", ") + ")").join("\n") + "\nNothing was sent to anyone. Undo any of it in Clients › Sub-account care.").catch(() => {});
     if (fresh.length) await notify(env, "🩺 <b>Sub-account care</b>\n" + fresh.map((r) => (r.status === "bad" ? "🔴 " : "🟡 ") + "<b>" + String(r.name).replace(/[<>&]/g, "") + "</b>\n" + r.issues.map((i) => "• " + String(i.text).replace(/[<>&]/g, "")).join("\n")).join("\n\n") + "\n\nDetails and fixes are in Clients › Sub-account care.").catch(() => {});
   }
   await scSave(env, s);
@@ -127,7 +180,7 @@ async function scRoute(p, m, body, env) {
   if (seg[1] === "tickets") return sctRoute(p, m, body, env);
   const s = await scLoad(env);
   if (p === "/subcare" && m === "GET") {
-    return json({ ok: true, scopes: SC_SCOPES, accounts: scAccounts(env, s).map((a) => ({ id: a.id, name: a.name, location_id: a.location_id, added_at: a.added_at || null, result: s.results[a.id] || null })) });
+    return json({ ok: true, scopes: SC_SCOPES, fixes: s.fixes.slice(0, 30).map((f) => ({ id: f.id, at: f.at, account: f.account, name: f.name, what: f.what, undone: !!f.undone })), accounts: scAccounts(env, s).map((a) => ({ id: a.id, name: a.name, location_id: a.location_id, added_at: a.added_at || null, result: s.results[a.id] || null })) });
   }
   if (p === "/subcare/accounts" && m === "POST") {
     const name = String(body.name || "").trim().slice(0, 80), loc = String(body.location_id || "").trim(), tok = String(body.token || "").trim();
@@ -148,6 +201,7 @@ async function scRoute(p, m, body, env) {
     await scSave(env, s);
     return json({ ok: true });
   }
+  if (p === "/subcare/undo" && m === "POST") return json(await scUndo(env, s, String(body.id || "")));
   if (p === "/subcare/run" && m === "POST") {
     const r = await scRunAll(env, { only: body.id || null, notifyChanges: false });
     return json({ ok: true, results: r.map((x) => ({ id: x.id, name: x.name, status: x.status, issues: x.issues.length })) });
