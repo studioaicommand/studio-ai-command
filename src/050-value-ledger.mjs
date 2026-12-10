@@ -3,7 +3,7 @@
 // requests, admin) and, for Studio, outreach work. Bookings are valued at what a new customer is worth for the trade
 // (the owner can change it); everything else is counted as staff time saved at an hourly rate. Every figure says it's
 // an estimate. Client copies show their Command plan as the cost; Studio's own Command shows its AI and phone spend.
-var VALUE_TRADE = { allied_health: "allied", dental: "dental", aesthetics_beauty: "beauty", property_management: "property", trades: "trades", childcare_education: "other", fitness_wellness: "fitness", professional_services: "accounting", hospitality: "hospitality", other: "other" };
+var VALUE_TRADE = { allied_health: "allied", dental: "dental", aesthetics_beauty: "beauty", property_management: "property", trades: "trades", childcare_education: "other", fitness_wellness: "fitness", courses_coaching: "other", professional_services: "accounting", hospitality: "hospitality", other: "other" };
 var VALUE_HOURLY = 38;
 // Minutes a person would have spent on each kind of work. Shown on the ledger as "how we count".
 var VALUE_KINDS = {

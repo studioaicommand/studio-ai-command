@@ -1847,9 +1847,13 @@ async function billingDesk(env, { force = false } = {}) {
   const d = (await linkGet(env, "billing_desk").catch(() => null)) || {};
   d.inv = d.inv || {};
   if (!force && (n.hour !== 9 || n.dow > 5 || d.last_run === n.date)) return { skipped: "not time yet" };
-  d.last_run = n.date;
   const out = { open: 0, drafted: [], paid: [], call: [] };
-  const list = await listInvoices(env, "open", 100).catch(() => null);
+  // v216 if Stripe can't be read (expired or revoked key, Stripe down), say so and try again next hour. Never treat it
+  // as "no unpaid invoices": that would mark every open invoice as paid and stop chasing without anyone knowing.
+  let stripeErr = null;
+  const list = await listInvoices(env, "open", 100).catch((e) => { stripeErr = String(e.message || e).slice(0, 200); return null; });
+  if (!list || !Array.isArray(list.data)) return { error: "Couldn't read invoices from Stripe" + (stripeErr ? ": " + stripeErr : "") + ". Unpaid invoices aren't being chased until it's fixed (check the Stripe key in Get set up)." };
+  d.last_run = n.date;
   const open = (list?.data || []).filter((i) => i.hosted_invoice_url && (Number(i.amount_due) || 0) > 0 && ((Number(i.attempt_count) || 0) > 0 || (i.due_date && i.due_date * 1e3 < Date.now())));
   out.open = open.length;
   const openIds = new Set(open.map((i) => i.id));

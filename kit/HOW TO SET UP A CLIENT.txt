@@ -5,7 +5,7 @@ Every white-label client gets their OWN separate Command. Never rebrand your own
 charter and company brief. None of your data, prices or offers are in it, and none of theirs are in yours.
 
 What it makes, in about 5 minutes:
-  - Their own database in Sydney (Supabase), 22 tables, all locked down
+  - Their own database in Sydney (Supabase), 27 tables, all locked down
   - Their own Command at  <name>.studioflowandsystems.app  with its own keys
   - Their brand, industry template (charter, daily shifts) and features
   - Command reads their website so inbox replies know their services and FAQs
@@ -29,14 +29,14 @@ Before the first one (once only):
 Each new client:
   1. Deploy your own Command first if you have an update waiting (the client gets what you run).
   2. Double-click "New client Command.command". If macOS blocks it: right-click > Open > Open.
-     (Or in Terminal: zsh ~/Desktop/"Studio AI Intelligence/Client setup kit/New client Command.command")
+     (Or in Terminal: zsh ~/Desktop/"Studio Flow & Systems/05 Studio AI Command/Studio AI Intelligence/Client setup kit/New client Command.command")
   3. Answer the questions. Have ready: their business name, owner name, website, industry, and
      their plan (core or growth), one or two sentences on what they do (services, prices, who they help),
      the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
      and optionally their GHL sub-account token + location ID, Telegram bot token and Stripe read key.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
-     11 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, Stripe,
-     phone, website chat, first goal, try it). They paste their own GoHighLevel, Stripe (read-only) and
+     13 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, email,
+     Google, Stripe, phone, website chat, first goal, try it). They paste their own GoHighLevel, Stripe (read-only) and
      Telegram keys there: each key is checked first, then stored sealed in their copy. You don't need
      their keys at setup any more. Book a 30-minute onboarding call to help with anything left.
      Their progress shows on their card in Clients > Client Commands, and you get a Telegram heads-up
@@ -70,7 +70,8 @@ See all clients in your Studio console:
 Update every client to the newest version:
   1. Deploy your own Command first. The update copies whatever version your own Command is running.
   2. Double-click "Update all clients.command" and paste your Cloudflare token.
-  3. It updates your test client (any client with "test" in its web name) first, checks it, then asks
+  3. It updates Test Academy (command-test-academy) first, checks it, then asks. No Test Academy yet?
+     Double-click "New Test Academy.command" first (or set CANARY to the client to try first). Then it asks
      before doing the rest. Every client keeps its own keys. If a check fails, that client is put back
      on its old version straight away and nobody else is touched. Backups go in "Client setups/backups".
 

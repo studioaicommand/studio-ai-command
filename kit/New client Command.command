@@ -26,7 +26,7 @@ echo "  It starts on exactly the version your own Command is running now."
 if [ "${TEST_ACADEMY:-}" = "1" ]; then
   # v194 Test Academy: Studio's own test client (fake meditation school). Every client update goes here first.
   say "Test Academy (your test client): only the keys are asked for"
-  BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="fitness_wellness"
+  BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="courses_coaching"
   INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
   BRIEF="TEST CLIENT, not a real business. Test Academy runs a 6-week Beginners Meditation course for \$390, a Vedic meditation retreat in Bali each May, and corporate workshops. It helps busy over-50s learn to meditate."
   AEMAIL="$(ask 'Email for Test Academy alerts when Telegram is down (optional, e.g. yours)')"
@@ -37,7 +37,7 @@ SLUG="$(ask "Web name [$SUGGEST]")"; SLUG="${SLUG:-$SUGGEST}"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || die "Web name can only use a-z, 0-9 and dashes."
 OWNER="$(ask 'Owner full name')"; [ -n "$OWNER" ] || die "Owner name is needed."
 PRODUCT="$(ask "What they call their AI [$BUSINESS Command]")"; PRODUCT="${PRODUCT:-$BUSINESS Command}"
-echo "  Industry templates: allied_health, dental, aesthetics_beauty, property_management, trades, childcare_education, fitness_wellness, professional_services, hospitality, other"
+echo "  Industry templates: allied_health, dental, aesthetics_beauty, property_management, trades, childcare_education, fitness_wellness, professional_services, hospitality, courses_coaching, other"
 TEMPLATE="$(ask 'Industry template [other]')"; TEMPLATE="${TEMPLATE:-other}"
 INDUSTRY="$(ask 'Industry in their words (e.g. physiotherapy clinic)')"
 WEBSITE="$(ask 'Their website (https://...)')"
