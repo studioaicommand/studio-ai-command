@@ -368,6 +368,7 @@ async function packPublic(request, env, url, ctx, token) {
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
   // v225 the lost-leads offer lands on its own Lost Revenue Report (Ty can preview it on any pack with ?view=lost)
   const lost = lrIsLost(pd) || (ty && url.searchParams.get("view") === "lost");
+  if (lost && ctx?.waitUntil) ctx.waitUntil(lrWorkWarm(env).catch(() => {}));
   return new Response(tyDecorate(lost ? lostPage(pd) : packPage(pd, { ty }), ty), { headers: { ...(await tyCookieHeader(env, url)), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "strict-origin-when-cross-origin" } });
 }
 // ── v119 Homepage concept on open: cold packs start with the leak report and front desk; the homepage concept is
@@ -472,6 +473,11 @@ async function demoPublic(request, env, url, ctx) {
   if (parts[0] === "demo" && tokenOk(parts[1]) && (parts[2] === "site" || parts[2] === "report") && !parts[3]) return wsdPublic(request, env, url, ctx, parts);
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && !parts[3]) return packPublic(request, env, url, ctx, parts[1]);
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && parts[3] === "build" && !parts[4]) return packBuildPress(request, env, url, ctx, parts[1]);
+  if (parts[0] === "demo-assets" && parts[1] === "work" && /^[a-z]+\.jpg$/.test(parts[2] || "") && !parts[3] && request.method === "GET") {
+    const b = await lrWorkShot(env, parts[2].replace(/\.jpg$/, "")).catch(() => null);
+    if (!b) return notFound();
+    return new Response(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } });
+  }
   if (parts[0] === "demo-assets") {
     const a = DEMO_ASSETS[parts[1]];
     if (!a || request.method !== "GET") return notFound();
