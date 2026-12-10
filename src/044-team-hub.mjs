@@ -1066,6 +1066,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 235, title: "Get set up checks the inbox webhook, email and Instagram live", rules: [
+    { rule: "Get set up now has an Instant replies step (the GoHighLevel Customer Replied workflow posting to this Command's own webhook address, shown in that step) and an Instagram and Facebook messages step. The webhook step only shows Done once GoHighLevel really hands a message over; the email and DM steps tick themselves once a real inbound email or DM reaches the GoHighLevel inbox, or the owner can tick them. If the owner asks how to connect email, Instagram or instant replies, point them to that step in Get set up.", applies_to: ["all"] }] },
   { v: 200, title: "Callers who weren't booked get a text back for your OK", rules: [
     { rule: "In a client's Command, when the phone receptionist takes a call but doesn't book the caller in, a short text back (from the business's own facts and offers) waits in the owner's approvals; urgent calls, or ones that need a person, become a 'Call back' card instead. Nothing is sent until the owner approves. Callers who asked not to be contacted get nothing.", applies_to: ["sales", "all"] }] },
   { v: 199, title: "If the AI pauses for credit, nothing is lost", rules: [

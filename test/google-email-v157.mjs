@@ -23,7 +23,7 @@ assert(r.status === 404, "Only the known services' logos");
 r = await w.fetch(new Request("https://c.test/api/v1/team/setup-guide?fresh=0", { headers: { Authorization: "Bearer k" } }), env, ctx);
 let j = await r.json();
 const em = j.steps.find((s) => s.id === "email"), gg = j.steps.find((s) => s.id === "google");
-assert(j.total === 13 && em && gg && !em.done && em.logos.join() === "gmail,outlook" && gg.logos.join() === "gcal,gbp", "Get set up has Gmail or Outlook, and Google Calendar and reviews, with their logos");
+assert(j.total === 15 && em && gg && !em.done && em.logos.join() === "gmail,outlook" && gg.logos.join() === "gcal,gbp", "Get set up has Gmail or Outlook, and Google Calendar and reviews, with their logos");
 assert(/My Profile › Email \(2-way sync\)/.test(em.how) && /Calendar connections/.test(gg.how) && /Google Business Profile/.test(gg.how), "Each step says exactly where to click in GoHighLevel");
 r = await w.fetch(new Request("https://c.test/api/v1/team/setup-guide/tick", { method: "POST", headers: { Authorization: "Bearer k", "Content-Type": "application/json" }, body: JSON.stringify({ id: "email" }) }), env, ctx);
 j = await r.json();

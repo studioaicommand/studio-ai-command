@@ -35,8 +35,9 @@ Each new client:
      the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
      and optionally their GHL sub-account token + location ID, Telegram bot token and Stripe read key.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
-     13 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, email,
-     Google, Stripe, phone, website chat, first goal, try it). They paste their own GoHighLevel, Stripe (read-only) and
+     15 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, instant
+     replies webhook, email, Instagram and Facebook DMs, Google, Stripe, phone, website chat, first goal,
+     try it). The webhook, email and DM steps tick themselves once the first message really arrives. They paste their own GoHighLevel, Stripe (read-only) and
      Telegram keys there: each key is checked first, then stored sealed in their copy. You don't need
      their keys at setup any more. Book a 30-minute onboarding call to help with anything left.
      Their progress shows on their card in Clients > Client Commands, and you get a Telegram heads-up

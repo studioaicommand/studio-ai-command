@@ -842,7 +842,10 @@ var SG_STEPS = [
   { id: "team", title: "Your team", why: "Invite the people who'll use it, each with their own sign-in.", how: "Settings › Security › Invite someone. Just you? Tap “It's just me”.", go: "security", manual: "It's just me" },
   { id: "telegram", logos: ["telegram"], title: "Telegram on your phone", why: "Your morning brief, alerts and one-tap approvals.", how: "Paste your Telegram bot token below, then tap the link it gives you.", key: "telegram" },
   { id: "ghl", logos: ["ghl"], title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick contacts, conversations, calendars and opportunities, then copy the token. Your Location ID is in Settings › Business Profile.", key: "ghl" },
-  { id: "email", title: "Your email inbox (Gmail or Outlook)", why: "So your AI team sees and drafts replies to your emails too, in the same inbox as your texts. It never sends without your OK.", how: "In GoHighLevel: Settings › My Profile › Email (2-way sync) › choose Gmail or Outlook › Connect, then accept the permissions. Your email stays in your own Google or Microsoft account.", manual: "It's linked", logos: ["gmail", "outlook"], open: "https://app.gohighlevel.com/" },
+  // v235 (SHOULD 36a) the inbox webhook, email and Instagram are checked live from GoHighLevel, not just ticked
+  { id: "inbox", logos: ["ghl"], title: "Instant replies (GoHighLevel webhook)", why: "Every new text, DM or email reaches your AI team the moment it arrives. Without it, an hourly check still catches them, just later.", how: "In GoHighLevel: Automation › Workflows › Create workflow › Start from scratch. Trigger: Customer Replied. Action: Webhook, method POST, paste the address below. Save and Publish, then text your business number once. This shows Done when that first message arrives.", hook: true, open: "https://app.gohighlevel.com/" },
+  { id: "email", title: "Your email inbox (Gmail or Outlook)", why: "So your AI team sees and drafts replies to your emails too, in the same inbox as your texts. It never sends without your OK.", how: "In GoHighLevel: Settings › My Profile › Email (2-way sync) › choose Gmail or Outlook › Connect, then accept the permissions. Your email stays in your own Google or Microsoft account. This shows Done by itself when the first email arrives, or tick it once it's linked.", manual: "It's linked", logos: ["gmail", "outlook"], open: "https://app.gohighlevel.com/" },
+  { id: "instagram", title: "Instagram and Facebook messages", why: "So your AI team drafts replies to your DMs in the same inbox. It never sends without your OK.", how: "In GoHighLevel: Settings › Integrations › Facebook & Instagram › Connect, log in, then tick your Facebook page and Instagram account (Instagram must be a business account linked to that page). This shows Done by itself when the first DM arrives, or tick it once it's connected.", manual: "It's connected", logos: ["instagram", "facebook"], open: "https://app.gohighlevel.com/" },
   { id: "google", title: "Google Calendar and Google reviews", why: "Bookings land in your own calendar, and your AI team can ask happy customers for Google reviews.", how: "In GoHighLevel: Settings › My Profile › Calendar connections › Google (or Outlook) › Connect. Then Settings › Integrations › Google Business Profile › Connect, so reviews come in.", manual: "Both linked", logos: ["gcal", "gbp"], open: "https://app.gohighlevel.com/" },
   { id: "stripe", logos: ["stripe"], title: "Payments (Stripe)", why: "So it can see what's paid and chase what isn't. Read-only: it can never move money.", how: "In Stripe: Developers › API keys › Create restricted key, set everything to Read, then copy the key (it starts rk_).", key: "stripe" },
   { id: "phone", title: "Phone and missed-call text-back", why: "Every missed call gets a text back in seconds.", how: "We switch this on with you on your onboarding call. Tick it once it's working.", manual: "It's working" },
@@ -864,11 +867,27 @@ async function sgLive(env, kind) {
       return b.ok;
     }
     if (kind === "stripe") { const k = env.STRIPE_READ_KEY; if (!k) return false; const r = await fetch("https://api.stripe.com/v1/balance", { headers: { Authorization: "Bearer " + k }, signal: AbortSignal.timeout(8e3) }); return r.ok; }
+    if (kind === "channels") return await sgChannels(env);
     if (kind === "telegram") { if (!env.TELEGRAM_BOT_TOKEN) return false; const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { signal: AbortSignal.timeout(8e3) }); return !!(await r.json().catch(() => ({}))).ok; }
   } catch {}
   return false;
 }
-async function setupGuideState(env, { live = true } = {}) {
+// v235 Which channels have really reached this Command's GoHighLevel inbox: an inbound email, an Instagram or
+// Facebook DM. Read only, this Command's own location only; any error just means "not seen yet".
+var SG_CH = { email: /email/i, instagram: /instagram|facebook|TYPE_IG|TYPE_FB/i };
+async function sgChannels(env) {
+  const out = { email: null, instagram: null };
+  if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return out;
+  const H = { headers: { Authorization: "Bearer " + env.GHL_TOKEN, Version: "2021-04-15", Accept: "application/json" } };
+  const base = "https://services.leadconnectorhq.com/conversations/search?locationId=" + encodeURIComponent(env.GHL_LOCATION_ID) + "&sort=desc&sortBy=last_message_date";
+  const get = async (qs) => { try { const r = await fetch(base + qs, { ...H, signal: AbortSignal.timeout(8e3) }); if (!r.ok) return []; const j = await r.json().catch(() => ({})); return Array.isArray(j.conversations) ? j.conversations : []; } catch { return []; } };
+  const when = (c) => { const t = typeof c.lastMessageDate === "number" ? c.lastMessageDate : Date.parse(c.lastMessageDate || c.dateUpdated || "") || 0; return t ? new Date(t).toISOString() : null; };
+  const hit = (list, kind) => list.find((c) => SG_CH[kind].test(String(c.lastMessageType || "") + " " + String(c.type || "")) && (kind !== "email" || String(c.lastMessageDirection || "inbound").toLowerCase() === "inbound"));
+  const [em, ig, any] = await Promise.all([get("&limit=20&lastMessageType=TYPE_EMAIL"), get("&limit=20&lastMessageType=TYPE_INSTAGRAM"), get("&limit=100")]);
+  for (const [kind, list] of [["email", em], ["instagram", ig]]) { const c = hit(list, kind) || hit(any, kind); if (c) out[kind] = when(c) || "seen"; }
+  return out;
+}
+async function setupGuideState(env, { live = true, origin = null } = {}) {
   const st = await secGet(env, "setup_guide").catch(() => null) || {};
   const raw = await secGet(env, "instance").catch(() => null) || {};
   const kb = await secGet(env, "instance_kb").catch(() => null) || {};
@@ -878,11 +897,19 @@ async function setupGuideState(env, { live = true } = {}) {
   let goal = false; try { goal = !!(await goalCfg(env)); } catch {}
   let livec = st.live || {};
   if (live && (!st.live_at || Date.now() - st.live_at > 10 * 6e4)) {
-    const [ghl, stripe, telegram] = await Promise.all(["ghl", "stripe", "telegram"].map((k) => sgLive(env, k)));
-    livec = { ghl, stripe, telegram };
+    const [ghl, stripe, telegram, channels] = await Promise.all(["ghl", "stripe", "telegram", "channels"].map((k) => sgLive(env, k)));
+    livec = { ghl, stripe, telegram, channels: channels && typeof channels === "object" ? channels : {} };
     await secPut(env, "setup_guide", { ...st, live: livec, live_at: Date.now() }).catch(() => {});
   }
   const manual = st.done || {};
+  const ch = livec.channels || {};
+  let hookLast = null; try { hookLast = (await inboxHealth(env)).webhook_last || null; } catch {}
+  const day = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Sydney" }) : ""; };
+  const detail = {
+    inbox: hookLast ? "GoHighLevel last handed a message over on " + day(hookLast) + "." : null,
+    email: ch.email ? "Emails are reaching your inbox" + (day(ch.email) ? " (latest " + day(ch.email) + ")" : "") + "." : null,
+    instagram: ch.instagram ? "DMs are reaching your inbox" + (day(ch.instagram) ? " (latest " + day(ch.instagram) + ")" : "") + "." : null
+  };
   const check = {
     brand: !!(raw.colours?.primary || raw.assets_v),
     brief: String(raw.brief || "").trim().length >= 40 || (Array.isArray(kb.services) && kb.services.length > 0),
@@ -890,22 +917,24 @@ async function setupGuideState(env, { live = true } = {}) {
     team: people.length > 1 || (M.invites || []).some((x) => !x.existing) || !!manual.team,
     telegram: !!livec.telegram && !!settings.telegram?.chat_id,
     ghl: !!livec.ghl, stripe: !!livec.stripe,
-    phone: !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!manual.email, google: !!manual.google
+    phone: !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!ch.email || !!manual.email, google: !!manual.google,
+    inbox: !!hookLast, instagram: !!ch.instagram || !!manual.instagram
   };
-  const steps = SG_STEPS.map((x) => ({ ...x, done: !!check[x.id], connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
+  let hook = null; if (origin) { try { hook = origin + "/api/v1/inbox/ghl/" + await inboxKey(env); } catch {} }
+  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => ({ ...x, done: !!check[x.id], checked: detail[x.id] ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
   const done = steps.filter((x) => x.done).length;
   return { ok: true, steps, done, total: steps.length, complete: done === steps.length, next: (steps.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
 }
 async function setupGuideRoute(p, m, body, env, request, url) {
   const J = (o, s = 200) => json(o, s);
   const mh = request.headers.get("x-sf-member") || "", owner = !mh || mh.split("|")[1] === "owner";
-  if (p === "/setup-guide" && m === "GET") { const st = await secGet(env, "setup_guide").catch(() => null) || {}; if (!st.started_at) await secPut(env, "setup_guide", { ...st, started_at: new Date().toISOString() }).catch(() => {}); return J(await setupGuideState(env, { live: url.searchParams.get("fresh") !== "0" })); }
+  if (p === "/setup-guide" && m === "GET") { const st = await secGet(env, "setup_guide").catch(() => null) || {}; if (!st.started_at) await secPut(env, "setup_guide", { ...st, started_at: new Date().toISOString() }).catch(() => {}); return J(await setupGuideState(env, { live: url.searchParams.get("fresh") !== "0", origin: url.origin })); }
   if (!owner) return J({ ok: false, error: "Only the owner can change the set-up." }, 403);
   if (p === "/setup-guide/tick" && m === "POST") {
     const id = String(body.id || ""); if (!SG_STEPS.some((x) => x.id === id && x.manual)) return J({ ok: false, error: "That step is checked automatically." }, 400);
     const st = await secGet(env, "setup_guide").catch(() => null) || {};
     await secPut(env, "setup_guide", { ...st, done: { ...(st.done || {}), [id]: body.done !== false } });
-    return J(await setupGuideState(env, { live: false }));
+    return J(await setupGuideState(env, { live: false, origin: url.origin }));
   }
   if (p === "/setup-guide/dismiss" && m === "POST") { const st = await secGet(env, "setup_guide").catch(() => null) || {}; await secPut(env, "setup_guide", { ...st, dismissed: body.dismissed !== false }); return J({ ok: true }); }
   if (p === "/setup-guide/key" && m === "POST") {
