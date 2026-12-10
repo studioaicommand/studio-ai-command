@@ -18,4 +18,8 @@ await t("Enrolment uses the stream's tag and limit, and one business is never in
   const cc = src.match(/function campaignConfig\([\s\S]*?\n}/)[0]; assert.ok(/previous_campaign_tags = \[\.\.\.c\.previous_campaign_tags, s2tag\]/.test(cc));
 });
 await t("Outreach screen has the switch", async () => { assert.ok(src.includes('id="orS2"') && src.includes("stream2_on") && src.includes("await s2Set(env, body.stream2_on)")); });
+await t("Fails closed: if today's count can't be read, nothing goes out from the second address", async () => {
+  const bad = new Function("select", "enc", block + ";return { s2Route };")(async () => { throw new Error("db down"); }, enc);
+  await assert.rejects(() => bad.s2Route({}, on(0), { pitch: "revenue_recovery" }), (e) => e.retryable === true && /second address/.test(e.message));
+});
 console.log(n + " passed, 0 failed");

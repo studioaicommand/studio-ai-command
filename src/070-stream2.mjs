@@ -15,7 +15,8 @@ function s2Cap(s2, at = Date.now()) {
 async function s2Today(env, s2) {
   if (!s2.on) return 0;
   const since = new Date(Date.now() - 864e5).toISOString();
-  const rows = await select(env, "agent_prospects", `campaign=eq.${enc(s2.entry_tag)}&enrolled_at=gte.${enc(since)}&select=id&limit=200`).catch(() => []);
+  // v227 fail closed: if the count can't be read, the new address's warm-up limit holds (retried later)
+  const rows = await select(env, "agent_prospects", `campaign=eq.${enc(s2.entry_tag)}&enrolled_at=gte.${enc(since)}&select=id&limit=200`).catch((e) => { throw Object.assign(new Error("Couldn't check today's count for the second address, so nothing was sent from it. It tries again shortly."), { retryable: true, cause: e }); });
   return rows.length;
 }
 // Which stream a prospect goes to: the lost-leads offer goes to stream 2 when it's on, everything else stays on stream 1.
