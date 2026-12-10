@@ -5,7 +5,7 @@ const src = (await import("node:fs")).readFileSync(new URL("../worker.mjs", impo
 const code = src.match(/async function fleetFairUseWatch\([\s\S]*?\n}/)[0];
 let S = {}, tg = [], answers = [];
 const deps = { secGet: async (e, k) => S[k] || null, secPut: async (e, k, v) => { S[k] = JSON.parse(JSON.stringify(v)); }, fleetList: async () => [{ id: "c1", business: "Test Academy", host: "https://ta.test" }],
-  fleetCall: async () => { const a = answers.shift(); if (a === "throw") throw new Error("timeout"); return a; }, aiMonth: () => "2026-12", notify: async (e, t) => tg.push(t), fleetTrialWatch: async () => {}, setTimeout: (f) => f() };
+  fleetCall: async () => { const a = answers.shift(); if (a === "throw") throw new Error("timeout"); return a; }, aiMonth: () => "2026-12", notify: async (e, t) => tg.push(t), fleetTrialWatch: async () => {}, fleetWinsWatch: async () => {}, setTimeout: (f) => f() };
 const F = new Function(...Object.keys(deps), code + ";return fleetFairUseWatch")(...Object.values(deps));
 const ok = { ok: true, health: { last_run_at: new Date().toISOString() } };
 const run = async (...a) => { answers = a; if (S.fleet_fair_use_alerts) S.fleet_fair_use_alerts.checked_at = null; await F({}).catch((e) => { throw e; }); };

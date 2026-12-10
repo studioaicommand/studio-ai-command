@@ -99,7 +99,7 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
 // Short version for Home, the Monday report, the fleet console and Studio AI.
 async function valueSummary(env) {
   const [m, l] = await Promise.all([valueLedger(env, { events: false }), valueLedger(env, { offset: -1, events: false })]);
-  return { month: m.period.label, total: m.total_value, bookings: m.bookings, booking_value: m.booking_value, hours: m.hours_saved, time_value: m.time_value, cost: m.cost.total, roi: m.roi, after_hours: m.after_hours, answered: m.answered, per_booking: m.settings.per_booking, set_up: m.settings.per_booking > 0, last_month: { label: l.period.label, total: l.total_value, cost: l.cost.total, roi: l.roi } };
+  return { month: m.period.label, total: m.total_value, bookings: m.bookings, booking_value: m.booking_value, hours: m.hours_saved, time_value: m.time_value, cost: m.cost.total, roi: m.roi, after_hours: m.after_hours, answered: m.answered, per_booking: m.settings.per_booking, set_up: m.settings.per_booking > 0, last_month: { label: l.period.label, total: l.total_value, cost: l.cost.total, roi: l.roi, bookings: l.bookings, hours: l.hours_saved } };
 }
 function valueLine(v) {
   if (!v || (!v.total && !v.bookings && !v.hours)) return "";

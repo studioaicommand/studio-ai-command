@@ -10,7 +10,8 @@ async function fleetInfo(env) {
   const fuCap = Number((await secGet(env, "fair_use").catch(() => null) || {}).monthly_aud) || null;
   const setup = await setupProgress(env).catch(() => null);
   const value = await valueSummary(env).catch(() => null);
-  const trial = (await instGet(env).catch(() => ({}))).custom ? await trialGet(env).catch(() => null) : null;
+  const inst229 = await instGet(env).catch(() => ({}));
+  const trial = inst229.custom ? await trialGet(env).catch(() => null) : null;
   // v156 health for Studio's 24-hour fix promise: which hourly jobs keep failing, when the hourly run last ran, recent API errors.
   const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
   const apiErr = (await secGet(env, "api_errors").catch(() => null)) || {};
@@ -22,7 +23,7 @@ async function fleetInfo(env) {
   // v199 the AI provider refused for credit or spend limit in the last 3 hours (Studio's Anthropic account: Ty must top it up)
   const abs199 = (await select(env, "team_settings", "key=eq.ai_budget_status&select=value&limit=1").catch(() => []))?.[0]?.value || {};
   health.ai_credit_out = !!(abs199.capped_at && Date.now() - Date.parse(abs199.capped_at) < 3 * 36e5);
-  return { ok: true, version: APP.v, setup, value, health, trial: trial && trial.status !== "none" ? { status: trial.status, end: trial.end, days_left: trial.days_left, offer: trial.offer, convert_url: trial.convert_url, converted_at: trial.converted_at } : null, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
+  return { ok: true, version: APP.v, setup, value, health, owner_first: inst229.owner_first || String(inst229.owner_name || "").split(" ")[0] || null, industry: inst229.industry || null, trial: trial && trial.status !== "none" ? { status: trial.status, end: trial.end, days_left: trial.days_left, offer: trial.offer, convert_url: trial.convert_url, converted_at: trial.converted_at } : null, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
 }
 async function fleetFairUseWatch(env) {
   const seen = await secGet(env, "fleet_fair_use_alerts").catch(() => null) || {};
@@ -67,6 +68,35 @@ async function fleetFairUseWatch(env) {
   }
   await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, health: seen.health || {}, first_seen: seen.first_seen || {}, miss: seen.miss || {}, checked_at: new Date().toISOString() });
   await fleetTrialWatch(env, items, statuses).catch(() => {});
+  await fleetWinsWatch(env, items, statuses).catch(() => {});
+}
+// v229 Ty (10 Dec): after a client's great month, Studio gets a ready-to-send referral ask and a short case study draft.
+// A great month: the value report says at least $1,500 of value and at least 3x what Command cost them. Once per client
+// per month, from the 2nd (after the value report on the 1st). Nothing is sent: Ty sends or edits the drafts himself.
+var WIN_MIN_AUD = 1500, WIN_MIN_ROI = 3;
+function fleetWinDrafts(it, st) {
+  const lm = (st && st.value && st.value.last_month) || {}, money = (x) => "$" + Math.round(+x || 0).toLocaleString("en-AU");
+  const biz = String(it.business || "your business").replace(/[<>]/g, ""), first = String((st && st.owner_first) || "").replace(/[<>]/g, "");
+  const facts = [lm.bookings ? lm.bookings + " booking" + (lm.bookings === 1 ? "" : "s") : "", lm.hours ? lm.hours + " hours of admin" : ""].filter(Boolean).join(" and ");
+  const ask = (first ? "Hi " + first : "Hi") + ",\n\n" + lm.label + " was a big month: Command handled " + (facts || "a lot of the front desk") + " for " + biz + ", worth about " + money(lm.total) + (lm.roi ? ", roughly " + lm.roi + "x what it costs" : "") + ".\n\nIf you know another business owner who's flat out and missing enquiries, I'd really appreciate an intro. I'll look after them the same way.\n\nThanks,\nTy";
+  const cs = biz + (st && st.industry ? " (" + String(st.industry).replace(/[<>]/g, "") + ")" : "") + ": in " + lm.label + ", Command " + (facts ? "handled " + facts + ", " : "") + "worth about " + money(lm.total) + (lm.roi ? ", about " + lm.roi + "x its monthly cost" : "") + ". Check the numbers in their Money screen and get their OK before publishing.";
+  return { ask, cs };
+}
+async function fleetWinsWatch(env, items, statuses, now = new Date()) {
+  const day = +new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Brisbane", day: "numeric" }).format(now);
+  if (day < 2) return;
+  const seen = (await secGet(env, "fleet_wins").catch(() => null)) || {};
+  let changed = false;
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k], st = statuses[k], lm = st && st.ok && st.value && st.value.last_month;
+    if (!lm || !lm.label || seen[it.id] === lm.label) continue;
+    if (!(+lm.total >= WIN_MIN_AUD && (!(+lm.cost) || +lm.roi >= WIN_MIN_ROI))) continue;
+    seen[it.id] = lm.label; changed = true;
+    const d = fleetWinDrafts(it, st), nm = String(it.business || "").replace(/[<>&]/g, "");
+    await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "shift", subkind: "client_win", title: "Client win: " + nm + " · " + lm.label, body: "**Referral ask (send from your own email or text):**\n\n" + d.ask + "\n\n**Case study draft:**\n\n" + d.cs }]).catch(() => {});
+    await notify(env, "🏆 <b>" + nm + " had a great " + lm.label + "</b>: about $" + Math.round(+lm.total).toLocaleString("en-AU") + " of value" + (lm.roi ? " (" + lm.roi + "x)" : "") + ".\nGood moment to ask for a referral. A ready-to-send message and a case study draft are in Reports (\u201CClient win\u201D).").catch(() => {});
+  }
+  if (changed) await secPut(env, "fleet_wins", seen);
 }
 async function fleetList(env) { const x = await secGet(env, "fleet").catch(() => null); return Array.isArray(x?.items) ? x.items : []; }
 async function fleetCall(env, item, path, init = {}) {
