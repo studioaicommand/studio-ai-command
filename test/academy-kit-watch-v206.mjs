@@ -66,7 +66,7 @@ const runKit = async (answers, { state = {}, env = {} } = {}) => {
   return { ...run, saved, value: rd("value"), log: rd("log") || "", realGh: rd("real-gh-called") };
 };
 const academy = ["", "fake-sbtok-777", "fake-cftok-888", "fake-anth-999", "", "", "", ""];
-const harbour = ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "", "", "", "core", "Physio clinic.", "",
+const harbour = ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "", "", "", "", "core", "Physio clinic.", "",
   "fake-sbtok-777", "fake-cftok-888", "fake-anth-999", "", "", "", ""];
 const TA = "https://test-academy.studioflowandsystems.app", HP = "https://harbour-physio.studioflowandsystems.app";
 
