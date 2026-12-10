@@ -913,18 +913,22 @@ async function secTg(env, text) {
   const t = await secGet(env, "telegram");
   const chat = t?.chat_id || env.TELEGRAM_CHAT_ID;
   if (!chat) return false;
-  const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }) }).then((r) => r.json()).catch(() => null);
+  const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }), signal: secLimit(env.TELEGRAM_TIMEOUT_MS) }).then((r) => r.json()).catch(() => null);
   return !!r?.ok;
 }
+// v222 (SHOULD 5e): the login-code Telegram and SMS calls have a time limit (10s each, TELEGRAM_TIMEOUT_MS /
+// GHL_TIMEOUT_MS override), so a hung Telegram or GoHighLevel can't leave the sign-in screen spinning and the
+// "SMS didn't send, here it is on Telegram" fallback still runs. Sends are never retried (no code twice).
+var secLimit = (ms) => AbortSignal.timeout(Math.max(1, Math.min(Number(ms) || 1e4, 1e4)));
 async function secSms(env, phone, text) {
   const tok = env.GHL_TOKEN || env.GHL_PRIVATE_TOKEN, loc = env.GHL_LOCATION_ID;
   phone = secPhone(phone);
   if (!tok || !loc || !phone) return false;
   const H = (v) => ({ Authorization: "Bearer " + tok, Version: v, "Content-Type": "application/json", Accept: "application/json" });
-  const u = await fetch("https://services.leadconnectorhq.com/contacts/upsert", { method: "POST", headers: H("2021-07-28"), body: JSON.stringify({ locationId: loc, phone, tags: ["command-login"] }) }).then((r) => r.json()).catch(() => null);
+  const u = await fetch("https://services.leadconnectorhq.com/contacts/upsert", { method: "POST", headers: H("2021-07-28"), body: JSON.stringify({ locationId: loc, phone, tags: ["command-login"] }), signal: secLimit(env.GHL_TIMEOUT_MS) }).then((r) => r.json()).catch(() => null);
   const id = u?.contact?.id;
   if (!id) return false;
-  const r = await fetch("https://services.leadconnectorhq.com/conversations/messages", { method: "POST", headers: H("2021-04-15"), body: JSON.stringify({ type: "SMS", contactId: id, message: text }) }).catch(() => null);
+  const r = await fetch("https://services.leadconnectorhq.com/conversations/messages", { method: "POST", headers: H("2021-04-15"), body: JSON.stringify({ type: "SMS", contactId: id, message: text }), signal: secLimit(env.GHL_TIMEOUT_MS) }).catch(() => null);
   return !!r?.ok;
 }
 async function secIssue(env, request, hours, gen, note) {
