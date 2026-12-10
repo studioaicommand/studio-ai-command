@@ -119,8 +119,24 @@ async function valueMonthly(env, { force = false } = {}) {
   const text = "<b>What Command did for you in " + L.period.label + "</b>\n\n" + "💰 Worth about <b>" + money(L.total_value) + "</b>" + (L.cost.total ? " · cost " + money(L.cost.total) + (L.roi ? " · <b>" + L.roi + "x</b> return" : "") : "") + "\n" + (L.bookings ? "📅 " + L.bookings + " booking" + (L.bookings === 1 ? "" : "s") + " at " + money(L.settings.per_booking) + " each = " + money(L.booking_value) + "\n" : "") + "⏱ " + L.hours_saved + " hours of staff time saved (" + money(L.time_value) + " at " + money(L.settings.hourly_rate) + "/hr)\n" + (L.after_hours ? "🌙 " + L.after_hours + " enquiries answered after hours or on weekends\n" : "") + "\n" + rows.join("\n") + "\n\nThese are estimates from what Command actually did. Change the values in Command › Value.";
   const [row] = await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "shift", subkind: "value_report", title: "Value report · " + L.period.label, body: text.replace(/<\/?b>/g, "**") }]).catch(() => []);
   await notify(env, text).catch(() => {});
-  await saveSetting(env, "value_ledger", { ...st, sent: L.period.label, report_id: row?.id || null });
+  // v229 client owners also get it by email, in their own brand (many clients don't live in Telegram)
+  const emailed = await valueMonthlyEmail(env, L, text).catch((e) => ({ sent: false, reason: String(e && e.message || e).slice(0, 160) }));
+  await saveSetting(env, "value_ledger", { ...st, sent: L.period.label, report_id: row?.id || null, emailed: !!(emailed && emailed.sent) });
   return { ok: true, report_id: row?.id || null };
+}
+async function valueMonthlyEmail(env, L, text) {
+  const i = await instGet(env).catch(() => ({}));
+  if (!i || !i.custom) return { sent: false, reason: "studio copy" };
+  const to = alertEmailTo(env);
+  if (!to) return { sent: false, reason: "no owner email (ALERT_EMAIL) set" };
+  if (!(env.GHL_TOKEN && env.GHL_LOCATION_ID)) return { sent: false, reason: "GoHighLevel not connected" };
+  const first = String(i.owner_first || i.owner_name || "").trim().split(/\s+/)[0];
+  const lines = alertPlain(text).split("\n").map((l) => l.replace(/^[^\p{L}\p{N}$]+/u, "").trim());
+  const body = (first ? "Hi " + first + ",\n\n" : "") + "Here's what Command did for " + (i.business_name || "your business") + " in " + L.period.label + ".\n\n" + lines.slice(1).filter(Boolean).join("\n") + "\n\nYou can see every item behind these numbers in Command under Money.";
+  const id = await upsertContact(env, { email: to, firstName: first || "Owner", tags: ["command-owner"], source: "Command monthly report" });
+  if (!id) return { sent: false, reason: "no contact" };
+  await sendEmail(env, id, ("What Command did for " + (i.business_name || "you") + " in " + L.period.label).slice(0, 150), brandedEmail({ body, kind: "message", closing: "" }));
+  return { sent: true };
 }
 async function valueRoute(p, m, body, env) {
   if (p === "/value" && m === "GET") return json(await valueLedger(env, { offset: body.month === "last" ? -1 : 0 }));
