@@ -644,10 +644,13 @@ async function phoneSync(env, { quiet = false } = {}) {
   } catch (e) {
     const m = String(e.message || e), scope = / 40[13]/.test(m);
     const error = scope ? "Your GHL key can't read Voice AI calls yet. In GHL, add the Voice AI scopes to the private integration Command uses, then press Check for new calls." : m.slice(0, 200);
-    const prevPhone = scope ? (await select(env, "team_settings", "key=eq.phone_status&select=value&limit=1").catch(() => []))[0] : null;
-    await saveSetting(env, "phone_status", { ok: false, at: (/* @__PURE__ */ new Date()).toISOString(), error, ever_ok: !!(prevPhone && prevPhone.value && (prevPhone.value.ok || prevPhone.value.ever_ok)) }).catch(() => {});
+    // v240 read the last status on every error (not only a scope error), so a GoHighLevel outage doesn't wipe ever_ok
+    const prevPhone = (await select(env, "team_settings", "key=eq.phone_status&select=value&limit=1").catch(() => []))[0];
+    const everOk = !!(prevPhone && prevPhone.value && (prevPhone.value.ok || prevPhone.value.ever_ok));
+    await saveSetting(env, "phone_status", { ok: false, at: (/* @__PURE__ */ new Date()).toISOString(), error, ever_ok: everOk }).catch(() => {});
     // v181 a Command that has never had Voice AI working isn't broken, it just doesn't use the phone yet
-    if (scope && !(prevPhone && prevPhone.value && (prevPhone.value.ok || prevPhone.value.ever_ok))) return { ok: false, skipped: "phone not set up", note: error };
+    // v240 ...and that holds when GoHighLevel itself is down too (the inbox sweep already reports the outage)
+    if (!everOk) return { ok: false, skipped: "phone not set up", note: error };
     return { ok: false, error };
   }
   const logs = (Array.isArray(d?.callLogs) ? d.callLogs : []).filter((l) => l && l.id && !l.trialCall);
