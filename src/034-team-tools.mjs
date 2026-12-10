@@ -1988,6 +1988,7 @@ var awayActive = (cfg) => !!(cfg?.away?.until && Date.parse(cfg.away.until) > Da
 async function ttsOgg(env, text, voice, instructions) {
   if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY isn't set.");
   const r = await fetch("https://api.openai.com/v1/audio/speech", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: env.TTS_MODEL || "gpt-4o-mini-tts", voice, input: String(text).slice(0, 3800), instructions, response_format: "opus" }), signal: AbortSignal.timeout(6e4) });
+  if (r.headers.get("x-sf-ai") === "limit") throw new Error(METER_LIMIT_MSG);
   if (!r.ok) {
     // gpt-4o-mini-tts is switched off on 6 Jan 2027: fall back to gpt-audio-1.5, which speaks through Chat Completions.
     const a = await fetch("https://api.openai.com/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: env.TTS_FALLBACK_MODEL || "gpt-audio-1.5", modalities: ["text", "audio"], audio: { voice: voice || "marin", format: "opus" }, messages: [{ role: "system", content: "Read the user's text aloud exactly as written, word for word. Add nothing." + (instructions ? " Delivery: " + String(instructions).slice(0, 500) : "") }, { role: "user", content: String(text).slice(0, 4000) }] }), signal: AbortSignal.timeout(6e4) }).catch(() => null);

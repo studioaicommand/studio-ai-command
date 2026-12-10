@@ -209,6 +209,7 @@ async function voiceStart(request, env, url, c, ctx) {
     audio: { input: realtimeInput(env, { transcription: { model: (globalThis.__SF_TRANSCRIBE || "gpt-transcribe") } }), output: { voice: await clientVoiceFor(env, c) } }
   }));
   const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(() => null);
+  if (r && r.headers.get("x-sf-ai") === "limit") return jerr2("Voice is resting for now: please type your message and I'll help straight away.", 429);
   if (!r || !r.ok) return jerr2("Voice is busy right now: please try again or type instead.", 502);
   return new Response(await r.text(), { headers: { ...cors(), "Content-Type": "application/sdp", "Cache-Control": "no-store" } });
 }

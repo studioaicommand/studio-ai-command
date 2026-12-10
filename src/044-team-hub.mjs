@@ -511,6 +511,7 @@ async function commandRoute(request, env, ctx, url) {
         audio: { input: realtimeInput(env, { transcription: { model: (globalThis.__SF_TRANSCRIBE || "gpt-transcribe") } }), output: { voice: vcfg.command_voice || env.STUDIO_VOICE || "marin" } }
       }));
       const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) });
+      if (r.headers.get("x-sf-ai") === "limit") return jerr(METER_LIMIT_MSG, 429);
       if (!r.ok) return jerr("OpenAI voice returned HTTP " + r.status + ". Check API billing and model access.", 502);
       return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store" } });
     }

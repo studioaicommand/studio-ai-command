@@ -126,6 +126,37 @@ async function aiGuardFetch(orig, input, init) {
   }
   return r;
 }
+// v231 OpenAI voice is metered too, so a client's voice calls and voice notes count toward their AI allowance and stop
+// at the hard limit like everything else. OpenAI doesn't say what a live call cost when it starts, so each is an
+// estimate (Settings can't see minutes): a live call REALTIME_CALL_COST_USD (default US$0.30, about 3 minutes), speech
+// TTS_COST_USD_PER_1K_CHARS (default US$0.015, about a minute of speech). The Costs screen reconciles with OpenAI's bill
+// when OPENAI_ADMIN_KEY is set. Hanging up and other OpenAI calls are not voice and pass straight through.
+var METER_LIMIT_MSG = "This Command's AI allowance for the month has been reached. It resets on the 1st, or Studio Flow can raise it.";
+function meterVoiceKind(url, init) {
+  if (!/^https:\/\/api\.openai\.com\//.test(url)) return "";
+  if (String((init && init.method) || "GET").toUpperCase() !== "POST") return "";
+  if (/\/v1\/realtime\/calls\/?(\?|$)/.test(url)) return "realtime";
+  if (/\/v1\/audio\/speech(\?|$)/.test(url)) return "speech";
+  if (/\/v1\/chat\/completions(\?|$)/.test(url)) {
+    try { const b = JSON.parse(typeof init.body === "string" ? init.body : "{}"); if ((b.modalities || []).includes("audio") || b.audio) return "speech"; } catch {}
+  }
+  return "";
+}
+function meterVoiceCost(kind, init, env) {
+  const num = (v, d) => (v != null && v !== "" && Number.isFinite(+v) && +v >= 0 ? +v : d);
+  if (kind === "realtime") {
+    let model = "gpt-realtime";
+    try { const sess = init && init.body && typeof init.body.get === "function" ? init.body.get("session") : null; const m = sess && JSON.parse(String(sess)).model; if (m) model = String(m).slice(0, 60); } catch {}
+    return { model, usd: num(env.REALTIME_CALL_COST_USD, 0.3) };
+  }
+  let model = "openai-speech", chars = 0;
+  try {
+    const b = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+    model = String(b.model || model).slice(0, 60);
+    chars = typeof b.input === "string" ? b.input.length : (b.messages || []).filter((x) => x.role === "user").reduce((a, x) => a + String(x.content || "").length, 0);
+  } catch {}
+  return { model, usd: Math.max(1, chars) / 1000 * num(env.TTS_COST_USD_PER_1K_CHARS, 0.015) };
+}
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {
   const env = globalThis.__sfMeterEnv; if (!env) return false;
@@ -154,9 +185,11 @@ function meterInstall(env, ctx) {
     const isClaude = /anthropic/.test(url) && /\/v1\/messages(\?|$)/.test(url) && !/count_tokens|batches/.test(url);
     const isImg = /api\.openai\.com\/v1\/images\/(generations|edits)/.test(url);
     const isPlaces = /places\.googleapis\.com/.test(url);
-    if (!isClaude && !isImg && !isPlaces) return orig(input, init);
-    // v187 a client's hard monthly AI limit stops every AI call, wherever it comes from
-    if ((isClaude || isImg) && await meterHardStop()) return new Response(JSON.stringify({ type: "error", error: { type: "permission_error", message: "This Command's AI allowance for the month has been reached. It resets on the 1st, or Studio Flow can raise it." } }), { status: 403, headers: { "content-type": "application/json" } });
+    // v231 OpenAI voice: a live voice call starting (realtime), a voice note (speech) and the spoken fallback (chat with audio)
+    const voice = meterVoiceKind(url, init);
+    if (!isClaude && !isImg && !isPlaces && !voice) return orig(input, init);
+    // v187 a client's hard monthly AI limit stops every AI call, wherever it comes from (v231: voice too)
+    if ((isClaude || isImg || voice) && await meterHardStop()) return new Response(JSON.stringify({ type: "error", error: { type: "permission_error", message: METER_LIMIT_MSG } }), { status: 403, headers: { "content-type": "application/json", "x-sf-ai": "limit" } });
     const who = meterStage();
     let model = "";
     try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
@@ -170,6 +203,9 @@ function meterInstall(env, ctx) {
         const d = await res.clone().json().catch(() => ({}));
         const n = Math.max(1, (d.data || []).length);
         meterPush({ ...who, model: model || "openai-image", usd: n * (+globalThis.__sfMeterEnv?.IMAGE_COST_USD || 0.04), stage: who.stage === "other" ? "images" : who.stage });
+      } else if (voice && res.ok) {
+        const v = meterVoiceCost(voice, init, globalThis.__sfMeterEnv || {});
+        meterPush({ ...who, model: v.model, usd: v.usd, stage: who.stage === "other" ? "voice" : who.stage });
       } else if (isPlaces && res.ok) {
         meterPush({ ...who, model: "google-places", usd: +globalThis.__sfMeterEnv?.PLACES_COST_USD || 0.032 });
       }
