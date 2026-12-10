@@ -848,7 +848,17 @@ var SG_STEPS = [
   { id: "instagram", title: "Instagram and Facebook messages", why: "So your AI team drafts replies to your DMs in the same inbox. It never sends without your OK.", how: "In GoHighLevel: Settings › Integrations › Facebook & Instagram › Connect, log in, then tick your Facebook page and Instagram account (Instagram must be a business account linked to that page). This shows Done by itself when the first DM arrives, or tick it once it's connected.", manual: "It's connected", logos: ["instagram", "facebook"], open: "https://app.gohighlevel.com/" },
   { id: "google", title: "Google Calendar and Google reviews", why: "Bookings land in your own calendar, and your AI team can ask happy customers for Google reviews.", how: "In GoHighLevel: Settings › My Profile › Calendar connections › Google (or Outlook) › Connect. Then Settings › Integrations › Google Business Profile › Connect, so reviews come in.", manual: "Both linked", logos: ["gcal", "gbp"], open: "https://app.gohighlevel.com/" },
   { id: "stripe", logos: ["stripe"], title: "Payments (Stripe)", why: "So it can see what's paid and chase what isn't. Read-only: it can never move money.", how: "In Stripe: Developers › API keys › Create restricted key, set everything to Read, then copy the key (it starts rk_).", key: "stripe" },
-  { id: "phone", title: "Phone and missed-call text-back", why: "Every missed call gets a text back in seconds.", how: "We switch this on with you on your onboarding call. Tick it once it's working.", manual: "It's working" },
+  // v236 (SHOULD 36b) the phone receptionist step is a guided list of the GoHighLevel Voice AI steps and shows Done
+  // by itself once the receptionist's first real call has reached this Command (manual tick kept as a fallback)
+  { id: "phone", logos: ["ghl"], title: "Phone receptionist and missed-call text-back", why: "Your AI receptionist answers calls, books people in and passes on messages; every missed call gets a text back for your OK.", how: "Today › Phone calls › Phone script builder writes your receptionist from your brief and offers. Then in GoHighLevel:", list: [
+    "AI Agents › Voice AI › Create agent, named after your business.",
+    "Paste the Agent prompt from the script builder into the instructions box, and the Welcome message (AI speaks first).",
+    "Knowledge Base › Create › Rich text: paste the Knowledge base text, and the When-to-use text into the agent's knowledge box.",
+    "Actions: Appointment Booking (your calendar), Call transfer to your business line, Update contact fields (first name, last name, email), spam detection on.",
+    "Deploy: your phone number, answer calls directly, your working hours.",
+    "Post-call workflow: Webhook, method POST, the address below, with custom data event = call.",
+    "Publish, then ring your number once. This shows Done when that first call reaches your Command."
+  ], hook: true, go: "calls", open: "https://app.gohighlevel.com/", manual: "It's working" },
   { id: "website", title: "Chat on your website", why: "Visitors get answers and book at any hour.", how: "Settings › Brand & features › Website receptionist: copy the one line of code into your website (or send it to your web person). It answers in your brand colour from your offers. Tick it once you've seen it live.", manual: "It's on my website" },
   { id: "goal", title: "Your first goal", why: "Your team plans every week around it.", how: "Today › Goals: set what you want each week (for example 20 new bookings).", go: "goals" },
   { id: "test", title: "Try it", why: "Send it a test enquiry and see how it answers.", how: "Talk to it like a customer would: “Hi, do you have anything Thursday?”", go: "studio", manual: "I've tried it" }
@@ -904,11 +914,14 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
   const manual = st.done || {};
   const ch = livec.channels || {};
   let hookLast = null; try { hookLast = (await inboxHealth(env)).webhook_last || null; } catch {}
+  // v236 the phone receptionist's latest real call in this Command's own records (trial calls are never saved)
+  let phoneLast = null; try { phoneLast = (await select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&select=occurred_at&order=occurred_at.desc&limit=1"))?.[0]?.occurred_at || null; } catch {}
   const day = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Sydney" }) : ""; };
   const detail = {
     inbox: hookLast ? "GoHighLevel last handed a message over on " + day(hookLast) + "." : null,
     email: ch.email ? "Emails are reaching your inbox" + (day(ch.email) ? " (latest " + day(ch.email) + ")" : "") + "." : null,
-    instagram: ch.instagram ? "DMs are reaching your inbox" + (day(ch.instagram) ? " (latest " + day(ch.instagram) + ")" : "") + "." : null
+    instagram: ch.instagram ? "DMs are reaching your inbox" + (day(ch.instagram) ? " (latest " + day(ch.instagram) + ")" : "") + "." : null,
+    phone: phoneLast ? "Your AI receptionist's calls are reaching your Command" + (day(phoneLast) ? " (latest " + day(phoneLast) + ")" : "") + "." : null
   };
   const check = {
     brand: !!(raw.colours?.primary || raw.assets_v),
@@ -917,7 +930,7 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
     team: people.length > 1 || (M.invites || []).some((x) => !x.existing) || !!manual.team,
     telegram: !!livec.telegram && !!settings.telegram?.chat_id,
     ghl: !!livec.ghl, stripe: !!livec.stripe,
-    phone: !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!ch.email || !!manual.email, google: !!manual.google,
+    phone: !!phoneLast || !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!ch.email || !!manual.email, google: !!manual.google,
     inbox: !!hookLast, instagram: !!ch.instagram || !!manual.instagram
   };
   let hook = null; if (origin) { try { hook = origin + "/api/v1/inbox/ghl/" + await inboxKey(env); } catch {} }

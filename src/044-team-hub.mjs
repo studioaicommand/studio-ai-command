@@ -1066,6 +1066,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 236, title: "Get set up guides the phone receptionist and checks it live", rules: [
+    { rule: "Get set up's phone step is now a guided list of the GoHighLevel Voice AI steps (the Phone script builder in Today › Phone calls writes the prompt, welcome message and knowledge base; the post-call webhook uses the same address as instant replies, with custom data event = call). It shows Done by itself once the receptionist's first real call reaches this Command; the owner can still tick it. If the owner asks how to set up the phone receptionist, point them to that step.", applies_to: ["all"] }] },
   { v: 235, title: "Get set up checks the inbox webhook, email and Instagram live", rules: [
     { rule: "Get set up now has an Instant replies step (the GoHighLevel Customer Replied workflow posting to this Command's own webhook address, shown in that step) and an Instagram and Facebook messages step. The webhook step only shows Done once GoHighLevel really hands a message over; the email and DM steps tick themselves once a real inbound email or DM reaches the GoHighLevel inbox, or the owner can tick them. If the owner asks how to connect email, Instagram or instant replies, point them to that step in Get set up.", applies_to: ["all"] }] },
   { v: 200, title: "Callers who weren't booked get a text back for your OK", rules: [
