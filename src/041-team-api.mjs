@@ -886,9 +886,29 @@ async function sgLive(env, kind) {
     }
     if (kind === "stripe") { const k = env.STRIPE_READ_KEY; if (!k) return false; const r = await fetch("https://api.stripe.com/v1/balance", { headers: { Authorization: "Bearer " + k }, signal: AbortSignal.timeout(8e3) }); return r.ok; }
     if (kind === "channels") return await sgChannels(env);
+    if (kind === "calendar") return await sgCalendar(env);
     if (kind === "telegram") { if (!env.TELEGRAM_BOT_TOKEN) return false; const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { signal: AbortSignal.timeout(8e3) }); return !!(await r.json().catch(() => ({}))).ok; }
   } catch {}
   return false;
+}
+// v242 (36c) The booking calendar, checked live in this Command's own GoHighLevel: how many active booking
+// calendars it has and how many real bookings they hold from 30 days back to 30 days ahead (cancelled ones don't
+// count). GoHighLevel's API can't say whether a Google/Outlook calendar is synced or Google reviews are linked, so
+// that part of the step stays the owner's tick; this only shows the evidence beside it. Any error means "not seen".
+async function sgCalendar(env) {
+  if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return null;
+  const cals = (await calendarsFor(env).catch(() => [])) || [];
+  if (!cals.length) return { calendars: 0, bookings: 0 };
+  const now = Date.now(), from = now - 30 * 864e5, to = now + 30 * 864e5;
+  let bookings = 0, read = false;
+  for (const c of cals.slice(0, 5)) {
+    try {
+      const d = await listEvents(env, from, to, c.id);
+      read = true;
+      bookings += ((d && d.events) || []).filter((e) => e && !/cancel|invalid|noshow|no_show/i.test(String(e.appointmentStatus || e.status || ""))).length;
+    } catch {}
+  }
+  return read ? { calendars: cals.length, bookings } : null;
 }
 // v235 Which channels have really reached this Command's GoHighLevel inbox: an inbound email, an Instagram or
 // Facebook DM. Read only, this Command's own location only; any error just means "not seen yet".
@@ -915,8 +935,8 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
   let goal = false; try { goal = !!(await goalCfg(env)); } catch {}
   let livec = st.live || {};
   if (live && (!st.live_at || Date.now() - st.live_at > 10 * 6e4)) {
-    const [ghl, stripe, telegram, channels] = await Promise.all(["ghl", "stripe", "telegram", "channels"].map((k) => sgLive(env, k)));
-    livec = { ghl, stripe, telegram, channels: channels && typeof channels === "object" ? channels : {} };
+    const [ghl, stripe, telegram, channels, calendar] = await Promise.all(["ghl", "stripe", "telegram", "channels", "calendar"].map((k) => sgLive(env, k)));
+    livec = { ghl, stripe, telegram, channels: channels && typeof channels === "object" ? channels : {}, calendar: calendar && typeof calendar === "object" ? calendar : null };
     await secPut(env, "setup_guide", { ...st, live: livec, live_at: Date.now() }).catch(() => {});
   }
   const manual = st.done || {};
@@ -929,7 +949,8 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
     inbox: hookLast ? "GoHighLevel last handed a message over on " + day(hookLast) + "." : null,
     email: ch.email ? "Emails are reaching your inbox" + (day(ch.email) ? " (latest " + day(ch.email) + ")" : "") + "." : null,
     instagram: ch.instagram ? "DMs are reaching your inbox" + (day(ch.instagram) ? " (latest " + day(ch.instagram) + ")" : "") + "." : null,
-    phone: phoneLast ? "Your AI receptionist's calls are reaching your Command" + (day(phoneLast) ? " (latest " + day(phoneLast) + ")" : "") + "." : null
+    phone: phoneLast ? "Your AI receptionist's calls are reaching your Command" + (day(phoneLast) ? " (latest " + day(phoneLast) + ")" : "") + "." : null,
+    google: livec.calendar && livec.calendar.calendars ? "Checked in GoHighLevel: " + livec.calendar.calendars + " booking calendar" + (livec.calendar.calendars === 1 ? "" : "s") + " with " + livec.calendar.bookings + " booking" + (livec.calendar.bookings === 1 ? "" : "s") + " from the last 30 days to the next 30. Google sync and reviews can't be checked from here, so tick this once both are linked." : null
   };
   const check = {
     brand: !!(raw.colours?.primary || raw.assets_v),
@@ -942,7 +963,7 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
     inbox: !!hookLast, instagram: !!ch.instagram || !!manual.instagram
   };
   let hook = null; if (origin) { try { hook = origin + "/api/v1/inbox/ghl/" + await inboxKey(env); } catch {} }
-  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => ({ ...x, done: !!check[x.id], checked: detail[x.id] ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
+  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
   const done = steps.filter((x) => x.done).length;
   return { ok: true, steps, done, total: steps.length, complete: done === steps.length, next: (steps.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
 }
