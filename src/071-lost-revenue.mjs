@@ -7,7 +7,9 @@ var LR_BANNED = /\b(AI|A\.I\.|artificial intelligence|software|automation|automa
 // v225 Studio Flow's own work shown on the report (live client sites).
 var LR_WORK = [
   ["Moonmane", "Hair salon", "The top answer when people ask Google about low-tox hair, bringing in bookings from people who\u2019d never heard of the salon.", "moonmane.com", "moonmane"],
-  ["LeakStop", "Shower repairs", "A rebuilt website, local search and Google Business Profile, so the phone rings from people who need it now.", "leakstop.com.au", "leakstop"]
+  ["LeakStop", "Shower repairs", "A rebuilt website, local search and Google Business Profile, so the phone rings from people who need it now.", "leakstop.com.au", "leakstop"],
+  ["Lady in Red", "Mentoring, pure.LOVE", "A premium website with her booking system built in, so people go from reading to booking a call in a few clicks.", "katiatrotsenko.com", "ladyinred"],
+  ["Pure Life Force", "Men\u2019s coaching, Sunshine Coast", "Bookings, follow-ups and onboarding all in one place, with the website set up to be found on Google.", "purelifeforce.com.au", "purelifeforce"]
 ];
 function lrIsLost(pd) { return !!(pd && pd.p && pd.p.leak_report && pd.p.leak_report.pitch === "revenue_recovery"); }
 // Only confirmed problems from the public website, in plain words, and only ones that don't mention technology.
