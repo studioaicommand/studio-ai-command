@@ -25,6 +25,19 @@ function onePhone(v) {
   return raw.slice(0, 40);
 }
 const phoneRows = (b) => Array.isArray(b) ? b.map((r) => r && typeof r === "object" && "phone" in r ? { ...r, phone: onePhone(r.phone) } : r) : b && typeof b === "object" && "phone" in b ? { ...b, phone: onePhone(b.phone) } : b;
+// v208: every Supabase call has a time limit, and short-lived trouble is retried.
+// Reads (GET) retry once on a timeout, a network error or a 5xx, and up to twice on 429.
+// Writes retry only on 429 (the request was turned away, so nothing was saved twice).
+// When a database keeps failing, retries pause for 60 seconds for that database only, so a
+// down database doesn't make the hourly run wait three times as long on every call.
+var DB_TROUBLE = {};
+var DB_TROUBLE_MS = 6e4;
+var dbWait = (ms) => new Promise((r) => setTimeout(r, ms));
+function dbRetryDelay(res, attempt) {
+  const ra = Number(res && res.headers && res.headers.get && res.headers.get("retry-after"));
+  if (ra > 0) return Math.min(ra * 1000, 2000);
+  return 250 * attempt;
+}
 async function call(env, method, path, body, prefer) {
   if (body && /^agent_prospects(\?|$)/.test(path) && (method === "POST" || method === "PATCH")) body = phoneRows(body);
   const headers = {
@@ -33,16 +46,34 @@ async function call(env, method, path, body, prefer) {
     "Content-Type": "application/json"
   };
   if (prefer) headers.Prefer = prefer;
-  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
-    method,
-    headers,
-    body: body === void 0 ? void 0 : JSON.stringify(body)
-  });
-  if (!res.ok) {
-    throw new Error(`Supabase ${method} ${path.split("?")[0]} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const table = path.split("?")[0];
+  const read = method === "GET";
+  const dbKey = String(env.SUPABASE_URL || "");
+  const limitMs = Math.max(1, Number(env.SUPABASE_TIMEOUT_MS) || 15e3);
+  const troubled = () => (DB_TROUBLE[dbKey] || 0) > Date.now();
+  const payload = body === void 0 ? void 0 : JSON.stringify(body);
+  for (let attempt = 1; ; attempt++) {
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), limitMs) : null;
+    let res, err;
+    try {
+      res = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { method, headers, body: payload, ...ac ? { signal: ac.signal } : {} });
+    } catch (x) {
+      err = ac && ac.signal.aborted ? new Error(`Supabase ${method} ${table} timed out after ${Math.round(limitMs / 1000)}s`) : x;
+    } finally { if (timer) clearTimeout(timer); }
+    const busy = !!res && res.status === 429;
+    const flaky = !!err || (!!res && res.status >= 500);
+    const again = !troubled() && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
+    if (again) { await dbWait(dbRetryDelay(res, attempt)); continue; }
+    if (err) { if (read || attempt > 1) DB_TROUBLE[dbKey] = Date.now() + DB_TROUBLE_MS; throw err; }
+    if (!res.ok) {
+      if (busy || flaky) DB_TROUBLE[dbKey] = Date.now() + DB_TROUBLE_MS;
+      throw new Error(`Supabase ${method} ${table} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    }
+    if (attempt > 1) delete DB_TROUBLE[dbKey];
+    const text = await res.text();
+    return text ? JSON.parse(text) : [];
   }
-  const text = await res.text();
-  return text ? JSON.parse(text) : [];
 }
 var select = (env, table, query = "") => call(env, "GET", `${table}?${query}`);
 var insert = async (env,table,rows) => {
