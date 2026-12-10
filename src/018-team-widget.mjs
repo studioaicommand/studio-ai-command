@@ -83,9 +83,10 @@ async function widgetPublic(request, env, url, ctx) {
   if (parts[4] === "voice") return voiceStart(request, env, url, c, ctx);
   if (parts[4] === "voice-lead") return voiceLead(request, env, url, c, ctx);
   if (parts[4] === "voice-end") return voiceEnd(request, env, url, c, ctx);
+  if (parts[4] === "voice-tick") return voiceTick(request, env, url, c, ctx);
   return nf();
 }
-var cors = () => ({ "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "content-type" });
+var cors = () => ({ "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "content-type", "Access-Control-Expose-Headers": "X-SF-Call" });
 async function ping(request, env, c, ctx) {
   let b = {};
   try {
@@ -174,6 +175,29 @@ async function chat(request, env, url, c, ctx) {
 var CLIENT_VOICE_DAILY = 20;
 var VOICE_MONTHLY_CAP_AUD = 40;
 var CLIENT_VOICE_MAX_SECONDS = 300;
+// v234 A website receptionist voice call is metered by its real length like Command's own (v233): the start books the
+// estimate and remembers OpenAI's call ID under this receptionist's own key; the panel ticks once a minute and at
+// hang-up; the server books the minutes since the start (its own clock, never the visitor's) up to
+// CLIENT_VOICE_MAX_SECONDS plus 30s grace; past the hard monthly AI limit or that cap the call is hung up at OpenAI.
+var wVoiceOpts = (c) => ({
+  key: "voice_live_w_" + String(c && c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60),
+  maxMin: (CLIENT_VOICE_MAX_SECONDS + 30) / 60,
+  stage: "receptionist",
+  limitMsg: "Voice is resting for now: please type your message and I'll help straight away.",
+  maxMsg: "That's our time for this call. Feel free to keep chatting here, or leave your number and the team will call you."
+});
+var wCallId = (v) => typeof v === "string" && /^rtc_[A-Za-z0-9_-]{4,100}$/.test(v) ? v : null;
+async function voiceTick(request, env, url, c, ctx) {
+  let b = {};
+  try {
+    b = JSON.parse((await request.text()).slice(0, 2e3));
+  } catch {
+  }
+  const id = wCallId(b.call);
+  if (!id || !c.id) return Response.json({ ok: false }, { status: 404, headers: cors() });
+  const t = await voiceLiveTick(env, id, false, wVoiceOpts(c)).catch(() => ({ ok: false }));
+  return Response.json({ ok: !!t.ok, stop: t.stop || null }, { status: t.ok ? 200 : 404, headers: { ...cors(), "Cache-Control": "no-store" } });
+}
 var dayStartIso = () => {
   const b = new Date(Date.now() + 10 * 36e5);
   b.setUTCHours(0, 0, 0, 0);
@@ -211,7 +235,8 @@ async function voiceStart(request, env, url, c, ctx) {
   const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(() => null);
   if (r && r.headers.get("x-sf-ai") === "limit") return jerr2("Voice is resting for now: please type your message and I'll help straight away.", 429);
   if (!r || !r.ok) return jerr2("Voice is busy right now: please try again or type instead.", 502);
-  return new Response(await r.text(), { headers: { ...cors(), "Content-Type": "application/sdp", "Cache-Control": "no-store" } });
+  const callId = c.id ? await voiceLiveStart(env, r, env.CLIENT_VOICE_MODEL || "gpt-realtime-2.1", wVoiceOpts(c)) : null;
+  return new Response(await r.text(), { headers: { ...cors(), "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
 }
 async function voiceLead(request, env, url, c, ctx) {
   let b = {};
@@ -245,7 +270,13 @@ async function voiceEnd(request, env, url, c, ctx) {
   }
   const session = vSession(b.session);
   if (!session) return Response.json({ ok: false }, { status: 400, headers: cors() });
-  const secs = Math.max(0, Math.min(CLIENT_VOICE_MAX_SECONDS + 30, +b.seconds || 0));
+  let secs = Math.max(0, Math.min(CLIENT_VOICE_MAX_SECONDS + 30, +b.seconds || 0));
+  // v234 a remembered call is booked and recorded at the server-measured length; the visitor's count is only a fallback
+  const callId = wCallId(b.call);
+  if (callId && c.id) {
+    const t = await voiceLiveTick(env, callId, true, wVoiceOpts(c)).catch(() => null);
+    if (t && t.ok && Number.isFinite(t.seconds)) secs = Math.max(0, Math.min(CLIENT_VOICE_MAX_SECONDS + 30, t.seconds));
+  }
   const lines = (Array.isArray(b.transcript) ? b.transcript : []).slice(-80).map((x) => ({ r: x.r === "u" ? "u" : "a", t: "\u{1F399} " + String(x.t || "").slice(0, 600), at: now() })).filter((x) => x.t.length > 3);
   const preview2 = url.searchParams.get("preview") === "1" || !!b.preview;
   const cost = Math.round(secs / 60 * COST.voice_per_min * 1e4) / 1e4;
@@ -341,9 +372,9 @@ $("f").addEventListener("submit",function(e){e.preventDefault();var t=q.value;q.
 var ch=$("chips");if(ch)ch.addEventListener("click",function(e){if(e.target.classList.contains("chip")&&!busy){ask(e.target.textContent);e.target.remove()}});
 $("x").addEventListener("click",function(){try{parent.postMessage("sfw-close","*")}catch(e){}});
 // \u2500\u2500 Talk (voice) \u2500\u2500
-var talk=$("talk"),pc=null,mic=null,dc=null,timer=null,t0=0,VS="",TX=[];
+var talk=$("talk"),pc=null,mic=null,dc=null,timer=null,t0=0,VS="",TX=[],VC="",tk=null;
 function vui(on,st,lc){try{SFO.state(on?"listening":"idle");if(!on)SFO.unmeter()}catch(e){}var vs=$("vs");if(vs){vs.classList.toggle("on",on);$("vt").textContent=on?(st||"Listening\u2026"):"Tap the mic to talk again, or type below"}$("vo").classList.toggle("on",on);if(st)$("vst").textContent=st;if(lc!=null)$("vlc").textContent=lc}
-function hang(msg){var secs=t0?Math.round((Date.now()-t0)/1000):0;try{pc&&pc.close()}catch(e){}try{mic&&mic.getTracks().forEach(function(t){t.stop()})}catch(e){}if(VS&&t0){try{fetch("/api/v1/w/"+C.k+"/voice-end"+Q,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({session:VS,seconds:secs,transcript:TX,page:C.page}),keepalive:true})}catch(e){}}pc=null;mic=null;dc=null;clearTimeout(timer);t0=0;vui(false);if(msg)add(msg,"b")}
+function hang(msg){var secs=t0?Math.round((Date.now()-t0)/1000):0;try{pc&&pc.close()}catch(e){}try{mic&&mic.getTracks().forEach(function(t){t.stop()})}catch(e){}if(VS&&t0){try{fetch("/api/v1/w/"+C.k+"/voice-end"+Q,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({session:VS,call:VC,seconds:secs,transcript:TX,page:C.page}),keepalive:true})}catch(e){}}pc=null;mic=null;dc=null;clearTimeout(timer);clearInterval(tk);tk=null;VC="";t0=0;vui(false);if(msg)add(msg,"b")}
 function onEv(ev){var t=ev.type||"";
 if(t==="conversation.item.input_audio_transcription.completed"&&ev.transcript){TX.push({r:"u",t:ev.transcript});add(ev.transcript,"u",1);$("vlc").textContent="\u201C"+ev.transcript+"\u201D"}
 else if((t==="response.output_audio_transcript.done"||t==="response.audio_transcript.done")&&ev.transcript){TX.push({r:"a",t:ev.transcript});add(ev.transcript,"b",1);$("vlc").textContent=ev.transcript}
@@ -358,7 +389,8 @@ vui(true,"Connecting\u2026","Allow the microphone when asked, then just talk.");
 pc.addTrack(mic.getTracks()[0],mic);dc=pc.createDataChannel("oai-events");dc.onmessage=function(m){try{onEv(JSON.parse(m.data))}catch(e){}};dc.onopen=function(){t0=Date.now();vui(true,"Live: say hello","");dc.send(JSON.stringify({type:"response.create"}))};
 var of=await pc.createOffer();await pc.setLocalDescription(of);var r=await fetch("/api/v1/w/"+C.k+"/voice"+Q,{method:"POST",headers:{"content-type":"application/sdp"},body:of.sdp});
 if(!r.ok){var j=await r.json().catch(function(){return{}});throw new Error(j.error||"Voice isn't available right now.")}
-await pc.setRemoteDescription({type:"answer",sdp:await r.text()});timer=setTimeout(function(){hang("That's our time for this call. Feel free to keep chatting here, or leave your number and the team will call you.")},C.vmax*1000)}
+VC=r.headers.get("X-SF-Call")||"";
+await pc.setRemoteDescription({type:"answer",sdp:await r.text()});clearInterval(tk);tk=setInterval(function(){var id=VC;if(!id)return;fetch("/api/v1/w/"+C.k+"/voice-tick"+Q,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({session:VS,call:id})}).then(function(x){return x.json()}).then(function(j){if(j&&j.stop&&VC===id)hang(j.stop)}).catch(function(){})},60000);timer=setTimeout(function(){hang("That's our time for this call. Feel free to keep chatting here, or leave your number and the team will call you.")},C.vmax*1000)}
 catch(e){hang(e&&e.name==="NotAllowedError"?"Voice needs microphone access. You can type instead.":(e.message||"Voice isn't available right now. You can type instead."))}});
 $("vend").addEventListener("click",function(){hang()});if($("vx"))$("vx").addEventListener("click",function(){hang()});})();</script></body></html>`;
   return new Response(html, { headers: {

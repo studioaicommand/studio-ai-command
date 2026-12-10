@@ -191,21 +191,24 @@ function voiceNum(v, d) { return v != null && v !== "" && Number.isFinite(+v) &&
 function voiceCallId(res) {
   try { const m = String((res && res.headers && res.headers.get("location")) || "").match(/(rtc_[A-Za-z0-9_-]{4,100})/); return m ? m[1] : null; } catch { return null; }
 }
-async function voiceLiveLoad(env) {
-  const [row] = await select(env, "team_settings", `key=eq.${VOICE_LIVE_KEY}&select=value&limit=1`);
+// v234 o.key keeps each website receptionist's calls apart from Command's own and from every other receptionist's
+// (key voice_live_w_<receptionist id>), so one receptionist can never tick or end another's call.
+async function voiceLiveLoad(env, key = VOICE_LIVE_KEY) {
+  const [row] = await select(env, "team_settings", `key=eq.${encodeURIComponent(key)}&select=value&limit=1`);
   const calls = row && row.value && Array.isArray(row.value.calls) ? row.value.calls : [];
   return calls.filter((c) => c && typeof c.id === "string" && Number.isFinite(+c.at) && Date.now() - c.at < 3 * 36e5);
 }
-async function voiceLiveSave(env, calls) {
-  await upsert(env, "team_settings", [{ key: VOICE_LIVE_KEY, value: { calls: calls.slice(-20) }, updated_at: new Date().toISOString() }], "key");
+async function voiceLiveSave(env, calls, key = VOICE_LIVE_KEY) {
+  await upsert(env, "team_settings", [{ key, value: { calls: calls.slice(-20) }, updated_at: new Date().toISOString() }], "key");
 }
-async function voiceLiveStart(env, res, model) {
+async function voiceLiveStart(env, res, model, o = {}) {
   const id = voiceCallId(res);
   if (!id) return null;
+  const key = o.key || VOICE_LIVE_KEY;
   try {
-    const calls = (await voiceLiveLoad(env).catch(() => [])).filter((c) => c.id !== id);
+    const calls = (await voiceLiveLoad(env, key).catch(() => [])).filter((c) => c.id !== id);
     calls.push({ id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
-    await voiceLiveSave(env, calls);
+    await voiceLiveSave(env, calls, key);
     return id;
   } catch (e) { console.error("voice live start:", String(e && e.message).slice(0, 120)); return null; }
 }
@@ -215,26 +218,28 @@ async function voiceHangup(env, id) {
     return r.ok || r.status === 404 || r.status === 410;
   } catch { return false; }
 }
-async function voiceLiveTick(env, id, end) {
+// o (v234, website receptionist): key, maxMin (its own cap), limitMsg and maxMsg (visitor wording), stage.
+async function voiceLiveTick(env, id, end, o = {}) {
   if (typeof id !== "string" || !/^rtc_[A-Za-z0-9_-]{4,100}$/.test(id)) return { ok: false, error: "Unknown call." };
+  const key = o.key || VOICE_LIVE_KEY;
   let calls;
-  try { calls = await voiceLiveLoad(env); } catch { return { ok: false, error: "Couldn't read the call just now." }; }
+  try { calls = await voiceLiveLoad(env, key); } catch { return { ok: false, error: "Couldn't read the call just now." }; }
   const c = calls.find((x) => x.id === id);
   if (!c) return { ok: false, error: "Unknown call." };
-  const maxMin = voiceNum(env.VOICE_CALL_MAX_MIN, 16), rate = voiceNum(env.REALTIME_COST_USD_PER_MIN, 0.1);
+  const maxMin = o.maxMin != null ? o.maxMin : voiceNum(env.VOICE_CALL_MAX_MIN, 16), rate = voiceNum(env.REALTIME_COST_USD_PER_MIN, 0.1);
   const ran = (Date.now() - c.at) / 6e4, mins = Math.min(maxMin, Math.max(0, ran));
   const owed = Math.round(mins * rate * 1e4) / 1e4, extra = Math.round((owed - (+c.billed || 0)) * 1e4) / 1e4;
-  if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model, usd: extra, stage: "voice" }); } catch {} c.billed = owed; }
+  if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model, usd: extra, stage: o.stage || "voice" }); } catch {} c.billed = owed; }
   let stop = "";
   if (!end) {
     globalThis.__sfHardStop = null;
-    if (await meterHardStop()) stop = METER_LIMIT_MSG;
-    else if (ran >= maxMin) stop = "Voice ended after " + Math.round(maxMin) + " minutes. Start again to continue.";
+    if (await meterHardStop()) stop = o.limitMsg || METER_LIMIT_MSG;
+    else if (ran >= maxMin) stop = o.maxMsg || "Voice ended after " + Math.round(maxMin) + " minutes. Start again to continue.";
   }
   if (stop) await voiceHangup(env, id);
   const keep = end || stop ? calls.filter((x) => x.id !== id) : calls;
-  await voiceLiveSave(env, keep).catch(() => {});
-  return { ok: true, minutes: Math.round(mins * 10) / 10, stop: stop || null };
+  await voiceLiveSave(env, keep, key).catch(() => {});
+  return { ok: true, minutes: Math.round(mins * 10) / 10, seconds: Math.round(mins * 60), stop: stop || null };
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {
