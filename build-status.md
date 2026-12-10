@@ -58,8 +58,8 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 7. **DONE v213** (customer replies on a client copy are never held for a decision list or sent in Approve all; test/academy-approvals-safe-v213.mjs) Client-safe approval defaults: "Approve all" can send 10 customer messages in one tap; timed decision lists delay replies to 8am/12pm/4pm. `src/063-autopilot.mjs:62-93`.
 8. **DONE v196** Offers store: a place for the client to list offers and prices (not capped at 25 scraped services) that feeds inbox, phone, website assistant and drafts. `src/038-app-assets.mjs:268`, `src/045-team-members.mjs:541`.
 9. Setup steps for the GHL inbox webhook, Instagram (via GHL) and Gmail two-way sync, each checked, in Get set up and the SOP. `src/041-team-api.mjs:823-834`.
-10. **IN PROGRESS (chat)** Ad-to-enrolment tracking: capture UTM/fbclid/gclid, lead source, cost per enrolment.
-11. **IN PROGRESS (chat)** Pipeline view per offer (GHL pipelines).
+10. **DONE v220** (Money › Where clients come from: leads, won, value and conversion per channel from their GoHighLevel pipelines; Google Ads by gclid/utm, Meta by fbclid/utm, then GHL source; monthly spend per channel gives cost per lead and per new client; test/sources-v220.mjs. Capture relies on GHL forms and calendars recording UTMs, which they do by default.) Ad-to-enrolment tracking: capture UTM/fbclid/gclid, lead source, cost per enrolment.
+11. **DONE v220** (same card: each pipeline with leads per stage, open value, won and lost) Pipeline view per offer (GHL pipelines).
 12. Phone receptionist: guided or automated setup instead of 8 manual GHL steps. `src/034-team-tools.mjs:775-782`.
 13. Per-client Anthropic key or AI Gateway metadata; meter OpenAI realtime and speech. `kit/New client Command.command:62`, `src/062-meter.mjs:96-98`.
 14. **DONE v217** (export pages to 500,000 rows and includes offers; full offboarding steps in docs/RUNBOOK.md; test/export-paging-v217.mjs) Eject: offboarding runbook (GHL sub-account transfer, database handover, worker move), export paging past 20,000 rows, include settings. `src/051-trust.mjs:131`.

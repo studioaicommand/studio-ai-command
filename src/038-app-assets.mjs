@@ -3308,9 +3308,27 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   // v46 AI budget card at the top of Money.
   (function () {
     const money = VIEWS.money;
+  // v220 Where clients come from, and a pipeline for each offer (read from their own GoHighLevel).
+  async function v220sources(el, days) {
+    let box = $('#srcBox', el);
+    if (!box) { box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'srcBox'; el.appendChild(box); }
+    box.innerHTML = sk(90);
+    let d; try { d = await team('/sources?days=' + (days || 30)); } catch (e) { box.innerHTML = '<span class="wf-eyebrow">WHERE CLIENTS COME FROM</span><p class="mu sm">' + esc(e.message) + '</p>'; return; }
+    if (!still('money', el)) return;
+    const money = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('en-AU');
+    const rows = (d.channels || []).map((c) => '<tr><td><b>' + esc(c.channel) + '</b></td><td>' + esc(c.leads) + '</td><td>' + esc(c.won) + (c.conversion != null ? ' <span class="mu xs">(' + esc(c.conversion) + '%)</span>' : '') + '</td><td>' + money(c.won_value) + '</td><td>' + (c.cost_per_won != null ? money(c.cost_per_won) : c.cost_per_lead != null ? '<span class="mu xs">' + money(c.cost_per_lead) + ' a lead</span>' : '<button class="btn sm ghost" data-src-spend="' + esc(c.channel) + '">Add spend</button>') + '</td></tr>').join('');
+    const pipes = (d.pipelines || []).map((p) => '<details class="wf-glass" style="margin-top:8px"><summary><b>' + esc(p.name) + '</b> <span class="mu sm">' + esc(p.leads) + ' new · ' + esc(p.open) + ' open (' + money(p.open_value) + ') · ' + esc(p.won) + ' won (' + money(p.won_value) + ') · ' + esc(p.lost) + ' lost</span></summary><div style="display:grid;gap:4px;margin-top:8px">' + (p.stages || []).map((s) => { const top = Math.max(1, ...(p.stages || []).map((x) => x.n)); return '<div class="row" style="gap:8px;align-items:center"><span class="sm" style="flex:0 0 40%;min-width:0">' + esc(s.name) + '</span><span style="flex:1;height:8px;border-radius:6px;background:var(--ln)"><i style="display:block;height:8px;border-radius:6px;background:var(--acc,#38bdf8);width:' + Math.round(s.n / top * 100) + '%"></i></span><span class="sm" style="flex:0 0 auto">' + esc(s.n) + '</span></div>'; }).join('') + '</div></details>').join('');
+    box.innerHTML = '<div class="row sp" style="gap:10px;flex-wrap:wrap;align-items:baseline"><div><span class="wf-eyebrow">WHERE CLIENTS COME FROM</span><h3 style="margin:4px 0 0">' + esc(d.totals ? d.totals.won : 0) + ' won from ' + esc(d.totals ? d.totals.leads : 0) + ' new leads · ' + money(d.totals ? d.totals.won_value : 0) + '</h3></div><div class="seg" id="srcDays">' + [30, 90, 365].map((n) => '<button data-d="' + n + '" class="' + (n === d.days ? 'on' : '') + '">' + (n === 365 ? '12 months' : n + ' days') + '</button>').join('') + '</div></div>' +
+      (rows ? '<div style="overflow-x:auto;margin-top:10px"><table class="sm" style="width:100%;border-collapse:collapse"><thead><tr class="mu xs"><th align="left">Channel</th><th align="left">Leads</th><th align="left">Won</th><th align="left">Value</th><th align="left">Cost per client</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="mu sm" style="margin-top:8px">No leads in your GoHighLevel pipelines in this period yet.</p>') +
+      '<p class="mu xs" style="margin-top:6px">From your own GoHighLevel pipelines (read only). Ad clicks are matched by Google and Meta tracking codes; everything else by the source GoHighLevel recorded. Add what you spend a month on a channel to see what each new client costs.</p>' +
+      (pipes ? '<h3 style="margin:14px 0 4px">Pipeline for each offer</h3>' + pipes : '');
+    $$('#srcDays button', box).forEach((b) => b.onclick = () => v220sources(el, +b.dataset.d));
+    $$('[data-src-spend]', box).forEach((b) => b.onclick = async () => { const v = await modal({ title: 'What do you spend on ' + b.dataset.srcSpend + '?', text: 'Per month, in dollars. Used only to work out what each lead and each new client costs.', fields: [{ id: 'm', label: 'Monthly spend ($)', value: '' }], ok: 'Save' }); if (!v) return; const n = Number(String(v.m || '').replace(/[^0-9.]/g, '')); try { await team('/sources/spend', { method: 'POST', body: { channel: b.dataset.srcSpend, monthly_aud: n } }); v220sources(el, d.days); } catch (e) { toast(e.message, 'bad'); } });
+  }
     VIEWS.money = async (el) => {
       await money(el);
       if (!still('money', el)) return;
+      v220sources(el);
       let d; try { d = await team('/costs/budget'); } catch { return; }
       if (!still('money', el)) return;
       const box = document.createElement('section'); box.className = 'wf-glass ab-card';

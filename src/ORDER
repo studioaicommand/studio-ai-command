@@ -59,6 +59,7 @@
 066-site-receptionist.mjs
 067-topup.mjs
 068-billing.mjs
+069-sources.mjs
 065-command-showcases.mjs
 040-team-site.mjs
 041-team-api.mjs

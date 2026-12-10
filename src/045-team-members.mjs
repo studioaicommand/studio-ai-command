@@ -141,19 +141,19 @@ function memAllowed(role, p, m) {
   // v160 client sub-account tokens and health: owner only
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   if (role === "support") {
-    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (m === "DELETE") return false;
     if (team != null && /^\/(actions|instance|settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|book|clients|demo-followups)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
   if (role === "manager") {
-    if (team != null && /^\/(money|costs|mission|value|trust|client-offers)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (team != null && /^\/(settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|instance)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
-  if (team != null && /^\/(money|costs|mission|value|trust|client-offers)(\/|$)/.test(team)) return false;
+  if (team != null && /^\/(money|costs|mission|value|trust|client-offers|sources)(\/|$)/.test(team)) return false;
   if (!write) return true;
   if (/^\/api\/v1\/operator\/(chat|voice|tool)$/.test(p)) return true;
   return team != null && /^\/(website-demos|demos\/build|analyse|scan|rescan|business|chat|threads)(\/|$)/.test(team);
