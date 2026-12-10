@@ -111,6 +111,8 @@ x = await call("/dm-queue/send-batch", { ids: ["k1", "j1", "d1", "p1", "t1", "s1
 assert(x.j.ok && x.j.autopilot && x.j.count === 8, "Ty approves a batch and Autopilot takes it");
 const card = await until(() => DB.team_actions.find((a) => a.type === "dm_reply" && a.params.name === "Kristýna Novak"), 60000);
 if (!card) console.log(hits.filter((h) => /link/.test(h)).slice(-5));
+// v238 the Telegram ask is sent just after the card is saved: wait for it instead of racing it (was flaky in CI)
+if (card) await until(() => tgs.some((t) => /Kristýna/.test(t) && /membership is live/.test(t)), 10000);
 assert(card && /membership is live/.test(card.params.message) && tgs.some((t) => /Kristýna/.test(t) && /membership is live/.test(t)), "Someone Ty has chatted with is held: a reply that follows on from the chat goes to Telegram");
 assert(!ev(/^sent\|Kristýna/).length, "Nothing was sent into the old chat before Ty said yes");
 x = await call("/actions/" + card.id + "/approve", {});

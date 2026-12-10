@@ -930,8 +930,14 @@ async function fairUseCheck(env) {
   if (!i || !i.custom) return null;
   const cap = Number((await secGet(env, "fair_use").catch(() => null) || {}).monthly_aud) || 0;
   const month = aiMonth(), start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);
-  const rows = await select(env, "team_usage", `created_at=gte.${start.toISOString()}&select=cost_aud&limit=5000`).catch(() => []);
-  const spend = Math.round(rows.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100;
+  // v238 (backlog 45) every row is counted (paged 1,000 at a time; Supabase returns at most 1,000 per read), and a
+  // failed read keeps the last known status instead of counting the month as A$0 spent (the hard stop never fails open)
+  let spend = 0;
+  try { spend = await fairUseSpend(env, start); } catch (e) {
+    const last = (await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1").catch(() => []))?.[0]?.value || null;
+    if (last && last.month === month) { globalThis.__sfHardStop = { at: Date.now(), v: !!last.hard }; return { ...last, stale: true }; }
+    return null;
+  }
   const st = { month, cap_aud: cap || null, spend_aud: spend, pct: cap ? Math.round(spend / cap * 100) : null, paused: !!cap && spend >= cap, at: new Date().toISOString() };
   // v187 hard stop for ALL AI (chat, inbox, website/phone answers, builds), not just background work: 125% of the
   // fair-use cap, never above US$100 a month for now (v194). Resets on the 1st. The owner is told once.
@@ -951,6 +957,17 @@ async function fairUseCheck(env) {
   await saveSetting(env, "fair_use_status", st).catch(() => {});
   globalThis.__sfHardStop = { at: Date.now(), v: !!st.hard };
   return st;
+}
+var FAIR_USE_PAGE = 1000, FAIR_USE_MAX_PAGES = 300;
+async function fairUseSpend(env, start) {
+  let total = 0;
+  for (let pg = 0; pg < FAIR_USE_MAX_PAGES; pg++) {
+    const rows = await select(env, "team_usage", `created_at=gte.${start.toISOString()}&select=cost_aud&order=created_at.asc,id.asc&limit=${FAIR_USE_PAGE}&offset=${pg * FAIR_USE_PAGE}`);
+    if (!Array.isArray(rows)) throw new Error("usage read failed");
+    for (const r of rows) total += +r.cost_aud || 0;
+    if (rows.length < FAIR_USE_PAGE) break;
+  }
+  return Math.round(total * 100) / 100;
 }
 async function aiBackgroundPaused(env) {
   const tp = (await select(env, "team_settings", "key=eq.team_pause&select=value&limit=1").catch(() => []))?.[0]?.value;

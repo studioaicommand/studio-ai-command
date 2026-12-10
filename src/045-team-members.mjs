@@ -862,6 +862,17 @@ async function secGet(env, key) {
   const rows = await r.json().catch(() => []);
   return rows?.[0]?.value ?? null;
 }
+// v238 (backlog 43) a read that tells "no row yet" apart from "couldn't read": the sign-in lockout must not fail open.
+async function secGetStrict(env, key) {
+  const s = secSb(env);
+  if (!s.url || !s.key) return { ok: true, value: null };
+  const r = await fetch(s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", secDbLimit(env, { headers: { apikey: s.key, Authorization: "Bearer " + s.key } })).catch(() => null);
+  if (!r || !r.ok) return { ok: false, value: null };
+  const rows = await r.json().catch(() => null);
+  if (!Array.isArray(rows)) return { ok: false, value: null };
+  return { ok: true, value: rows?.[0]?.value ?? null };
+}
+var SEC_GOOD = null;
 async function secPut(env, key, value) {
   const s = secSb(env);
   if (!s.url || !s.key) return;
@@ -870,11 +881,15 @@ async function secPut(env, key, value) {
 }
 async function secLoad(env, fresh) {
   if (!fresh && SEC_CACHE.v && Date.now() - SEC_CACHE.at < 20000) return SEC_CACHE.v;
-  const [cfg, st] = await Promise.all([secGet(env, "security"), secGet(env, "security_state")]);
+  const [cfg, stR] = await Promise.all([secGet(env, "security"), secGetStrict(env, "security_state")]);
+  const st = stR.value;
   const v = {
     cfg: { hours: [8, 12, 24].includes(+cfg?.hours) ? +cfg.hours : 24, channel: ["telegram", "sms", "both"].includes(cfg?.channel) ? cfg.channel : "telegram", sms_phone: String(cfg?.sms_phone || "") },
     st: { gen: +st?.gen || 1, fails: +st?.fails || 0, locked_until: +st?.locked_until || 0, min_iat: +st?.min_iat || 0 },
   };
+  // v238 when the lockout state can't be read, say so (callers refuse codes) and keep sessions on the last good state
+  if (!stR.ok) { v.unreadable = true; if (SEC_GOOD) v.st = { ...SEC_GOOD }; return v; }
+  SEC_GOOD = { ...v.st };
   SEC_CACHE = { at: Date.now(), v };
   return v;
 }
@@ -895,7 +910,9 @@ async function secSession(request, env) {
   if (!m) return null;
   const exp = +m[1], gen = +m[2];
   if (exp < Date.now()) return null;
-  const { st } = await secLoad(env);
+  const L238 = await secLoad(env);
+  const st = L238.st;
+  if (L238.unreadable && !SEC_GOOD) return null;
   if (gen !== st.gen) return null;
   return secEq(m[3], await secSig(env, "s|" + exp + "|" + gen)) ? { exp } : null;
 }
@@ -947,8 +964,9 @@ async function secRoute(request, env, url) {
   if (!secBearer(request, env)) return secJson({ ok: false, error: "That key didn't work. Try again." }, 401);
   const off = env.COMMAND_2FA === "off";
   if (p === "start" && request.method === "POST") {
-    const { cfg, st } = await secLoad(env, true);
+    const L = await secLoad(env, true), { cfg, st } = L;
     if (off) { await secLog(env, { actor: "Ty (Studio key)", action: "login", summary: "Signed in with the Studio key (two-step is off) on " + secDevice(request) }); return secIssue(env, request, cfg.hours, st.gen, false); }
+    if (L.unreadable) return secJson({ ok: false, error: "Sign-in is busy for a moment. Try again in a minute." }, 503);
     if (st.locked_until > Date.now()) return secJson({ ok: false, error: "Too many wrong codes. Try again in " + Math.ceil((st.locked_until - Date.now()) / 6e4) + " minutes." }, 429);
     const rnd = new Uint32Array(2); crypto.getRandomValues(rnd);
     const code = String(rnd[0] % 1e6).padStart(6, "0"), nonce = rnd[1].toString(16), iat = Date.now(), exp = iat + 5 * 6e4;
@@ -962,7 +980,8 @@ async function secRoute(request, env, url) {
   }
   if (p === "verify" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
-    const { cfg, st } = await secLoad(env, true);
+    const L = await secLoad(env, true), { cfg, st } = L;
+    if (L.unreadable) return secJson({ ok: false, error: "Sign-in is busy for a moment. Try again in a minute." }, 503);
     if (st.locked_until > Date.now()) return secJson({ ok: false, error: "Too many wrong codes. Try again in " + Math.ceil((st.locked_until - Date.now()) / 6e4) + " minutes." }, 429);
     const m = String(b.challenge || "").match(/^c1\.(\d+)\.(\d+)\.([0-9a-f]+)\.([0-9a-f]{40})$/);
     const code = String(b.code || "").replace(/\D/g, "");
@@ -1001,7 +1020,8 @@ async function secRoute(request, env, url) {
     return secJson({ ok: true, ...next });
   }
   if (p === "signout-all" && request.method === "POST") {
-    const { st } = await secLoad(env, true);
+    const L = await secLoad(env, true), { st } = L;
+    if (L.unreadable) return secJson({ ok: false, error: "Couldn't reach the database to sign every device out. Try again in a minute." }, 503);
     await secPut(env, "security_state", { ...st, gen: st.gen + 1 });
     await secLog(env, { actor: memCaller(request).name, action: "signout_all", summary: "Every Studio-key session was signed out" });
     await secTg(env, "🔒 <b>Every device was signed out of Command.</b> Each one needs a new code to get back in.").catch(() => {});
