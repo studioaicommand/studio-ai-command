@@ -89,7 +89,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 38. **Monthly "your results" report to each client** (Ty, 10 Dec): enquiries caught, bookings, revenue recovered (from the value ledger), reviews gained, in their brand, emailed on the 1st and shown in their Command. Retention.
 39. **Referral asks and case studies after a great month** (Ty, 10 Dec): when a client's monthly results beat a threshold, draft a referral ask to the owner and a short case study for Studio (both approval-gated).
 40. **Changes by text** (Ty, 10 Dec): a client texts or messages a change ("new hours over Christmas", "add this service"); Command updates their website facts, front desk knowledge and offers, shows a preview, and applies it on their OK.
-41. **Sales helpers for Ty** (Ty, 10 Dec): receptionist script and owner-busy handling on every call sheet item, a short permission-first cold email as a third test style, and Instagram/Facebook DM drafts for salons and clinics (approval-gated).
+41. **IN PROGRESS (chat)** **Sales helpers for Ty** (Ty, 10 Dec): receptionist script and owner-busy handling on every call sheet item, a short permission-first cold email as a third test style, and Instagram/Facebook DM drafts for salons and clinics (approval-gated).
 42. **Portfolio view for multi-business owners / PE groups** (Ty, 10 Dec, longer term): one Command over many locations or businesses with roll-up value, leaks and health per site.
 35. Test gap (QA 10 Dec 17:15): the kit's logo question (v219) has no test that the logo file actually lands on the new client's Command (brand profile, emails, receptionist). A client would see Studio's or no logo with nothing failing.
 
