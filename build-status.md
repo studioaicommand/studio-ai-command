@@ -97,6 +97,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 42. **Portfolio view for multi-business owners / PE groups** (Ty, 10 Dec, longer term): one Command over many locations or businesses with roll-up value, leaks and health per site.
 43. Found v230: sign-in's lockout fails open when the database read fails. secLoad treats an unreadable `security_state` as fails 0, not locked, min_iat 0, so while the database is down or slow, 5-wrong-codes lockout and used-challenge rejection don't apply (2FA itself still needs a fresh Telegram/SMS code). Refuse code checks with "try again in a minute" when security_state can't be read (only when two-step is on); test with a failing read. `src/045-team-members.mjs` secLoad/secRoute verify.
 35. Test gap (QA 10 Dec 17:15): the kit's logo question (v219) has no test that the logo file actually lands on the new client's Command (brand profile, emails, receptionist). A client would see Studio's or no logo with nothing failing.
+44. Test gap (QA 10 Dec 23:15): long voice calls are under-counted against a client's AI limit. v231 (`src/062-meter.mjs` meterVoiceCost) books every OpenAI realtime call at a flat REALTIME_CALL_COST_USD (default US$0.30, about 3 minutes) when it starts, whatever its length, and the hard-stop is only checked when a call starts. A client whose website or Command voice calls run 20 to 30 minutes is billed by OpenAI several times what the meter shows and can pass the hard monthly limit unnoticed. test/academy-voice-meter-v231.mjs only checks the start-of-call estimate. Add a test (and a fix) that meters a long call by its actual length or a per-minute rate, or reconciles with OPENAI_ADMIN_KEY before the limit.
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -143,6 +144,17 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
+### QA 10 Dec 2026 23:15 AEDT: 194/197, 0 broken
+- **Full suite** (`bash scripts/test-all.sh`, at v231): 194/197 passed. Build OK. Nothing newly broken (new since last run and passing: academy-ai-slow-v226, academy-db-direct-v230, academy-voice-meter-v231, value-email-v229, client-wins-v229, gate-script-v228, email-style-v228; stream2-v224 now also covers the fail-closed warm-up limit from v227).
+- **Test Academy** (`bash scripts/academy.sh`): 31/31 journeys passed (new: ai-slow-v226, db-direct-v230, voice-meter-v231).
+- **Skipped: needs desktop Chrome / browser helper** (not broken; same failure as last run):
+  - test/chrome-v91.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent3.mjs` / `FAIL: Command Link 3 checks in`
+  - test/autopilot-v92.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent4.mjs` / `FAIL: Command Link 4+ checks in and the DM Desk sees it`
+  - test/browser-v55.mjs: `FAIL: The Mac helper checks in as a full browser agent`
+- **Harness note:** from the QA workspace clone 164 tests fail with `ERR_MODULE_NOT_FOUND ... /home/claude/w/worker.mjs` (NICE 6 still open); QA tested a fresh clone of main at /home/claude/w.
+- **Exploratory (newest code, v226 to v231, voice metering):** the hard-stop keeps its last known answer if the database read fails (doesn't fail open). Found: every OpenAI realtime voice call is booked at a flat US$0.30 when it starts, whatever its length, so long website/Command voice calls are under-counted against a client's hard AI limit (SHOULD 44, untested). SHOULD 43 (sign-in lockout fails open on a database error) still open. Secrets pattern scan (sk-, JWT, Slack, AWS) outside test/: clean.
+- **Checklist:** new lines for voice metering (v231, partial), AI slow (v226), direct database time limits (v230, partial: SHOULD 43) and the monthly results email (v229); stream-2 warm-up line updated (fails closed since v227). Still UNTESTED: Instagram DMs connected, phone receptionist setup steps, usage/cost per client; logo applied (SHOULD 35).
 
 ### QA 10 Dec 2026 17:15 AEDT: 187/190, 0 broken
 - **Full suite** (`bash scripts/test-all.sh`, at v225): 187/190 passed. Build OK. Nothing newly broken (23 tests new since last run, all passing, incl. stream2-v224, lost-revenue-v225, pitch-revenue-v221, sources-v220, kit-docs-v216, billing-desk-stripe-down-v216, export-paging-v217, fleet-blip-v214).
