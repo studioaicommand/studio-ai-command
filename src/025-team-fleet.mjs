@@ -31,13 +31,18 @@ async function fleetFairUseWatch(env) {
   seen.first_seen = seen.first_seen || {};
   const items = await fleetList(env), month = aiMonth(), sent = seen.month === month ? seen.sent || {} : {}, statuses = [];
   for (const it of items) {
-    const st = await fleetCall(env, it, "status").catch(() => null);
+    let st = await fleetCall(env, it, "status").catch(() => null);
+    // v214 a client busy with its own hourly run can miss one 8-second check: try again before calling it down
+    if (!st || !st.ok) { await new Promise((r) => setTimeout(r, 4e3)); st = await fleetCall(env, it, "status", { timeout: 2e4 }).catch(() => null); }
     statuses.push(st);
     // v156 24-hour fix promise: tell Ty when a client's hourly run keeps failing, stops running, or their Command can't be reached.
     const hk = "health:" + it.id, hday = new Date().toISOString().slice(0, 10), hs = seen.health || {}, nm = String(it.business || "").replace(/[<>&]/g, "");
-    if (!st || !st.ok) {
+    seen.miss = seen.miss || {};
+    if (!st || !st.ok) seen.miss[it.id] = (seen.miss[it.id] || 0) + 1; else delete seen.miss[it.id];
+    // v214 only alert after two hourly checks in a row have failed (a single blip isn't an outage)
+    if ((!st || !st.ok) && seen.miss[it.id] >= 2) {
       if (hs[hk] !== "down:" + hday) { hs[hk] = "down:" + hday; await notify(env, "🔴 <b>" + nm + "'s Command isn't answering</b>\n" + String((st && st.error) || "No reply from " + it.host).replace(/[<>&]/g, "").slice(0, 160) + "\nCheck it in Cloudflare (24-hour fix promise).", { urgent: true, alert: true }).catch(() => {}); }
-    } else {
+    } else if (st && st.ok) {
       const h = st.health || {};
       if (!seen.first_seen[it.id]) seen.first_seen[it.id] = new Date().toISOString();
       // v195 a client whose hourly run has NEVER run (3h after Studio first saw it) is flagged too
@@ -60,13 +65,14 @@ async function fleetFairUseWatch(env) {
     sent[it.id] = level;
     await notify(env, (level >= 100 ? "⏸ <b>" + String(it.business || "").replace(/[<>&]/g, "") + " hit their fair-use AI cap</b>\nTheir background AI work is paused until the 1st (chat, inbox and phone keep running)." : "📈 <b>" + String(it.business || "").replace(/[<>&]/g, "") + " is at " + pct + "% of their fair-use AI cap</b>") + "\nAI cost this month $" + spend.toFixed(2) + " of a $" + cap.toFixed(0) + " cap" + (it.plan_aud ? " · they pay $" + it.plan_aud + "/mo" : "") + ". Raise the cap or talk about the next plan up in Clients › Client Commands.").catch(() => {});
   }
-  await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, health: seen.health || {}, first_seen: seen.first_seen || {}, checked_at: new Date().toISOString() });
+  await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, health: seen.health || {}, first_seen: seen.first_seen || {}, miss: seen.miss || {}, checked_at: new Date().toISOString() });
   await fleetTrialWatch(env, items, statuses).catch(() => {});
 }
 async function fleetList(env) { const x = await secGet(env, "fleet").catch(() => null); return Array.isArray(x?.items) ? x.items : []; }
 async function fleetCall(env, item, path, init = {}) {
   const token = await unseal(env, item.token);
-  const r = await fetch(item.host + "/api/v1/fleet/" + path, { ...init, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, signal: AbortSignal.timeout(8e3) });
+  const { timeout, ...rest } = init;
+  const r = await fetch(item.host + "/api/v1/fleet/" + path, { ...rest, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout || 8e3) });
   const j = await r.json().catch(() => ({ ok: false, error: "No answer (HTTP " + r.status + ")" }));
   return { status: r.status, ...j };
 }
