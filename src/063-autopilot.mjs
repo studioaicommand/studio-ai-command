@@ -19,6 +19,10 @@ async function apCfg(env) {
   return c;
 }
 async function apSave(env, c) { await secPut(env, AP_KEY, c); }
+// v213 on a client's copy, a reply to one of their customers is never held for a decision list and never goes out
+// in an "Approve all": each one is read and approved on its own.
+var AP_CUSTOMER = new Set(["ghl_reply", "ghl_email", "ghl_sms", "ghl_followup", "support_reply"]);
+function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
 function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
 function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
 function apLabel(kind) { const [t, s] = kind.split(":"); const T = { ghl_email: "Email", ghl_sms: "SMS", ghl_reply: "Message reply", ghl_followup: "Follow-up", support_reply: "Support reply" }[t] || t; return T + (s && s !== "general" ? " (" + s.replace(/_/g, " ") + ")" : ""); }
@@ -53,6 +57,7 @@ async function apOnAsk(env, action, { urgent = false, settings = null } = {}) {
     await askTy(env, { ...action, reason: "\u{1F916} Autopilot: sends by itself at about " + h + ":" + mm + ap + " unless you tap ✖ Reject." + (action.reason ? "\n" + action.reason : "") }, { urgent: false, settings }).catch(() => {});
     return true;
   }
+  if (c.client && apCustomerMsg(action)) return false; // v213 customers never wait for 8am, 12pm or 4pm
   if (c.batch && !urgent && action.type !== "owner_task") return true; // waits for the next decision list
   return false;
 }
@@ -91,7 +96,10 @@ async function apDecisionList(env) {
   if (ask.length > list.length) lines.push("…and " + (ask.length - list.length) + " more in Approvals.");
   if (auto.length) lines.push("\n\u{1F916} " + auto.length + " will send on autopilot today unless you stop them.");
   const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
-  if (list.length > 1) buttons.push([{ text: "✅ Approve all " + list.length, callback_data: "da:list" }]);
+  const client = (await apCfg(env).catch(() => ({}))).client;
+  const bulk = client ? list.filter((a) => !apCustomerMsg(a)) : list;
+  if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
+  if (client && bulk.length < list.length) lines.push("\nMessages to customers are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
   return { sent: true, items: list.length };
 }
@@ -99,7 +107,10 @@ async function apDecisionList(env) {
 async function apApproveList(env) {
   const l = (await secGet(env, "ap_list").catch(() => null)) || { ids: [] };
   let ok = 0, held = 0;
-  for (const id of l.ids || []) { try { await approveAction(env, id); ok++; } catch { held++; } }
+  const client = (await apCfg(env).catch(() => ({}))).client;
+  const rows = client && (l.ids || []).length ? await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40").catch(() => []) : [];
+  const skip = new Set((rows || []).filter(apCustomerMsg).map((a) => a.id));
+  for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch { held++; } }
   await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
   return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "");
 }

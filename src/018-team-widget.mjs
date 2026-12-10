@@ -139,7 +139,9 @@ async function chat(request, env, url, c, ctx) {
   try {
     out = await frontDeskReply(env, c, msgs);
   } catch (e) {
-    return json2({ ok: true, reply: "Sorry, I'm having trouble right now. Please try again in a moment, or call us." });
+    // v213 the AI is down or out of credit: don't lose the visitor. Ask for a name and number, and pass whatever
+    // contact details they give straight to the team as a lead, without the AI.
+    out = widgetFallback(msgs);
   }
   const last = msgs[msgs.length - 1].content;
   const messages = [...conv?.messages || [], { r: "u", t: last.slice(0, 700), at: now() }, { r: "a", t: out.reply.slice(0, 900), at: now() }].slice(-SESSION_LIMIT * 2);
@@ -378,3 +380,19 @@ function testPage(env, url, c) {
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }
 
+
+// v213 Website receptionist without the AI: collects contact details from the chat so the enquiry isn't lost.
+function widgetFallback(msgs) {
+  const users = (msgs || []).filter((m) => m.role === "user").map((m) => String(m.content || ""));
+  const all = users.join("\n");
+  const email = (all.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || [""])[0];
+  const phoneRaw = (all.match(/(?:\+?61|0)[\d ()-]{8,14}\d/) || [""])[0];
+  const phone = phoneRaw.replace(/[^\d+]/g, "");
+  const nm = (all.match(/\b(?:[Ii]'?m|[Ii] am|[Mm]y name is|[Nn]ame'?s|[Tt]his is|[Ii]t'?s)\s+([A-Z][a-zA-Z'-]{1,20}(?:\s+[A-Z][a-zA-Z'-]{1,20})?)/) || [])[1] || "";
+  const first = users.find((u) => !/@|\d{6,}/.test(u)) || users[0] || "";
+  const usage = { in: 0, out: 0 };
+  if (phone.length >= 8 || email) {
+    return { reply: "Thank you" + (nm ? ", " + nm.split(" ")[0] : "") + ". I've passed your details to the team and they'll be in touch soon.", lead: { name: nm || "Website visitor", phone: phone.length >= 8 ? phone : "", email, reason: ("Website chat while the assistant was offline: " + first).slice(0, 300), preferred_time: "", urgent: false, offline: true }, usage };
+  }
+  return { reply: "Sorry, I can't look that up for you right now. If you leave your name and phone number (or email) here, the team will get back to you as soon as they can.", lead: null, usage };
+}
