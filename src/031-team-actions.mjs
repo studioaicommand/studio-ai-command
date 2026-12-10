@@ -379,6 +379,8 @@ async function dmWrite(env, pr, items, u, { channel = "", step = "first", parent
   const facts = ["Business: " + pr.business_name, "Industry: " + ((OUTREACH[pr.vertical] || {}).name || pr.niche || "service business"), "Location: " + (pr.location || "Australia"), "Website: " + (pr.website || "none found"),
     "Known profiles: " + (Object.entries(known).filter((x) => x[1]).map((x) => x[0] + " " + x[1]).join(", ") || "none yet, search for them"),
     pr.leak ? "Gap we saw: " + pr.leak : "", pr.evidence ? "Evidence: " + pr.evidence : "",
+    // v228 the DM matches the offer their email used
+    lr.pitch === "revenue_recovery" ? "Offer they were emailed: the money already in their business (enquiries nobody got back to, missed calls, past clients who drifted). Speak only about that outcome. Never say AI, software, app, automation or bot. Next step: a free 30-minute lost revenue check. No prices." : "",
     Array.isArray(lr.top) && lr.top.length ? "Leak report: " + lr.top.map((t) => t.label + ": " + t.finding).join(" | ").slice(0, 600) : "",
     lr.live_test ? "Live leak test (real, timed): " + (lr.live_test.summary || lr.live_test.result) : ""].filter(Boolean).join("\n");
   const recent = items.filter((x) => x.message).slice(-6).map((x) => "- " + x.message.slice(0, 160)).join("\n");
