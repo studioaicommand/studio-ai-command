@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
 command -v node >/dev/null || { echo "Node isn't installed. Install it from nodejs.org, then run this again."; exit 1; }
 read -r -s -p "  Cloudflare API token: " CLOUDFLARE_API_TOKEN; echo
 export CLOUDFLARE_API_TOKEN
+read -r -s -p "  Supabase access token (updates each client's database too; Enter to skip): " SUPABASE_ACCESS_TOKEN; echo
+export SUPABASE_ACCESS_TOKEN
 CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | sed -n 's/.*"id":"\([0-9a-f]\{32\}\)".*/\1/p' | head -1)}"
 [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Cloudflare didn't accept that token."; exit 1; }
 export CLOUDFLARE_ACCOUNT_ID

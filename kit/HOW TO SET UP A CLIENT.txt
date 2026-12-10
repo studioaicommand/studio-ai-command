@@ -69,7 +69,8 @@ See all clients in your Studio console:
 
 Update every client to the newest version:
   1. Deploy your own Command first. The update copies whatever version your own Command is running.
-  2. Double-click "Update all clients.command" and paste your Cloudflare token.
+  2. Double-click "Update all clients.command". Paste your Cloudflare token, then your Supabase access token
+     (so each client's database gets any new tables or columns before its new code; Enter skips it).
   3. It updates Test Academy (command-test-academy) first, checks it, then asks. No Test Academy yet?
      Double-click "New Test Academy.command" first (or set CANARY to the client to try first). Then it asks
      before doing the rest. Every client keeps its own keys. If a check fails, that client is put back

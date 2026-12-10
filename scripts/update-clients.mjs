@@ -32,6 +32,21 @@ export async function run(o = {}) {
     if ((r.headers.get("content-type") || "").includes("multipart")) { const fd = await r.formData(); for (const [, v] of fd) if (typeof v !== "string") { t = await v.text(); break; } } else t = await r.text();
     return r.ok && t.trimEnd().endsWith("};") && t.length > (o.minSize ?? 500000) ? t : "";
   };
+  // v218 database changes: before a client gets the new code, kit/install.sql (safe to run more than once) is run on
+  // their own database, found by name (the project is called the same as the worker, command-<name>). Needs a
+  // Supabase access token; without one the databases are left alone and that's said plainly.
+  const SB = o.sbApi || process.env.SB_API || "https://api.supabase.com", SBT = o.sbToken ?? process.env.SUPABASE_ACCESS_TOKEN ?? "";
+  const SQL = o.sql ?? (fs.existsSync(o.sqlFile || "kit/install.sql") ? fs.readFileSync(o.sqlFile || "kit/install.sql", "utf8") : "");
+  let projects = null;
+  const migrate = async (name) => {
+    if (!SBT || !SQL) return { skipped: true };
+    if (!projects) { const r = await fetch(SB + "/v1/projects", { headers: { Authorization: "Bearer " + SBT } }); if (!r.ok) throw new Error("Supabase didn't accept the access token (" + r.status + ")"); projects = await r.json(); }
+    const p = (projects || []).find((x) => x.name === name);
+    if (!p) return { missing: true };
+    const r = await fetch(SB + "/v1/projects/" + (p.id || p.ref) + "/database/query", { method: "POST", headers: { Authorization: "Bearer " + SBT, "Content-Type": "application/json" }, body: JSON.stringify({ query: SQL }) });
+    if (!r.ok) throw new Error("the database update failed (" + r.status + "): " + (await r.text()).slice(0, 200));
+    return { ok: true };
+  };
   const health = async (h) => { try { const r = await fetch(hostBase(h) + "/api/v1/instance/health", { headers: { "cache-control": "no-cache" } }); const j = await r.json(); return { ok: r.ok && j.ok === true && j.db === true, version: j.version || "" }; } catch { return { ok: false, version: "" }; } };
   const newest = (name) => { try { return fs.readdirSync(BK, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(BK, d.name, name + ".mjs")).filter((f) => fs.existsSync(f)).sort().pop() || ""; } catch { return ""; } };
 
@@ -57,13 +72,16 @@ export async function run(o = {}) {
   const order = [canary, ...names.filter((n) => n !== canary)];
   const stamp = o.stamp || new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
   const dir = path.join(BK, stamp); fs.mkdirSync(dir, { recursive: true });
-  const out = { version: NEWV, updated: [], skipped: [], failed: null, rolled_back: [] };
+  const out = { version: NEWV, updated: [], skipped: [], failed: null, rolled_back: [], migrated: [] };
+  if (!SBT) log("! No Supabase access token, so client databases aren't updated this time (only their code). Add one to bring databases up to date too.");
   for (const [i, n] of order.entries()) {
     const h = hostOf(n);
     if (h && (await health(h)).version === NEWV) { out.skipped.push(n); log("✔ " + n + " already on " + NEWV); continue; }
     const backup = await download(n);
     if (!backup) { out.failed = n; log("✖ " + n + ": couldn't download a backup, so it wasn't touched. Stopping."); break; }
     fs.writeFileSync(path.join(dir, n + ".mjs"), backup);
+    try { const mg = await migrate(n); if (mg.ok) { out.migrated.push(n); log("✔ " + n + ": database brought up to date"); } else if (mg.missing) log("! " + n + ": no Supabase project called " + n + ", so its database wasn't updated"); }
+    catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". It wasn't touched. Stopping."); break; }
     try { await upload(n, code); } catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". Stopping."); break; }
     let ok = !h;
     for (let t = 0; t < TRIES && !ok; t++) { if (t) await sleep(POLL); const hc = await health(h); ok = hc.ok && hc.version === NEWV; }
