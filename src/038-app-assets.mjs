@@ -923,7 +923,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
 
   // \u2500\u2500 Voice (OpenAI realtime over WebRTC, via the worker) \u2500\u2500
   const VOICE = (() => {
-    let peer = null, channel = null, mic = null, speaker = null, ac = null, micA = null, spkA = null, timer = null, connectTimer = null, gen = 0, starting = false, muted = false, toolQ = Promise.resolve();
+    let peer = null, channel = null, mic = null, speaker = null, ac = null, micA = null, spkA = null, timer = null, connectTimer = null, callId = null, tickT = null, gen = 0, starting = false, muted = false, toolQ = Promise.resolve();
     const used = new Set(), bins = new Uint8Array(256);
     const V = { on: false, st: "idle", label: "Ready. Tap the mic to talk.", muted: false };
     const level = () => {
@@ -967,8 +967,12 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     const send = (ev) => { if (V.channelOpen()) channel.send(JSON.stringify(ev)); };
     V.sendText = (text) => { archiveVoiceTurn('user',text,crypto.randomUUID()); send({ type: "conversation.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text }] } }); send({ type: "response.create" }); };
     function analyser(stream) { if (!ac) return null; const a = ac.createAnalyser(); a.fftSize = 512; ac.createMediaStreamSource(stream).connect(a); return a; }
+    // v233 once a minute (and at hang-up) the server meters the call's real length; it can end the call at the AI limit
+    const vtick = (id, end) => fetch("/api/v1/operator/voice-tick", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY }, body: JSON.stringify({ call_id: id, end: !!end }), keepalive: !!end }).then((r) => r.json()).catch(() => ({}));
     V.stop = (message = "Voice ended. Microphone off.") => {
       const active = V.on || starting;
+      if (callId) { const id = callId; callId = null; vtick(id, true); }
+      clearInterval(tickT); tickT = null;
       gen++; starting = false; clearTimeout(timer); clearTimeout(connectTimer); toolQ = Promise.resolve();
       if (channel) { channel.onmessage = null; channel.onclose = null; try { channel.close(); } catch {} }
       if (peer) { peer.onconnectionstatechange = null; try { peer.close(); } catch {} }
@@ -1034,7 +1038,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         mic.getTracks().forEach((t) => peer.addTrack(t, mic));
         channel = peer.createDataChannel("oai-events");
         channel.onmessage = onEvent;
-        channel.onopen = () => { if (peer !== P) return; starting = false; V.on = true; clearTimeout(connectTimer); set("listening", "Listening. Say \u201CGood morning, Studio.\u201D"); pushMsg({ role: "sys", text: "Voice connected" }); timer = setTimeout(() => V.stop("Voice ended after 15 minutes. Start again to continue."), 15 * 60 * 1000); };
+        channel.onopen = () => { if (peer !== P) return; starting = false; V.on = true; clearTimeout(connectTimer); set("listening", "Listening. Say \u201CGood morning, Studio.\u201D"); pushMsg({ role: "sys", text: "Voice connected" }); timer = setTimeout(() => V.stop("Voice ended after 15 minutes. Start again to continue."), 15 * 60 * 1000); clearInterval(tickT); tickT = setInterval(() => { const id = callId; if (!id || peer !== P) return; vtick(id, false).then((d) => { if (d && d.stop && callId === id && peer === P) { V.stop(d.stop); toast(d.stop, "bad"); } }); }, 60000); };
         channel.onclose = () => { if (peer === P) V.stop("Voice connection closed."); };
         peer.onconnectionstatechange = () => { if (peer === P && ["failed", "disconnected", "closed"].includes(peer.connectionState)) V.stop("Voice connection lost. Tap the mic to reconnect."); };
         const offer = await peer.createOffer();
@@ -1042,6 +1046,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         const r = await fetch("/api/v1/operator/voice", { method: "POST", headers: { "Content-Type": "application/sdp", Authorization: "Bearer " + KEY }, body: offer.sdp, signal: AbortSignal.timeout(35000) });
         if (g !== gen) return;
         if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || "Voice connection failed (HTTP " + r.status + ")."); }
+        callId = r.headers.get("X-SF-Call") || null;
         const answer = await r.text();
         if (g !== gen) return;
         await P.setRemoteDescription({ type: "answer", sdp: answer });

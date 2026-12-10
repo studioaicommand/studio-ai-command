@@ -179,6 +179,63 @@ async function meterRunVoice(env, model, text, run) {
   } catch {}
   return out;
 }
+// v233 A live voice call with Command is metered by its real length, not only the start estimate. The start books
+// REALTIME_CALL_COST_USD (default US$0.30) and remembers the call (OpenAI's call ID, start time, what's been booked) in
+// this Command's own team_settings. While the call is on, the app ticks once a minute (and once at hang-up); each tick
+// books the minutes since the start at REALTIME_COST_USD_PER_MIN (default US$0.10, so the start estimate covers the
+// first 3 minutes) less what's already booked. The length comes from the server's clock, never the browser's. A tick
+// past the hard monthly limit, or past VOICE_CALL_MAX_MIN (default 16, the app ends calls at 15), hangs the call up
+// at OpenAI and tells the app to stop. A tick for a call this Command didn't start does nothing.
+var VOICE_LIVE_KEY = "voice_live";
+function voiceNum(v, d) { return v != null && v !== "" && Number.isFinite(+v) && +v >= 0 ? +v : d; }
+function voiceCallId(res) {
+  try { const m = String((res && res.headers && res.headers.get("location")) || "").match(/(rtc_[A-Za-z0-9_-]{4,100})/); return m ? m[1] : null; } catch { return null; }
+}
+async function voiceLiveLoad(env) {
+  const [row] = await select(env, "team_settings", `key=eq.${VOICE_LIVE_KEY}&select=value&limit=1`);
+  const calls = row && row.value && Array.isArray(row.value.calls) ? row.value.calls : [];
+  return calls.filter((c) => c && typeof c.id === "string" && Number.isFinite(+c.at) && Date.now() - c.at < 3 * 36e5);
+}
+async function voiceLiveSave(env, calls) {
+  await upsert(env, "team_settings", [{ key: VOICE_LIVE_KEY, value: { calls: calls.slice(-20) }, updated_at: new Date().toISOString() }], "key");
+}
+async function voiceLiveStart(env, res, model) {
+  const id = voiceCallId(res);
+  if (!id) return null;
+  try {
+    const calls = (await voiceLiveLoad(env).catch(() => [])).filter((c) => c.id !== id);
+    calls.push({ id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
+    await voiceLiveSave(env, calls);
+    return id;
+  } catch (e) { console.error("voice live start:", String(e && e.message).slice(0, 120)); return null; }
+}
+async function voiceHangup(env, id) {
+  try {
+    const r = await fetch("https://api.openai.com/v1/realtime/calls/" + encodeURIComponent(id) + "/hangup", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, signal: AbortSignal.timeout(1e4) });
+    return r.ok || r.status === 404 || r.status === 410;
+  } catch { return false; }
+}
+async function voiceLiveTick(env, id, end) {
+  if (typeof id !== "string" || !/^rtc_[A-Za-z0-9_-]{4,100}$/.test(id)) return { ok: false, error: "Unknown call." };
+  let calls;
+  try { calls = await voiceLiveLoad(env); } catch { return { ok: false, error: "Couldn't read the call just now." }; }
+  const c = calls.find((x) => x.id === id);
+  if (!c) return { ok: false, error: "Unknown call." };
+  const maxMin = voiceNum(env.VOICE_CALL_MAX_MIN, 16), rate = voiceNum(env.REALTIME_COST_USD_PER_MIN, 0.1);
+  const ran = (Date.now() - c.at) / 6e4, mins = Math.min(maxMin, Math.max(0, ran));
+  const owed = Math.round(mins * rate * 1e4) / 1e4, extra = Math.round((owed - (+c.billed || 0)) * 1e4) / 1e4;
+  if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model, usd: extra, stage: "voice" }); } catch {} c.billed = owed; }
+  let stop = "";
+  if (!end) {
+    globalThis.__sfHardStop = null;
+    if (await meterHardStop()) stop = METER_LIMIT_MSG;
+    else if (ran >= maxMin) stop = "Voice ended after " + Math.round(maxMin) + " minutes. Start again to continue.";
+  }
+  if (stop) await voiceHangup(env, id);
+  const keep = end || stop ? calls.filter((x) => x.id !== id) : calls;
+  await voiceLiveSave(env, keep).catch(() => {});
+  return { ok: true, minutes: Math.round(mins * 10) / 10, stop: stop || null };
+}
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {
   const env = globalThis.__sfMeterEnv; if (!env) return false;

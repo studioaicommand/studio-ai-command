@@ -467,7 +467,7 @@ async function teamOperatorTool(env, name, args, ctx) {
   return commandTool(teamEnv(env), name, args || {}, ctx);
 }
 var hubReady = () => typeof operatorAuth === "function" && typeof operatorBody === "function" && typeof operatorTool === "function" && typeof operatorRoute === "function" && typeof OPERATOR_TOOLS !== "undefined";
-var COMMAND_PATHS = /* @__PURE__ */ new Set(["/api/v1/operator/chat", "/api/v1/operator/voice", "/api/v1/operator/tool"]);
+var COMMAND_PATHS = /* @__PURE__ */ new Set(["/api/v1/operator/chat", "/api/v1/operator/voice", "/api/v1/operator/voice-tick", "/api/v1/operator/tool"]);
 var jerr = (error, status = 400) => Response.json({ ok: false, error }, { status, headers: { "Cache-Control": "no-store" } });
 async function commandRoute(request, env, ctx, url) {
   const denied = operatorAuth(request, env);
@@ -513,7 +513,15 @@ async function commandRoute(request, env, ctx, url) {
       const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) });
       if (r.headers.get("x-sf-ai") === "limit") return jerr(METER_LIMIT_MSG, 429);
       if (!r.ok) return jerr("OpenAI voice returned HTTP " + r.status + ". Check API billing and model access.", 502);
-      return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store" } });
+      // v233 remember the call so the app's once-a-minute tick meters its real length
+      const callId = await voiceLiveStart(e, r, env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1");
+      return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
+    }
+    if (url.pathname === "/api/v1/operator/voice-tick") {
+      let b3 = {};
+      try { b3 = JSON.parse(await operatorBody(request, 2e3)); } catch { return jerr("Invalid JSON."); }
+      const t = await voiceLiveTick(e, b3.call_id, !!b3.end);
+      return Response.json(t, { status: t.ok ? 200 : 404, headers: { "Cache-Control": "no-store" } });
     }
     // v162 chat can carry up to 5 attached files (images, PDFs, text), about 10MB.
     const raw = await operatorBody(request, 15e6);
