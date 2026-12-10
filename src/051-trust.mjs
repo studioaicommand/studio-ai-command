@@ -26,7 +26,7 @@ var TRUST_TABLES = [
 ];
 var TRUST_STUDIO_TABLES = [["agent_prospects", "Outreach prospects"], ["agent_leads", "Outreach leads"], ["agent_messages", "Outreach messages"], ["agent_demos", "Website demos"], ["team_usage", "AI and phone usage"]];
 // Settings that are business choices (safe to hand over). Logins, keys, tokens, sessions and links are never exported.
-var TRUST_SETTING_KEYS = ["inbox", "offer", "pricing", "mission", "replies", "charter", "value_ledger", "trust", "shifts", "autopilot", "money", "hunts", "campaign", "outreach"];
+var TRUST_SETTING_KEYS = ["client_offers", "inbox", "offer", "pricing", "mission", "replies", "charter", "value_ledger", "trust", "shifts", "autopilot", "money", "hunts", "campaign", "outreach"];
 async function trustFacts(env) {
   const inst = await instGet(env).catch(() => ({})) || {};
   const custom = !!inst.custom;
@@ -127,8 +127,16 @@ function trustCsv(rows) {
   const cell = (v) => { const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
 }
+// v217 pages through the whole table (5,000 rows at a time, up to 500,000), so a big inbox history isn't cut off at 20,000.
 async function trustRows(env, table) {
-  return await select(env, table, "select=*&order=created_at.asc&limit=20000").catch(() => select(env, table, "select=*&limit=20000").catch(() => []));
+  const out = [], page = 5000;
+  for (let off = 0; off < 5e5; off += page) {
+    const rows = await select(env, table, "select=*&order=created_at.asc&limit=" + page + "&offset=" + off).catch(() => off ? null : select(env, table, "select=*&limit=" + page + "&offset=" + off).catch(() => []));
+    if (!Array.isArray(rows)) throw new Error("Couldn't read " + table + " past row " + off + ". Try the export again.");
+    out.push(...rows);
+    if (rows.length < page) break;
+  }
+  return out;
 }
 async function trustSummary(env) {
   const inst = await instGet(env).catch(() => ({})) || {}, custom = !!inst.custom;

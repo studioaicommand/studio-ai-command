@@ -49,8 +49,9 @@ Command learns how you and your team write from messages you typed yourselves (n
 
 ## Your data
 - **Settings › Privacy & data:** download everything Command holds, any time.
-- Your database is your own (it isn't shared with anyone) and it's backed up daily.
+- Your database is your own: it isn't shared with any other business, and you can download a full copy any time.
 - Your database and your Command run in Studio Flow's secure cloud accounts, and Studio Flow keeps a sealed emergency key so it can fix things fast. We never look at your customers or messages without asking first: you approve it on Telegram, it lasts 24 hours, it's logged, and we can't send, pay or delete anything during it.
+- To keep your GoHighLevel healthy, Studio Flow's system reads your GoHighLevel account each night (read only: it checks for waiting enquiries, failed messages and broken automations, and never changes, sends or deletes anything).
 - Leaving is easy: with 30 days' notice we hand over your data and move your account to your own GoHighLevel agency.
 
 ## If something's not right

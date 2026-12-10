@@ -14,4 +14,5 @@ await t("A timeout then an answer on the retry: no alert", async () => { await r
 await t("Down for one whole check: still no alert", async () => { await run("throw", "throw"); assert.equal(tg.filter((x) => /isn't answering/.test(x)).length, 0); });
 await t("Down two checks in a row: Ty is told once", async () => { await run("throw", "throw"); assert.equal(tg.filter((x) => /isn't answering/.test(x)).length, 1); });
 await t("Back up: the count resets", async () => { await run(ok); assert.ok(!(S.fleet_fair_use_alerts.miss || {}).c1); });
+await t("A client whose hourly run stopped (4 hours ago) gets Ty a 'needs a fix' message", async () => { tg = []; await run({ ok: true, health: { last_run_at: new Date(Date.now() - 4 * 36e5).toISOString() } }); assert.ok(tg.some((x) => /needs a fix/.test(x))); });
 console.log(n + " passed, 0 failed");

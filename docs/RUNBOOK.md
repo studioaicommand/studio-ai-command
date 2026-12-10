@@ -31,6 +31,10 @@ Every client is told: "If something breaks, Studio Flow is alerted automatically
 Ask in your console › the client's card › Request support access. The owner approves on Telegram; it lasts 24 hours and is logged. Never send, pay or delete anything for them during it.
 
 ## A client leaving (30 days' notice)
-1. Settings › Privacy & data › download everything (JSON or CSV).
-2. Move their GoHighLevel sub-account to their own agency (GoHighLevel's sub-account transfer).
-3. Hand over or delete their database and worker, then remove them from your console.
+1. **Their data.** They (or you, with support access) open Settings › Privacy & data › Download everything. It's one JSON file with every table (paged, no 20,000-row limit since v217) and their business settings and offers. Keys, logins and tokens are never in it. Send it to the owner and keep nothing else.
+2. **Billing.** Clients › Client Commands › their card: cancel the Stripe subscription in Stripe (Command sees it within the hour and stops chasing). Don't let it pause them while they're leaving: tell them the end date.
+3. **GoHighLevel.** Their sub-account is theirs. If they're moving it to another agency: GoHighLevel › Agency › Sub-accounts › their account › Transfer (they give you the receiving agency's ID). Remove their sub-account from Clients › Sub-account care first, so the nightly check stops.
+4. **Their Command (worker).** If they want to keep running it themselves: export the worker from Cloudflare (Workers › command-<name> › Download), give them the private details file from "Client setups" so they can add their own Cloudflare and Supabase, and walk them through it on a call. Otherwise: Cloudflare › Workers › command-<name> › Delete, and delete their custom hostname if they had one.
+5. **Their database.** Hand over: Supabase › the project › Settings › General › Transfer project to their own Supabase organisation. Or delete it after they've confirmed they have their export (Settings › General › Delete project). Never keep a copy.
+6. **Your console.** Clients › Client Commands › Disconnect. Remove their web address from the CLIENT_ORIGINS repository variable so the health watch stops checking them. Delete their line from Apple Passwords.
+7. Log it: a short note in their GoHighLevel contact (date left, what was handed over, what was deleted).
