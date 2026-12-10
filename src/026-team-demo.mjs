@@ -364,9 +364,11 @@ async function packPublic(request, env, url, ctx, token) {
   if (!pd) return notFound();
   const ty = await tyView(request, env, url);
   const human = !ty && url.searchParams.get("preview") !== "1" && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "");
-  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && !pd.askFirst && pd.canBuild ? packConceptRequest(env, token).catch(() => {}) : null]);
+  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && !pd.askFirst && pd.canBuild && !lrIsLost(pd) ? packConceptRequest(env, token).catch(() => {}) : null]);
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
-  return new Response(tyDecorate(packPage(pd, { ty }), ty), { headers: { ...(await tyCookieHeader(env, url)), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "strict-origin-when-cross-origin" } });
+  // v225 the lost-leads offer lands on its own Lost Revenue Report (Ty can preview it on any pack with ?view=lost)
+  const lost = lrIsLost(pd) || (ty && url.searchParams.get("view") === "lost");
+  return new Response(tyDecorate(lost ? lostPage(pd) : packPage(pd, { ty }), ty), { headers: { ...(await tyCookieHeader(env, url)), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "strict-origin-when-cross-origin" } });
 }
 // ── v119 Homepage concept on open: cold packs start with the leak report and front desk; the homepage concept is
 // designed the moment the business opens its pack (built in the background, ready in about 10 minutes), so we only
