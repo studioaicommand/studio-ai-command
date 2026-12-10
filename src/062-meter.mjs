@@ -133,6 +133,8 @@ async function aiGuardFetch(orig, input, init) {
 // when OPENAI_ADMIN_KEY is set. Hanging up and other OpenAI calls are not voice and pass straight through.
 var METER_LIMIT_MSG = "This Command's AI allowance for the month has been reached. It resets on the 1st, or Studio Flow can raise it.";
 function meterVoiceKind(url, init) {
+  // v232 ElevenLabs voice notes (a client's own ElevenLabs voice) are voice too
+  if (/^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\//.test(url)) return String((init && init.method) || "GET").toUpperCase() === "POST" ? "eleven" : "";
   if (!/^https:\/\/api\.openai\.com\//.test(url)) return "";
   if (String((init && init.method) || "GET").toUpperCase() !== "POST") return "";
   if (/\/v1\/realtime\/calls\/?(\?|$)/.test(url)) return "realtime";
@@ -149,6 +151,13 @@ function meterVoiceCost(kind, init, env) {
     try { const sess = init && init.body && typeof init.body.get === "function" ? init.body.get("session") : null; const m = sess && JSON.parse(String(sess)).model; if (m) model = String(m).slice(0, 60); } catch {}
     return { model, usd: num(env.REALTIME_CALL_COST_USD, 0.3) };
   }
+  if (kind === "eleven") {
+    // v232 estimate per 1,000 characters spoken (ELEVENLABS_COST_USD_PER_1K_CHARS, default US$0.30, ElevenLabs' dearest
+    // self-serve rate, so a client's allowance is never under-counted); the client's own ElevenLabs bill is the exact figure.
+    let model = "elevenlabs", chars = 0;
+    try { const b = JSON.parse(typeof init.body === "string" ? init.body : "{}"); model = "elevenlabs/" + String(b.model_id || "voice").slice(0, 48); chars = String(b.text || "").length; } catch {}
+    return { model, usd: Math.max(1, chars) / 1000 * num(env.ELEVENLABS_COST_USD_PER_1K_CHARS, 0.3) };
+  }
   let model = "openai-speech", chars = 0;
   try {
     const b = JSON.parse(typeof init.body === "string" ? init.body : "{}");
@@ -156,6 +165,19 @@ function meterVoiceCost(kind, init, env) {
     chars = typeof b.input === "string" ? b.input.length : (b.messages || []).filter((x) => x.role === "user").reduce((a, x) => a + String(x.content || "").length, 0);
   } catch {}
   return { model, usd: Math.max(1, chars) / 1000 * num(env.TTS_COST_USD_PER_1K_CHARS, 0.015) };
+}
+// v232 Cloudflare Workers AI voice notes don't go through fetch (env.AI.run), so the voice note asks here first and
+// records itself after: stopped at the hard limit like every other AI call, metered at CF_TTS_COST_USD_PER_1K_CHARS
+// (default US$0.03 per 1,000 characters, Cloudflare's listed Aura-2 rate).
+async function meterRunVoice(env, model, text, run) {
+  if (await meterHardStop()) throw new Error(METER_LIMIT_MSG);
+  const who = meterStage();
+  const out = await run();
+  try {
+    const v = env && env.CF_TTS_COST_USD_PER_1K_CHARS, rate = v != null && v !== "" && Number.isFinite(+v) && +v >= 0 ? +v : 0.03;
+    meterPush({ ...who, model, usd: Math.max(1, String(text || "").length) / 1000 * rate, stage: who.stage === "other" ? "voice" : who.stage });
+  } catch {}
+  return out;
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {

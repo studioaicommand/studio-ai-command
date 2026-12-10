@@ -2001,12 +2001,14 @@ async function ttsOgg(env, text, voice, instructions) {
 }
 async function elevenOgg(env, text, voiceId) {
   const r = await fetch("https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(voiceId) + "?output_format=opus_48000_64", { method: "POST", headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "Content-Type": "application/json", Accept: "audio/ogg" }, body: JSON.stringify({ text: String(text).slice(0, 4500), model_id: env.ELEVENLABS_MODEL || "eleven_multilingual_v2", voice_settings: { stability: 0.62, similarity_boost: 0.8, style: 0.12, use_speaker_boost: true } }), signal: AbortSignal.timeout(6e4) });
+  if (r.headers.get("x-sf-ai") === "limit") throw new Error(METER_LIMIT_MSG);
   if (!r.ok) throw new Error("ElevenLabs " + r.status + ": " + (await r.text().catch(() => "")).slice(0, 160));
   return await r.arrayBuffer();
 }
 async function cfVoiceOgg(env, text, speaker) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI isn't connected (add the AI binding in Cloudflare).");
-  const out = await env.AI.run("@cf/deepgram/aura-2-en", { text: String(text).slice(0, 1900), speaker, encoding: "opus", container: "ogg" });
+  const said = String(text).slice(0, 1900);
+  const out = await meterRunVoice(env, "@cf/deepgram/aura-2-en", said, () => env.AI.run("@cf/deepgram/aura-2-en", { text: said, speaker, encoding: "opus", container: "ogg" }));
   if (out instanceof ArrayBuffer) return out;
   if (out instanceof Uint8Array) return out.buffer;
   if (out && typeof out.getReader === "function") return await new Response(out).arrayBuffer();
@@ -2016,12 +2018,12 @@ async function cfVoiceOgg(env, text, speaker) {
 async function sayOnTelegram(env, cfg, text, instructions, caption, voice) {
   if (!voice && cfg.command_cf && !(env.ELEVENLABS_API_KEY && cfg.command_eleven)) {
     try { return { ...(await tgVoice(env, await cfVoiceOgg(env, text, cfg.command_cf), caption)), engine: "cloudflare" }; }
-    catch (e) { console.error("cloudflare voice note:", e.message); }
+    catch (e) { if (e.message === METER_LIMIT_MSG) throw e; console.error("cloudflare voice note:", e.message); }
   }
   const el = env.ELEVENLABS_API_KEY && cfg.command_eleven && !voice ? cfg.command_eleven : "";
   if (el) {
     try { return { ...(await tgVoice(env, await elevenOgg(env, text, el), caption)), engine: "elevenlabs" }; }
-    catch (e) { console.error("elevenlabs voice note:", e.message); }
+    catch (e) { if (e.message === METER_LIMIT_MSG) throw e; console.error("elevenlabs voice note:", e.message); }
   }
   return { ...(await tgVoice(env, await ttsOgg(env, text, voice || cfg.command_voice, instructions), caption)), engine: "openai" };
 }
