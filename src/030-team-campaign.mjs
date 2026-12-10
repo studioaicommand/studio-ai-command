@@ -23,6 +23,9 @@ function campaignConfig(settings) {
   c.targets = { ...CAMPAIGN_DEFAULTS.targets, ...settings?.campaign?.targets || {} };
   c.fields = { ...CAMPAIGN_DEFAULTS.fields, ...settings?.campaign?.fields || {} };
   c.optional_fields = { ...CAMPAIGN_DEFAULTS.optional_fields, ...settings?.campaign?.optional_fields || {} };
+  // v224 a business in the second stream counts as already contacted for the first, and the other way round
+  const s2tag = settings?.campaign?.stream2?.entry_tag || "sf-au-campaign03-2026";
+  if (s2tag !== c.entry_tag && !c.previous_campaign_tags.includes(s2tag)) c.previous_campaign_tags = [...c.previous_campaign_tags, s2tag];
   return c;
 }
 var setupCache = { at: 0, key: "", value: null };
@@ -116,8 +119,16 @@ async function enrolInCampaign(env, settings, p) {
   const since = new Date(Date.now() - 864e5).toISOString();
   const today = await select(env, "team_actions", `type=eq.campaign_enrol&status=eq.done&decided_at=gte.${since}&select=id`);
   { const brake = await bounceBrake(env); if (brake) throw later(brake); }
-  const cap = await enrolCap(env, c);
-  if (today.length >= cap) throw later(`Daily email limit (${cap}) reached, to protect your sender reputation. You approved it, so it sends automatically as soon as there's room.`);
+  // v224 the lost-leads offer can go out from the second address, with its own warm-up limit
+  const route = await s2Route(env, settings, p);
+  if (route) {
+    if (route.today >= route.cap) throw later(`Daily limit for ${route.sender} (${route.cap} a day while it warms up) reached. You approved it, so it sends automatically as soon as there's room.`);
+  } else {
+    const cap = await enrolCap(env, c);
+    const s2n = await s2Today(env, s2Cfg(settings));
+    if (today.length - s2n >= cap) throw later(`Daily email limit (${cap}) reached, to protect your sender reputation. You approved it, so it sends automatically as soon as there's room.`);
+  }
+  const entryTag = route ? route.tag : c.entry_tag;
   const existing = await findByEmail(env, email).catch(() => null);
   if (existing) {
     const tags2 = (existing.tags || []).map((t) => String(t).toLowerCase());
@@ -156,9 +167,9 @@ async function enrolInCampaign(env, settings, p) {
   const contactId2 = contact?.id || existing?.id;
   if (!contactId2) throw new Error("GHL didn't return the contact.");
   const tags = [vtag].filter(Boolean);
-  if (c.enrol_method === "tag") tags.push(c.entry_tag);
+  if (c.enrol_method === "tag" || route) tags.push(entryTag);
   if (tags.length) await addTags(env, contactId2, tags);
-  if (c.enrol_method === "api") {
+  if (c.enrol_method === "api" && !route) {
     if (!setup.workflow) throw later("Enrolling by workflow ID needs the GHL workflows scope. Switch back to tag enrolment or add the scope.");
     await addToWorkflow(env, contactId2, setup.workflow.id);
   }
@@ -170,9 +181,9 @@ Leak report (score ${p.leak_score ?? "?"}): ${env.PUBLIC_ORIGIN || "https://stud
 Growth Pack (report, homepage concept, front desk): ${p.pack_url}` : ""}${p.demo_url ? `
 Front desk demo: ${p.demo_url}` : ""}`).catch(() => {
   });
-  if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { status: "sent", ghl_contact_id: contactId2, campaign: c.entry_tag, enrolled_at: now(), updated_at: now() }).catch(() => {
+  if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { status: "sent", ghl_contact_id: contactId2, campaign: entryTag, enrolled_at: now(), updated_at: now() }).catch(() => {
   });
-  return { ok: true, contact_id: contactId2, enrolled_via: c.enrol_method, workflow: setup.workflow?.name || c.workflow_name, tags, follow_ups: ["follow_up_1", "follow_up_2"].filter((k) => p[k] && setup.optional[k]) };
+  return { ok: true, contact_id: contactId2, enrolled_via: route ? "tag" : c.enrol_method, workflow: route ? s2Cfg(settings).workflow_name : setup.workflow?.name || c.workflow_name, stream: route ? 2 : 1, tags, follow_ups: ["follow_up_1", "follow_up_2"].filter((k) => p[k] && setup.optional[k]) };
 }
 async function campaignStats(env, settings) {
   const c = campaignConfig(settings);

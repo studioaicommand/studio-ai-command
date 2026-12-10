@@ -1181,7 +1181,7 @@ async function outreachRoute(p, m, body, env) {
   const J = (o, s = 200) => json(o, s);
   if (p === "/outreach/daily" && m === "GET") {
     const cfg = await outCfg(env);
-    return J({ ok: true, cfg, capacity: outCapacity(cfg), email_cap: sendingPlan((await getSettings(env)).campaign).per, sending: sendingPlan((await getSettings(env)).campaign), stats: await outStats(env), verticals: Object.keys(OUTREACH).map((k) => ({ id: k, name: OUTREACH[k].name })), pitches: Object.entries(OUT_PITCHES).map(([id, name]) => ({ id, name })), command_demo: outCommandDemo(env) });
+    return J({ ok: true, cfg, capacity: outCapacity(cfg), email_cap: sendingPlan((await getSettings(env)).campaign).per, sending: sendingPlan((await getSettings(env)).campaign), stats: await outStats(env), verticals: Object.keys(OUTREACH).map((k) => ({ id: k, name: OUTREACH[k].name })), pitches: Object.entries(OUT_PITCHES).map(([id, name]) => ({ id, name })), command_demo: outCommandDemo(env), stream2: await (async () => { const s2 = s2Cfg(await getSettings(env)); return { on: !!s2.on, sender: s2.sender, cap: s2Cap(s2), today: await s2Today(env, s2), start: s2.start }; })() });
   }
   if (p === "/outreach/daily" && m === "POST") {
     const cur = await outCfg(env);
@@ -1194,6 +1194,7 @@ async function outreachRoute(p, m, body, env) {
     if (body.restart_warmup) next.start = new Date().toISOString();
     if (+body.email_cap >= 5 && +body.email_cap <= 100 || Array.isArray(body.domains)) { const st = await getSettings(env); const cc = { ...st.campaign || {} }; if (+body.email_cap >= 5 && +body.email_cap <= 100) cc.per_domain_cap = Math.round(+body.email_cap); if (Array.isArray(body.domains)) { const ds = body.domains.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[a-z0-9.-]+[.][a-z]{2,}$/.test(x)).slice(0, 10); if (ds.length) cc.sending_domains = ds; } await saveSetting(env, "campaign", cc); }
     if (!next.cities.length) next.cities = OUT_DEFAULT.cities;
+    if ("stream2_on" in body) await s2Set(env, body.stream2_on);
     await saveSetting(env, "outreach_daily", next);
     await audit(env, { actor: "Ty", action: "outreach_daily", summary: `Outreach autopilot ${next.on ? "on" : "off"}, target ${next.target}/day, selling ${OUT_PITCHES[next.pitch] || OUT_PITCHES.growth_pack}` }).catch(() => {});
     return J({ ok: true, cfg: next, capacity: outCapacity(next) });
