@@ -78,6 +78,7 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 30. Test gap (QA 9 Dec 23:15): billing desk goes silent when Stripe fails. `src/034-team-tools.mjs` billingDesk does `listInvoices(...).catch(() => null)`, so an expired or revoked Stripe key reads as "no unpaid invoices" and the hourly job reports ok forever; failed-payment chasing stops with no alert. No test for a Stripe error. Same pattern: heldApprovedTick and inboxFollowups treat a failed database read as an empty list (partly backstopped by v197's database ping).
 31. Kit doc out of date (QA 10 Dec 05:15): `kit/HOW TO SET UP A CLIENT.txt` "Update every client" step 3 says the update starts with "any client with \"test\" in its web name"; scripts/update-clients.mjs (v191) uses only CANARY or command-test-academy and refuses otherwise. Say "make Test Academy first (New Test Academy.command), or set CANARY", and fix "22 tables" (27) at the same time (NICE 4). Mark NICE 5 done (v191 already picks the canary explicitly).
 32. Test gap (QA 10 Dec 05:15): no test checks kit docs against the code (table count, Get set up step count, update canary rule), so docs drift silently each version.
+33. Test gap (QA 10 Dec 11:15): extra AI top-up can be credited for the wrong payment. `src/067-topup.mjs` topupVerify only checks the Payment Link when `link_id` is set (it's optional in Clients › Client Commands › Extra AI, and is skipped when the session has no payment_link), and never compares what was paid (`amount_total`/currency) with the pack price. With no link_id, a client can open any of Studio's other Stripe Payment Links with `?client_reference_id=<their ref>` (the ref is in their own buy link), pay the cheaper price, then visit /api/v1/topup/done?session_id=... and get US$50 x quantity of AI. Fix: require link_id before the buy link is pushed to clients (or match the session's line item price), and check amount_total >= pack price x quantity. Test: a paid session from another payment link with no link_id set, and an underpaid session, must not credit. test/topup-v198.mjs only covers link_id set. Related: topupTick reads Stripe with `.catch(() => null)`, so a bad Stripe key silently stops catching missed redirects (same pattern as SHOULD 30).
 
 ### NICE
 1. Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -119,6 +120,17 @@ _Client-ready means: a new client is set up from kit/ in under an hour with no c
 
 ## QA log
 _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
+
+### QA 10 Dec 2026 11:15 AEDT: 166/169, 0 broken
+- **Full suite** (`bash scripts/test-all.sh`, at v207): 166/169 passed. Build OK. Nothing newly broken (new since last run and passing: health-watch-v204, health-watch-clients-v205, academy-kit-watch-v206, call-points-v207).
+- **Test Academy** (`bash scripts/academy.sh`): 19/19 journeys passed (new: academy-kit-watch-v206).
+- **Skipped: needs desktop Chrome / browser helper** (not broken; same failure as last run):
+  - test/chrome-v91.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent3.mjs` / `FAIL: Command Link 3 checks in`
+  - test/autopilot-v92.mjs: `Cannot find package 'playwright-core' imported from /tmp/claude-0/agent/agent4.mjs` / `FAIL: Command Link 4+ checks in and the DM Desk sees it`
+  - test/browser-v55.mjs: `FAIL: The Mac helper checks in as a full browser agent`
+- **Harness note:** a clone anywhere but `/home/claude/w` fails 157 tests with `ERR_MODULE_NOT_FOUND ... /home/claude/w/worker.mjs` (NICE 6 still open). The QA workspace's own checkout had again diverged from origin/main (ahead 50, behind 50); QA left it untouched and tested a fresh clone of main at /home/claude/w.
+- **Exploratory (client data and money crossing between Commands):** fleet routes on client copies (fleet-trial, fleet-topup, fleet-topup-config) all need the copy's own FLEET_TOKEN; client keys are sealed per worker. Found a client-reachable gap in extra-AI top-ups: with no Payment Link id saved, any paid Stripe checkout carrying a client's reference is credited at the full pack price, and the amount paid is never checked (SHOULD 33, untested). Minor: fleet-topup compares FLEET_TOKEN with `!==` while fleet-trial uses safeEqual. Secrets pattern scan (sk-, JWT, Slack, AWS) across the whole repo: clean. Kit doc mismatch from last run (update canary rule, 22 vs 27 tables) still there (SHOULD 31).
+- **Checklist:** new PASS lines for the outside health watch (v204/v205) and kit adding clients to it (v206); top-up line marked partial (SHOULD 33).
 
 ### QA 10 Dec 2026 05:15 AEDT: 162/165, 0 broken
 - **Full suite** (`bash scripts/test-all.sh`, at v203): 162/165 passed. Build OK. Nothing newly broken (new since last run and passing: deploy-alert-v203, topup-v198, academy-alert-email-v201, academy-kit-alert-email-v202).
