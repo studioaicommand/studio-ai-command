@@ -3478,7 +3478,12 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   }
   async function unlock(e) {
     e.preventDefault();
-    const input = $("#gKey"), btn = $("#gBtn"), key = input.value.trim();
+    const input = $("#gKey"), btn = $("#gBtn"), raw = input.value.trim();
+    // v222 a key pasted from a notes file can carry the label, a hidden space or a curly character, which the browser
+    // refuses to send ("Failed to execute fetch"). Keep just the key: the hex code after a label like "Backup access key: ",
+    // otherwise the text without invisible or non-keyboard characters (ordinary spaces are kept).
+    const lab = raw.match(/:\s*([0-9a-f]{32,})\s*$/i);
+    const key = TWO ? raw : lab ? lab[1] : raw.replace(/[^\x20-\x7e]/g, "").trim();
     if (TWO) return verifyTwo(key);
     if (!key) return gate("Enter your Studio key.", true);
     btn.disabled = true;
