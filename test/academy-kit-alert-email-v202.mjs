@@ -41,7 +41,7 @@ const runKit = async (answers, extraEnv = {}) => {
   return { ...run, saved };
 };
 const bindingsOf = (upload) => { const m = upload.match(/application\/json\r\n\r\n([\s\S]*?)\r\n--/); return m ? JSON.parse(m[1]).bindings : []; };
-const harbour = (alert) => ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "#1f7a8c", "", "", "core", "Physio clinic. Initial consult $110, follow-up $90.", alert,
+const harbour = (alert) => ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "#1f7a8c", "", "", "", "core", "Physio clinic. Initial consult $110, follow-up $90.", alert,
   "fake-sbtok", "fake-cftok", "fake-anth", "", "", "fake-ghl-harbour", "loc-harbour", ""];
 
 // 1. Owner's alert email answered: ALERT_EMAIL is a secret on the client's own worker.

@@ -12,6 +12,7 @@ CF_API="${CF_API:-https://api.cloudflare.com/client/v4}"
 ZONE_NAME="${ZONE_NAME:-studioflowandsystems.app}"
 say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\n\033[1;31m✗ %s\033[0m\n\nNothing secret was saved. Fix that and run this again.\n' "$*"; exit 1; }
 ask() { local v; read -r -p "  $1: " v; printf '%s' "$v"; }
 asks() { local v; read -r -s -p "  $1: " v; echo >&2; printf '%s' "$v"; }
@@ -44,6 +45,7 @@ WEBSITE="$(ask 'Their website (https://...)')"
 BOOKING="$(ask 'Booking link (optional)')"
 LOCATION="$(ask 'Location (e.g. Noosa QLD)')"
 COLOUR="$(ask 'Main brand colour hex (optional, e.g. #1f7a8c)')"
+LOGO="$(ask 'Their logo (optional: drag the PNG or JPG file into this window, then Enter)')"; LOGO="${LOGO%\ }"; LOGO="${LOGO//\\ / }"; LOGO="${LOGO#\'}"; LOGO="${LOGO%\'}"
 TARGET="$(ask 'Monthly revenue goal in AUD (optional)')"
 STAFF="$(ask 'Staff to invite now, as Name:role, comma separated (optional, e.g. Jess:manager,Tom:staff)')"
 PLAN="$(ask 'Plan: core or growth [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
@@ -154,6 +156,16 @@ else
 fi
 LEARNED="$(echo "$R" | jq -r 'if .learned then "Learned \(.learned.services) services and \(.learned.faqs) FAQs from their website" elif .learn_error then "Website not read: \(.learn_error)" else "" end')"
 [ -n "$LEARNED" ] && ok "$LEARNED"
+# v219 their logo goes straight onto their Command (PNG, JPG or WebP under 400 KB)
+if [ -n "${LOGO:-}" ]; then
+  if [ -f "$LOGO" ] && [ "$(wc -c < "$LOGO")" -lt 400000 ]; then
+    case "$(echo "$LOGO" | tr '[:upper:]' '[:lower:]')" in *.png) LT=image/png;; *.jpg|*.jpeg) LT=image/jpeg;; *.webp) LT=image/webp;; *) LT="";; esac
+    if [ -n "$LT" ]; then
+      LR="$(jq -n --arg t "$LT" --rawfile b <(base64 < "$LOGO" | tr -d '\n') '{kind:"logo", type:$t, b64:$b}' | curl -sS ${DOH[@]+"${DOH[@]}"} -X POST "$BASE/api/v1/team/instance/asset" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" --data-binary @- || true)"
+      echo "$LR" | jq -e '.ok == true' >/dev/null 2>&1 && ok "Their logo is on their Command" || warn "Couldn't add the logo (add it in their Settings › Brand & features)"
+    else warn "The logo needs to be a PNG, JPG or WebP (add it later in Settings › Brand & features)"; fi
+  else warn "Couldn't use that logo file (missing, or over 400 KB). Add it later in Settings › Brand & features"; fi
+fi
 
 CONNECT="SFC1.$(jq -cn --arg h "https://$HOST" --arg t "$FLEET" --arg b "$BUSINESS" '{h:$h,t:$t,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
 say "5/5 Hourly outside watch and the private details"

@@ -939,6 +939,18 @@ async function inboxHandle(env, body) {
   if (last && last.direction && last.direction !== 'inbound') return { skipped: 'already answered' };
   const inbound = last || { body: payloadMsg.body, messageType: payloadMsg.type, id: null };
   const channel = inboxChannel(inbound) || inboxChannel(payloadMsg);
+  // v219 a missed call or voicemail on the business's own phone line becomes a call-back card (or a text back) in the
+  // owner's approvals on a client copy, with the voicemail transcript when GoHighLevel has one. Never sent by itself.
+  if (!channel && /CALL|VOICEMAIL|^call$|^voicemail$/i.test(String(inbound.messageType || payloadMsg.type || '')) && typeof phoneFollowup === 'function') {
+    const c = await getContact(env, contactId).then((x) => x.contact || x).catch(() => null);
+    const meta = inbound.meta || {}, call = meta.call || {};
+    const vm = inboxTxt(call.transcription || call.transcript || meta.transcription || (/voicemail/i.test(String(inbound.messageType)) ? inbound.body : ''), 2500);
+    const status = String(call.status || inbound.status || '').toLowerCase();
+    if (/completed|answered/.test(status) && !vm) return { skipped: 'call was answered' };
+    const who = (c && (c.contactName || [c.firstName, c.lastName].filter(Boolean).join(' ') || c.phone)) || 'A caller';
+    const r = await phoneFollowup(env, { log: { id: inbound.id || ('m' + Date.now()), contactId, fromNumber: c && c.phone }, c, who, summary: vm ? 'Left a voicemail.' : 'Missed call, no voicemail.', transcript: vm, booked: false, urgent: false, settings, missed: true });
+    return { missed_call: r };
+  }
   if (!channel) return { skipped: 'channel not handled', type: String(inbound.messageType || payloadMsg.type || ''), history_error: histErr };
   // v186 email: a client's inbox drafts email replies for approval by default; Studio's own Command leaves cold-outreach
   // email replies to the reply watch unless Ty switches email on for the inbox.
