@@ -618,9 +618,13 @@ async function startGiven(env, { given, vertical, city, pitch, note } = {}) {
 }
 async function continueHunts(env, batches = 2) {
   const running = (await jobs(env)).filter((j) => j.status === "running" && Date.now() - Date.parse(j.updated_at || 0) > 3e5);
-  const t0 = Date.now();
-  for (const j of running) for (let i = 0; i < batches; i++) {
-    if (Date.now() - t0 > 8 * 6e4) break;
+  // v208 The hourly run gives this job 4 minutes. The old 8-minute budget only stopped the inner loop, so with
+  // several hunts open (40 a day) it ran past the limit every hour. Start a new step only with 2.5 minutes used
+  // at most, oldest hunt first; whatever is left carries on next hour.
+  const t0 = Date.now(), budget = 150e3;
+  running.sort((a, b) => Date.parse(a.updated_at || 0) - Date.parse(b.updated_at || 0));
+  jobs: for (const j of running) for (let i = 0; i < batches; i++) {
+    if (Date.now() - t0 > budget) break jobs;
     const x = await huntStep(env, j.id).catch((e) => ({ status: "error", e }));
     if (x.status !== "running") break;
   }

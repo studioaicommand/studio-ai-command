@@ -88,7 +88,7 @@ async function fleetRoute(p, m, body, env, url, seg) {
     const items = await fleetList(env);
     if (p === "/fleet" && m === "GET") {
       const live = await Promise.all(items.map((it) => fleetCall(env, it, "status").catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }))));
-      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: (live[i].ok && live[i].tier) || it.tier || "core", hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null })) });
+      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: (live[i].ok && live[i].tier) || it.tier || "core", hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null, billing: billingPublic(it.billing) })) });
     }
     if (p === "/fleet/add" && m === "POST") {
       const c = fleetDecode(body.code);
@@ -135,6 +135,16 @@ async function fleetRoute(p, m, body, env, url, seg) {
       await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ plan_aud: Math.round(v * 100) / 100 }) }).catch(() => null);
       await secLog(env, { actor: "Ty", action: "fleet_plan_set", summary: `Set ${it.business}'s plan to $${v}/month` });
       return J({ ok: true });
+    }
+    // v209 monthly billing through a Stripe subscription Payment Link
+    if (seg[2] === "billing" && m === "POST") {
+      if (body.action === "stop") {
+        await secPut(env, "fleet", { items: items.map((x) => x.id === it.id ? { ...x, billing: x.billing ? { ...x.billing, status: "stopped" } : null } : x) });
+        await secLog(env, { actor: "Ty", action: "fleet_billing_stopped", summary: `Stopped watching ${it.business}'s monthly billing` });
+        return J({ ok: true });
+      }
+      const r = await billingSetup(env, it, items, body);
+      return J(r, r.ok ? 200 : 400);
     }
     if (seg[2] === "trial" && m === "POST") {
       const r = await fleetCall(env, it, "trial", { method: "POST", body: JSON.stringify(body || {}) }).catch((e) => ({ ok: false, error: e.message }));

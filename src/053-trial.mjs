@@ -80,7 +80,8 @@ async function trialFleet(env, b) {
 // True while a trial has run out without being converted: background AI work pauses (customer-facing work doesn't).
 async function trialPaused(env) {
   const t = await trialGet(env).catch(() => ({ status: "none" }));
-  return t.status === "ended";
+  if (t.status === "ended") return true;
+  return await billingPaused(env).catch(() => false);
 }
 // Hourly on a client copy: reminders to the owner at 7 and 2 days left, and once when it ends.
 async function trialTick(env) {

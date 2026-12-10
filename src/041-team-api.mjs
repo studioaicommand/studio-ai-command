@@ -51,6 +51,7 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "nosite") { const rr = await noSiteRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   // v156 only reachable from Studio's sealed fleet link (the client copy forwards it with its own fleet key)
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
+  if (p === "/fleet-billing" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await billingFleet(env, body)); }
   if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "subcare") { const rr = await scRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "ai-allowance") { const ra = await topupClientRoute(p, m, body, env); if (ra) return ra; }

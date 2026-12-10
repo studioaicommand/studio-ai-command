@@ -750,6 +750,13 @@ async function fleetGate(request, env, ctx) {
     const r = await rr.json().catch(() => ({ ok: false, error: "No answer." }));
     return secJson(r, r.ok ? 200 : 400);
   }
+  // v209 Studio tells this copy its monthly billing state (paid, overdue, cancelled, paused)
+  if (p === "billing" && request.method === "POST") {
+    const b = await request.json().catch(() => ({}));
+    const rr = await teamFetch(new Request(origin + "/api/v1/team/fleet-billing", { method: "POST", headers: { Authorization: "Bearer " + memSecret(env), "Content-Type": "application/json", "X-SF-Fleet": String(env.FLEET_TOKEN || "") }, body: JSON.stringify(b) }), env, ctx);
+    const r = await rr.json().catch(() => ({ ok: false, error: "No answer." }));
+    return secJson(r, r.ok ? 200 : 400);
+  }
   // v198 Studio adds bought AI allowance, or sets the "buy more AI" link (forwarded to the inner team API with this copy's FLEET_TOKEN)
   if ((p === "topup" || p === "topup-config") && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
