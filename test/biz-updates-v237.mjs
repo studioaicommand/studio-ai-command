@@ -22,6 +22,6 @@ await t("Empty updates are refused; bad dates are ignored", async () => { await 
 await t("Wired in: the AI tool goes to approval, the brief reads it, owner-only route, Settings panel", async () => {
   assert.ok(src.includes('propose_business_update: "business_update"') && src.includes('case "business_update":\n      return bizUpdateApply(env, p);'));
   assert.ok(src.includes('"propose_owner_task",\n  "propose_business_update"') && src.includes('"propose_owner_task", "propose_business_update", '));
-  assert.ok(src.includes("bizBriefBlock(await bizUpdates(env)") && src.includes("client-offers|biz-updates|sources") && src.includes('id="ib-upd"') && src.includes('if (seg[0] === "biz-updates")'));
+  assert.ok(src.includes("bizBriefBlock(await bizUpdates(env)") && /client-offers\|biz-updates\|(locations\|)?sources/.test(src) && src.includes('id="ib-upd"') && src.includes('if (seg[0] === "biz-updates")'));
 });
 console.log(n + " passed, 0 failed");

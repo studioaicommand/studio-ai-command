@@ -36,5 +36,5 @@ await t("Spend gives cost per lead and per new client", async () => {
   const g = r.channels.find((c) => c.channel === "Google Ads"); assert.equal(g.cost_per_won, 600); assert.equal(g.spend, 600);
 });
 await t("Cached for 30 minutes so GoHighLevel isn't asked every view", async () => { const before = ghlCalls; await F.srcRoute("/sources", "GET", { days: "30" }, {}); assert.equal(ghlCalls, before); });
-await t("Owner-only and wired in", async () => { assert.ok(/client-offers\|(biz-updates\|)?sources\)/.test(src)); assert.ok(src.includes('seg[0] === "sources"')); assert.ok(src.includes("v220sources(el)")); });
+await t("Owner-only and wired in", async () => { assert.ok(/client-offers\|(biz-updates\|)?(locations\|)?sources\)/.test(src)); assert.ok(src.includes('seg[0] === "sources"')); assert.ok(src.includes("v220sources(el)")); });
 console.log(n + " passed, 0 failed");

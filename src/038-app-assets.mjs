@@ -3349,10 +3349,34 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     $$('#srcDays button', box).forEach((b) => b.onclick = () => v220sources(el, +b.dataset.d));
     $$('[data-src-spend]', box).forEach((b) => b.onclick = async () => { const v = await modal({ title: 'What do you spend on ' + b.dataset.srcSpend + '?', text: 'Per month, in dollars. Used only to work out what each lead and each new client costs.', fields: [{ id: 'm', label: 'Monthly spend ($)', value: '' }], ok: 'Save' }); if (!v) return; const n = Number(String(v.m || '').replace(/[^0-9.]/g, '')); try { await team('/sources/spend', { method: 'POST', body: { channel: b.dataset.srcSpend, monthly_aud: n } }); v220sources(el, d.days); } catch (e) { toast(e.message, 'bad'); } });
   }
+  // v240 (backlog 42) All locations: one owner, several sites, each its own Command. Owner only, client copies only.
+  async function v240locations(el) {
+    let box = $('#locBox', el);
+    if (!box) { box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'locBox'; el.insertBefore(box, el.firstChild ? el.firstChild.nextSibling : null); }
+    box.innerHTML = sk(90);
+    let d; try { d = await team('/locations'); } catch (e) { box.remove(); return; }
+    if (!d || d.ok === false) { box.remove(); return; }
+    const money$ = (x) => '$' + Math.round(x || 0).toLocaleString('en-AU');
+    const tick = (r) => r.channels ? ['inbox', 'email', 'instagram', 'phone'].map((k) => '<span class="chip ' + (r.channels[k] ? 'ok' : 'warn') + '" title="' + k + '">' + (r.channels[k] ? '✓' : '✗') + ' ' + ({ inbox: 'Instant', email: 'Email', instagram: 'DMs', phone: 'Phone' })[k] + '</span>').join(' ') : '';
+    const form = '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label class="lab" style="flex:1 1 280px">Connect code of another location (from Studio Flow)<input class="in" id="locCode" placeholder="SFC1…"></label><button class="btn pri" id="locAdd">Connect location</button></div>';
+    if (d.empty) {
+      box.innerHTML = '<span class="wf-eyebrow">ALL LOCATIONS</span><h3 style="margin:4px 0">Run more than one site or business?</h3><p class="mu sm">Connect your other locations’ Commands here to see them side by side: what each one earned you this month, bookings, what’s waiting, and which site needs attention. Each location keeps its own data; this only reads their totals.</p>' + form;
+    } else {
+      const T = d.totals;
+      box.innerHTML = '<span class="wf-eyebrow">ALL LOCATIONS' + (d.month ? ' · ' + esc(d.month) : '') + '</span><h3 style="margin:4px 0">' + money$(T.value) + ' of value across ' + esc(T.sites) + ' locations</h3><p class="mu sm">' + esc(T.bookings) + ' bookings · ' + esc(T.hours) + ' hours saved · ' + esc(T.after_hours) + ' after-hours enquiries answered · ' + esc(T.approvals_waiting) + ' waiting for approval · ' + esc(T.online) + ' of ' + esc(T.sites) + ' online</p>' +
+        ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '<p class="sm good" style="margin-top:8px">Every location is running well.</p>') +
+        '<div style="overflow-x:auto;margin-top:10px"><table class="tbl sm" style="width:100%;min-width:560px"><thead><tr><th style="text-align:left">Location</th><th>Value</th><th>Return</th><th>Bookings</th><th>Hours</th><th>Waiting</th><th style="text-align:left">Channels</th><th></th></tr></thead><tbody>' +
+        d.rows.map((r, i) => '<tr><td style="text-align:left"><b>' + (i + 1) + '. ' + esc(r.business) + '</b>' + (r.self ? ' <span class="mu xs">(this one)</span>' : '') + (!r.online ? ' <span class="chip bad">Not answering</span>' : r.healthy ? '' : ' <span class="chip warn">Needs a fix</span>') + (r.last_month ? '<div class="mu xs">Last month ' + money$(r.last_month.value) + '</div>' : '') + '</td><td>' + money$(r.value) + '</td><td>' + (r.roi ? esc(r.roi) + 'x' : '–') + '</td><td>' + esc(r.bookings) + '</td><td>' + esc(r.hours) + '</td><td>' + (r.approvals_waiting == null ? '–' : esc(r.approvals_waiting)) + '</td><td style="text-align:left">' + tick(r) + '</td><td>' + (r.self ? '' : '<button class="btn sm ghost" data-loc-rm="' + esc(r.id) + '">Disconnect</button>') + '</td></tr>').join('') +
+        '</tbody></table></div><details style="margin-top:10px"><summary class="sm"><b>Connect another location</b></summary>' + form + '</details>';
+    }
+    const add = $('#locAdd', box); if (add) add.onclick = async () => { add.disabled = true; try { const r = await team('/locations/add', { method: 'POST', body: { code: $('#locCode', box).value.trim() } }); if (r && r.ok === false) throw new Error(r.error); toast('Connected ' + (r.business || 'that location')); v240locations(el); } catch (e) { toast(e.message, 'bad'); add.disabled = false; } };
+    $$('[data-loc-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.locRm } }); v240locations(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
+  }
     VIEWS.money = async (el) => {
       await money(el);
       if (!still('money', el)) return;
       v220sources(el);
+      if (INST && INST.custom) v240locations(el);
       let d; try { d = await team('/costs/budget'); } catch { return; }
       if (!still('money', el)) return;
       const box = document.createElement('section'); box.className = 'wf-glass ab-card';

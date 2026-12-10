@@ -27,6 +27,15 @@ Every client is told: "If something breaks, Studio Flow is alerted automatically
 3. Each client is backed up first, health-checked after (new version live and its database answering) and put straight back if it fails. The rollout stops at the first failure.
 4. Put any one client back later: `./"Update all clients.command" --rollback command-<name>`.
 
+## Multi-location clients (v240)
+
+Each location gets its own Command (run the kit once per site), so every site keeps its own data, inbox and numbers.
+Then give the owner the other sites' connect codes (from each site's "KEEP PRIVATE" file in Client setups). On the
+location they use most, they open Money › All locations › Connect another location and paste each code. They see
+every site side by side: value and return this month, bookings, hours saved, what's waiting, channel ticks and
+plain "needs attention" notes. It reads only each site's totals, never customers or messages. Disconnect is on the
+same card. Bill each location as its own Command (or the Multi-location tier).
+
 ## Support access
 Ask in your console › the client's card › Request support access. The owner approves on Telegram; it lasts 24 hours and is logged. Never send, pay or delete anything for them during it.
 
