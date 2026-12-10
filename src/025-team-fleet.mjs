@@ -1,6 +1,6 @@
 // src/team/fleet.js (v44): Studio console. Every client copy, its health, version, AI spend and support access.
 async function fleetInfo(env) {
-  const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+  const month = aiMonthStart();
   const [usage, pending, last, M] = await Promise.all([
     select(env, "team_usage", `created_at=gte.${month.toISOString()}&select=cost_aud&limit=5000`).catch(() => []),
     select(env, "team_actions", "status=eq.pending&select=id&limit=500").catch(() => []),

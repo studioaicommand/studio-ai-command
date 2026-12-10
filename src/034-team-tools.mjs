@@ -877,7 +877,10 @@ async function phoneRoute(p, m, body, env, url) {
 // (shifts, lead hunts, demo building, reply watch) at the pause level so customer chat, inbox replies and
 // phone keep running. If Anthropic's own spend limit is ever hit, Command says so in plain words.
 var AI_CAP_RE = /usage limits|spend limit|credit balance|billing|insufficient.*credit/i;
-function aiMonth() { return (/* @__PURE__ */ new Date()).toISOString().slice(0, 7); }
+// v238 (backlog 46) the AI allowance month runs on Brisbane time, like billing (monthKey), so a client stopped at
+// the limit starts again at midnight on the 1st, not 10 or 11am. Brisbane has no daylight saving (UTC+10 all year).
+function aiMonth(d = new Date()) { return new Date(+d + 10 * 36e5).toISOString().slice(0, 7); }
+function aiMonthStart(d = new Date()) { const b = new Date(+d + 10 * 36e5); return new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), 1) - 10 * 36e5); }
 async function aiBudgetGet(env) {
   const rows = await select(env, "team_settings", "key=in.(ai_budget,ai_budget_status)&select=key,value").catch(() => []);
   const by = Object.fromEntries(rows.map((r) => [r.key, r.value || {}]));
@@ -929,7 +932,7 @@ async function fairUseCheck(env) {
   const i = await instGet(env).catch(() => null);
   if (!i || !i.custom) return null;
   const cap = Number((await secGet(env, "fair_use").catch(() => null) || {}).monthly_aud) || 0;
-  const month = aiMonth(), start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);
+  const month = aiMonth(), start = aiMonthStart();
   // v238 (backlog 45) every row is counted (paged 1,000 at a time; Supabase returns at most 1,000 per read), and a
   // failed read keeps the last known status instead of counting the month as A$0 spent (the hard stop never fails open)
   let spend = 0;

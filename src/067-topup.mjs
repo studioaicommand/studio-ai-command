@@ -8,7 +8,7 @@
 // sessions in "topup_credited". CLIENT side: "topup_cfg" { url, usd_per_pack, ref } pushed by Studio, and
 // "ai_topups" { month, usd, sessions[] }.
 var TOPUP_DEFAULT_USD = 50;
-function topupMonth() { return new Date().toISOString().slice(0, 7); }
+function topupMonth() { return aiMonth(); }
 async function topupThisMonth(env) {
   const t = (await secGet(env, "ai_topups").catch(() => null)) || {};
   return t.month === topupMonth() ? +t.usd || 0 : 0;

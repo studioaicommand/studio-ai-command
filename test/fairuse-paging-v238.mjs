@@ -8,8 +8,8 @@ const select = async (env, t, q) => {
   if (t === "team_settings") return status ? [{ value: status }] : [];
   return [];
 };
-const F = new Function("instGet", "secGet", "select", "aiMonth", "getSettings", "topupThisMonth", "saveSetting", "notify", "FAIR_USE_HARD_USD", sp + "\n" + fu + ";return { fairUseCheck, fairUseSpend };")(
-  async () => ({ custom: true }), async () => ({ monthly_aud: 100 }), select, () => "2026-12", async () => ({ pricing: { usd_aud: 1.5 } }), async () => 0, async (e, k, v) => { saved = v; status = v; }, async (e, t) => notes.push(t), 100);
+const F = new Function("instGet", "secGet", "select", "aiMonth", "getSettings", "topupThisMonth", "saveSetting", "notify", "FAIR_USE_HARD_USD", "aiMonthStart", sp + "\n" + fu + ";return { fairUseCheck, fairUseSpend };")(
+  async () => ({ custom: true }), async () => ({ monthly_aud: 100 }), select, () => "2026-12", async () => ({ pricing: { usd_aud: 1.5 } }), async () => 0, async (e, k, v) => { saved = v; status = v; }, async (e, t) => notes.push(t), 100, () => new Date("2026-12-01T00:00:00Z"));
 let n = 0; const t = async (name, f) => { await f(); n++; console.log("  ✓ " + name); };
 await t("Counts all 6,500 calls of a busy client (not just the first 1,000 or 5,000)", async () => {
   usage = Array.from({ length: 6500 }, () => ({ cost_aud: 0.02 }));

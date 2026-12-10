@@ -249,7 +249,7 @@ async function meterHardStop() {
   let v = false;
   try {
     const [row] = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1");
-    const fu = row && row.value; const m = new Date().toISOString().slice(0, 7);
+    const fu = row && row.value; const m = aiMonth();
     v = !!(fu && fu.hard && String(fu.month || "") === m);
   } catch { v = !!(c && c.v); }
   globalThis.__sfHardStop = { at: Date.now(), v };
