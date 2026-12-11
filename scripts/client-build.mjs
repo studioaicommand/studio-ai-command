@@ -10,6 +10,7 @@ import fs from "node:fs";
 const RULES = [
   { name: "prospect showcases", re: /^var COMMAND_SHOWCASES = \{.*\};$/m, to: "var COMMAND_SHOWCASES = {};" },
   { name: "website demos", re: /^var SITE_DEMOS = \{.*\};$/m, to: "var SITE_DEMOS = {};" },
+  { name: "salon call list", re: /^var SALON_CALLS = \[.*\];$/m, to: "var SALON_CALLS = [];" },
   { name: "Studio calendars", re: /^var CALENDARS = \[\n[\s\S]*?\n\];$/m, to: "var CALENDARS = [];" },
   { name: "Studio ideal client", re: /^var IDEAL_CLIENT = `[\s\S]*?`\.trim\(\);$/m, to: "var IDEAL_CLIENT = \"\";" },
 ];

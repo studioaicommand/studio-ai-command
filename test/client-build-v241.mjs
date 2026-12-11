@@ -25,7 +25,7 @@ const envS = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "studio-key", SEAL_KEY: "b".
 const go = async (w, env, origin, key, path, b) => { waits.length = 0; const r = await w.fetch(new Request(origin + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx); await Promise.all(waits); return r.status; };
 const full = fs.readFileSync(W, "utf8"), cb = fs.readFileSync(WC, "utf8");
 const r1 = clientStrip(full);
-assert(r1.stripped.length === 4, "Studio's build has all four Studio-only values to take out (" + r1.stripped.join(", ") + ")");
+assert(r1.stripped.length === 5, "Studio's build has all five Studio-only values to take out (" + r1.stripped.join(", ") + ")");
 assert(r1.code === cb, "worker-client.mjs is exactly the client build of worker.mjs");
 assert(clientStrip(cb).stripped.length === 0 && isClientBuild(cb) && !isClientBuild(full), "Running it twice changes nothing");
 const ver = (s) => (s.match(/var APP = \{ "v": "([0-9a-f]+)"/) || [])[1];

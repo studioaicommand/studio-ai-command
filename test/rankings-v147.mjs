@@ -3,7 +3,7 @@
 import { generateKeyPairSync } from "node:crypto";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
-const DB = { team_settings: [], agent_prospects: [{ id: "p1", business_name: "Harbour Physio", phone: "0400000001", status: "sent", website: "https://www.harbourphysio.com.au", vertical: "allied", location: "Noosa Heads QLD", score: 80 }] };
+const DB = { team_settings: [{ key: "salon_calls_sydney_v1", value: { at: "test" } }], agent_prospects: [{ id: "p1", business_name: "Harbour Physio", phone: "0400000001", status: "sent", website: "https://www.harbourphysio.com.au", vertical: "allied", location: "Noosa Heads QLD", score: 80 }] };
 let seq = 0; const dfs = []; let gscCalls = 0;
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => { let m; if ((m = v.match(/^eq\.(.*)$/))) return String(r[k] ?? "") === m[1]; if ((m = v.match(/^in\.\((.*)\)$/))) return m[1].split(",").includes(String(r[k] ?? "")); if (v === "not.is.null") return r[k] != null; if (v === "is.null") return r[k] == null; return true; });
 globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.method || "GET").toUpperCase(); let body; try { body = JSON.parse(init.body); } catch {}

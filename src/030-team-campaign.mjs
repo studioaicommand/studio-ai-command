@@ -207,10 +207,12 @@ var QUESTIONS = {
   property: ["How are incoming maintenance requests triaged?", "Which processes need repeated manual follow-up?", "Where does your team lose the most time each week?"],
   other: ["What happens to enquiries that come in after hours or while you're on a job?", "How do you follow up quotes that don't get a reply?", "Where does your team lose the most time on admin each week?"],
   coaching: ["What happens to people who book a discovery call but don't sign up?", "How quickly do DMs and enquiries get a reply right now?", "How much of onboarding and check-ins is still done by hand?"],
+  salon: ["How do most new clients find you at the moment?", "What happens when the phone rings while you're mid-cut?", "How do you get clients back in for their next appointment, and how do you ask for reviews?"],
   multi: ["How do enquiries get shared between your locations?", "Can you see which location is missing calls or leads?", "Does every site follow up the same way, or is it up to each team?"]
 };
 var HEALTH2 = /* @__PURE__ */ new Set(["allied", "dental", "aesthetics", "psychology", "medical"]);
 async function callList(env, limit = 20) {
+  await salonCallsSeed(env).catch(() => null);
   const rows = (await select(env, "agent_prospects", "phone=not.is.null&status=in.(sent,to_send,nurture)&order=score.desc.nullslast,enrolled_at.asc.nullslast&limit=80")).filter((r) => !!OUTREACH[r.vertical]);
   for (const r of rows) { const one = onePhone(r.phone); if (one !== r.phone) { const old = r.phone; r.phone = one; update(env, "agent_prospects", `id=eq.${encodeURIComponent(r.id)}`, { phone: one }).catch(() => {}); } }
   const now5 = Date.now();
@@ -224,7 +226,8 @@ async function callList(env, limit = 20) {
     const days = sentAt ? (now5 - Date.parse(sentAt)) / 864e5 : null;
     const ready = days != null && days >= 1 || !r.email;
     const d = demos[r.demo_token];
-    const demo = d && d.quality === "good" ? { url: `${origin}/demo/${d.token}/pack`, desk_url: `${origin}/demo/${d.token}`, views: d.views || 0, chats: d.chats || 0, hot: !!(d.chats || d.views) } : null;
+    const sd = /^site:[a-z0-9-]+$/.test(r.demo_token || "") ? r.demo_token.slice(5) : null;
+    const demo = sd ? { url: r.website, desk_url: null, views: 0, chats: 0, hot: false, site: true } : d && d.quality === "good" ? { url: `${origin}/demo/${d.token}/pack`, desk_url: `${origin}/demo/${d.token}`, views: d.views || 0, chats: d.chats || 0, hot: !!(d.chats || d.views) } : null;
     const demoOpener = demo ? `${r.decision_maker ? "Hi, is this " + r.decision_maker.split(" ")[0] + "? " : "Hi, "}it's Ty from Studio Flow & Systems in Brisbane. Quick one: I put a few things together for ${r.business_name}: where enquiries are slipping, a homepage idea and a front desk that answers every enquiry, day and night, built from your website.${demo.chats ? " I noticed someone there has already had a go with the front desk." : ""} Who's the best person to send it to?` : null;
     return {
       demo,
@@ -232,7 +235,7 @@ async function callList(env, limit = 20) {
       business_name: r.business_name,
       phone: r.phone,
       email: r.email || "",
-      website: r.website,
+      website: sd ? null : r.website,
       vertical: r.vertical,
       location: r.location,
       score: r.score,
@@ -242,9 +245,9 @@ async function callList(env, limit = 20) {
       phone_only: !r.email,
       attempts: r.call_status ? 1 : 0,
       observation: r.evidence,
-      opener: demoOpener || (r.source === "no_website" && r.opener) || `${r.decision_maker ? "Hi, is this " + r.decision_maker.split(" ")[0] + "? " : "Hi, "}it's Ty from Studio Flow & Systems. We work with established service businesses on the systems behind missed enquiries and manual admin. I was looking into ${r.business_name} and noticed ${r.leak ? r.leak.charAt(0).toLowerCase() + r.leak.slice(1).replace(/\.$/, "") : "how you handle enquiries"}. How does your team currently handle that? Have you got a minute?`,
-      questions: r.vertical === "property" ? QUESTIONS.property : HEALTH2.has(r.vertical) ? QUESTIONS.health : QUESTIONS[r.vertical] || QUESTIONS.other,
-      close: demo ? r.email ? `Offer to send their Growth Pack link now (or say it's in their inbox). If they like it: "The AI Front Desk is $1,500 to set up, then $697 a month. That covers chat and voice on your website, missed-call text-back and review requests, live in 48 hours, with a 14-day money-back guarantee. The 'Set up my AI Front Desk' button is on your front desk page."` : `If it's a good call: "What's the best email to send it all to?" Enter their email in the Growth Pack box, draft and review the email, then click Send it now. If they're keen now: the AI Front Desk is $1,500 to set up, then $697 a month, live in 48 hours, 14-day money-back guarantee.` : r.email ? "Rather than guessing, I'd suggest a short Revenue Leak Review: we map the current process and see whether there's a practical fix. Would you be open to a 30-minute call?" : `If it's a good call: "What's the best email to send that one-page review to?" (save their details, then review and send the email explicitly). Then offer the free 30-minute call.`
+      opener: sd ? r.opener : demoOpener || (r.source === "no_website" && r.opener) || `${r.decision_maker ? "Hi, is this " + r.decision_maker.split(" ")[0] + "? " : "Hi, "}it's Ty from Studio Flow & Systems. We work with established service businesses on the systems behind missed enquiries and manual admin. I was looking into ${r.business_name} and noticed ${r.leak ? r.leak.charAt(0).toLowerCase() + r.leak.slice(1).replace(/\.$/, "") : "how you handle enquiries"}. How does your team currently handle that? Have you got a minute?`,
+      questions: sd ? QUESTIONS.salon : r.vertical === "property" ? QUESTIONS.property : HEALTH2.has(r.vertical) ? QUESTIONS.health : QUESTIONS[r.vertical] || QUESTIONS.other,
+      close: sd ? "Goal: 15 minutes next week to walk them through their demo website. No prices on this call. Before you hang up, get the best mobile or email to send the demo link to (Copy demo link above)." : demo ? r.email ? `Offer to send their Growth Pack link now (or say it's in their inbox). If they like it: "The AI Front Desk is $1,500 to set up, then $697 a month. That covers chat and voice on your website, missed-call text-back and review requests, live in 48 hours, with a 14-day money-back guarantee. The 'Set up my AI Front Desk' button is on your front desk page."` : `If it's a good call: "What's the best email to send it all to?" Enter their email in the Growth Pack box, draft and review the email, then click Send it now. If they're keen now: the AI Front Desk is $1,500 to set up, then $697 a month, live in 48 hours, 14-day money-back guarantee.` : r.email ? "Rather than guessing, I'd suggest a short Revenue Leak Review: we map the current process and see whether there's a practical fix. Would you be open to a 30-minute call?" : `If it's a good call: "What's the best email to send that one-page review to?" (save their details, then review and send the email explicitly). Then offer the free 30-minute call.`
     };
   }).sort((a, b) => (b.demo?.hot ? 1 : 0) - (a.demo?.hot ? 1 : 0) || b.ready - a.ready || (b.score || 0) - (a.score || 0)).slice(0, limit);
   return { ok: true, calls: due, complete: rows.length < 80 };

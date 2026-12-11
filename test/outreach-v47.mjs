@@ -3,7 +3,7 @@
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("\u2713", m); };
 // v165: this test covers the up-front concept build, which now only runs with "build on interest" switched off.
-const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }, { key: "studio_build_budget", value: { on_interest: false, monthly_aud: 50, spent: {} } }], agent_demos: [], agent_prospects: [], team_usage: [], team_actions: [], team_audit: [] };
+const DB = { team_settings: [{ key: "salon_calls_sydney_v1", value: { at: "test" } }, { key: "telegram", value: { chat_id: 42 } }, { key: "studio_build_budget", value: { on_interest: false, monthly_aud: 50, spent: {} } }], agent_demos: [], agent_prospects: [], team_usage: [], team_actions: [], team_audit: [] };
 let seq = 0; const tgs = [], asks = []; let cands = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "or", "on_conflict"].includes(k)).every(([k, v]) => { const m = v.match(/^(eq|neq|in|is)\.(.*)$/); if (!m) return true; const val = String(r[k] ?? ""); if (m[1] === "eq") return val === m[2]; if (m[1] === "neq") return val !== m[2]; if (m[1] === "is") return m[2] === "null" ? r[k] == null : true; return true; });
 const SITE = `<!doctype html><html><head><title>Sunny Paws Vet Clinic</title><meta name="viewport" content="width=device-width"><style>:root{--brand-primary:#1f7a8c}.btn{background:#1f7a8c;color:#fff}h1{font-family:"Poppins",sans-serif}.x{color:#e07a5f}</style></head><body>
