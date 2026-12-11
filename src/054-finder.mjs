@@ -245,7 +245,8 @@ async function finderRoute(p, m, body, env, request) {
     const subject = String(body.subject ?? it.subject ?? "").trim().slice(0, 120), hello = String(body.hello ?? it.hello ?? "").trim().slice(0, 1500);
     const probs = finderProblems({ ...it, hello, subject, best_channel: "email" });
     if (subject.length < 3 || probs.length) return json({ ok: false, error: subject.length < 3 ? "Add a short subject." : "Fix this first: " + probs.join(", ") + "." }, 400);
-    const pend = await select(env, "team_actions", "type=eq.finder_email&status=eq.pending&select=params&limit=200").catch(() => []);
+    const pend = await select(env, "team_actions", "type=eq.finder_email&status=eq.pending&select=params&limit=200").catch(() => null);
+    if (!pend) return json({ ok: false, error: "Couldn't check what's already waiting. Try again in a minute." }, 503);
     if (pend.some((a) => a.params && a.params.finder_id === it.id)) return json({ ok: false, error: "This email is already waiting for approval." }, 400);
     const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "finder_email", title: ("Email " + it.name + (it.organisation ? " (" + it.organisation + ")" : "")).slice(0, 200), reason: ("Ideal-client finder, fit " + it.score + ": " + it.why).slice(0, 500), params: { finder_id: it.id, email: it.email, first_name: it.kind === "person" ? String(it.name).split(" ")[0] : "", org: it.organisation || it.name, subject, body: hello, source_url: it.email_source_url || it.evidence_url }, status: "pending" }]);
     it.status = "approved"; it.subject = subject; it.hello = hello; it.action_id = row && row.id; it.updated_at = new Date().toISOString();

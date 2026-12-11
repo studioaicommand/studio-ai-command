@@ -363,7 +363,8 @@ async function moneyDraftInvoices(env, { auto = false } = {}) {
   const cfg = moneyCfg(settings.money);
   const book = await (await bookRoute(env, "GET", ["book"], {})).json();
   const mk = monthKey(), label = monthLabel(mk);
-  const already = await select(env, "team_actions", "type=eq.ghl_invoice&params->>period=eq." + mk + "&select=id,params&limit=300").catch(() => []);
+  // v245 (48) fail closed: no read of this month's invoices, no new invoice drafts this hour (never a second one)
+  const already = await select(env, "team_actions", "type=eq.ghl_invoice&params->>period=eq." + mk + "&select=id,params&limit=300");
   const made = [], skipped = [];
   for (const c of book.clients || []) {
     if (c.status === "past" || c.status === "paused") continue;

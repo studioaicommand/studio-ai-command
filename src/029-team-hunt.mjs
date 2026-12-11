@@ -767,7 +767,7 @@ async function startRescan(env, { limit = 12 } = {}) {
     candidates: todo.map((p) => ({ business_name: p.business_name, website: siteKey(p.website), vertical: p.vertical, location: p.location, phone: p.phone, email: p.email, email_source_url: p.email_source_url, google_rating: p.google_rating, google_reviews: p.google_reviews, locations: p.leak_report?.packet?.snapshot?.locations || null, practitioners: p.leak_report?.packet?.snapshot?.practitioners || null, state: "pending" }))
   };
   const ids = new Set(todo.map((p) => p.id));
-  const pending = await select(env, "team_actions", "type=eq.campaign_enrol&status=eq.pending&select=id,params&limit=500").catch(() => []);
+  const pending = await select(env, "team_actions", "type=eq.campaign_enrol&status=eq.pending&select=id,params&limit=500"); // v245 fail closed: never leave a stale twin waiting
   for (const a of pending.filter((x) => ids.has(x.params?.prospect_id))) await update(env, "team_actions", `id=eq.${a.id}&status=eq.pending`, { status: "rejected", decided_at: now2(), result: { owner_note: "Withdrawn: re-scanning with the new scanner; a new draft will replace it." } }).catch(() => {
   });
   await saveJob(env, job);

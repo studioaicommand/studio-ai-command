@@ -699,7 +699,11 @@ async function phoneSave(env, log, { quiet = false } = {}) {
     const line = [esc(who) + (biz ? " \xB7 " + esc(biz) : ""), [log.fromNumber ? esc(log.fromNumber) : "", Math.max(1, Math.round(mins)) + " min"].filter(Boolean).join(" \xB7 ")].join("\n");
     await notify(env, head + "\n" + line + (summary ? "\n“" + esc(summary.slice(0, 600)) + "”" : ""), { urgent: urgent || booked, settings }).catch(() => {});
     // v200 a client's phone call that wasn't booked becomes a follow-up in the owner's approvals (never sent by itself)
-    await phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }).catch((e) => console.error("phone follow-up:", e.message));
+    await phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }).catch(async (e) => {
+      console.error("phone follow-up:", e.message);
+      // v245 the card couldn't be made safely (database not answering): the owner still hears to ring them back
+      if (!booked && log.contactId) await notify(env, "\u{1F4DE} <b>Ring back " + esc(who) + "</b>" + (log.fromNumber ? " on " + esc(log.fromNumber) : "") + ": Command couldn't add the follow-up to your approvals just now.", { urgent: true, settings }).catch(() => {});
+    });
   }
   return { new: true, who, booked, urgent };
 }
@@ -716,9 +720,11 @@ async function phoneFollowup(env, { log, c, who, summary, transcript, booked, ur
   const tags = (Array.isArray(c.tags) ? c.tags : []).map((t) => String(t).toLowerCase());
   if (c.dnd === true || tags.some((t) => PHONE_FU_STOP.includes(t))) return { skipped: "asked not to be contacted" };
   const msgId = "call:" + log.id;
-  const dupe = await select(env, "team_actions", "type=eq.ghl_reply&params->>message_id=eq." + encodeURIComponent(msgId) + "&select=id&limit=1").catch(() => []);
+  // v245 (48) these two reads fail closed: if the database can't say whether this call already has a card, or how
+  // many went out today, no card is made (the caller tells the owner to ring them back instead of risking a twin).
+  const dupe = await select(env, "team_actions", "type=eq.ghl_reply&params->>message_id=eq." + encodeURIComponent(msgId) + "&select=id&limit=1");
   if (dupe.length) return { skipped: "duplicate" };
-  const todays = await select(env, "team_actions", "type=eq.ghl_reply&created_at=gte." + encodeURIComponent(new Date(Date.now() - 864e5).toISOString()) + "&select=id").catch(() => []);
+  const todays = await select(env, "team_actions", "type=eq.ghl_reply&created_at=gte." + encodeURIComponent(new Date(Date.now() - 864e5).toISOString()) + "&select=id");
   if (todays.length >= INBOX_LIMITS.perDay) return { skipped: "daily cap" };
   const said = ("Phone call to " + ci.business_name + (missed ? " (nobody answered" + (transcript ? "; they left a voicemail" : "") + ")." : " (answered by the phone receptionist, not booked in).") + "\nSummary: " + (summary || "(none)") + (transcript ? "\nWhat was said:\n" + String(transcript).slice(-2500) : "")).slice(0, 4000);
   const owner = ci.owner_first || ci.owner_name || "the owner";

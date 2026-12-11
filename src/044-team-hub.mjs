@@ -979,10 +979,12 @@ async function inboxHandle(env, body) {
   if (msgs.some((m) => m.direction === 'outbound' && m.userId && new Date(m.dateAdded || 0).getTime() > since)) return { skipped: 'team is handling it' };
 
   // Never handle the same message twice; cap volume.
-  const dupe = await select(env, 'team_actions', 'type=eq.ghl_reply&params->>message_id=eq.' + encodeURIComponent(msgId) + '&select=id&limit=1').catch(() => []);
+  // v245 (48) fail closed: if the database can't say whether this message was already answered (or today's count),
+  // stop here with an error so the message is kept and retried, never answered twice.
+  const dupe = await select(env, 'team_actions', 'type=eq.ghl_reply&params->>message_id=eq.' + encodeURIComponent(msgId) + '&select=id&limit=1');
   if (dupe.length) return { skipped: 'duplicate' };
   const dayStart = new Date(Date.now() - 864e5).toISOString();
-  const todays = await select(env, 'team_actions', 'type=eq.ghl_reply&created_at=gte.' + encodeURIComponent(dayStart) + '&select=id,params').catch(() => []);
+  const todays = await select(env, 'team_actions', 'type=eq.ghl_reply&created_at=gte.' + encodeURIComponent(dayStart) + '&select=id,params');
   if (todays.length >= INBOX_LIMITS.perDay) return { skipped: 'daily cap' };
   if (todays.filter((a) => a.params?.contact_id === contactId).length >= INBOX_LIMITS.perContactDay) return { skipped: 'contact cap' };
 
@@ -1002,7 +1004,7 @@ async function inboxHandle(env, body) {
 
   if (draft.handoff || !draft.reply) {
     if (!/complain|refund|billing|invoice|contract|legal|client|project|account|upset|angry|phone|call|urgent|personally|AI not connected|could not write/i.test(draft.reason || '')) { const lc = await inboxLeadCheck(env, name, history, text, false); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, label, text, lc.why); }
-    const open92 = await select(env, 'team_actions', 'type=eq.ghl_reply&status=eq.pending&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id,params&limit=5').catch(() => []);
+    const open92 = await select(env, 'team_actions', 'type=eq.ghl_reply&status=eq.pending&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id,params&limit=5');
     if (open92.some((a) => a.params && a.params.handoff)) return { skipped: 'already waiting on Ty' };
     await addNote(env, contactId, 'Command flagged this ' + label + ' message for Ty: ' + (draft.reason || 'needs a person') + '\n\nThey wrote: ' + text).catch(() => {});
     await addTags(env, contactId, ['needs-ty']).catch(() => {});

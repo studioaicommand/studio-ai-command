@@ -34,7 +34,9 @@ async function decide(env, action, { settings = null, source = "" } = {}) {
     // v179 the automatic limit follows the daily outreach target Ty sets (never above 40, his sending rule)
     const capDay = Math.max(0, Math.min(40, Number(settings?.limits?.auto_enrol_per_day ?? Math.max(25, +((await outCfg(env).catch(() => null)) || {}).target || 0))));
     const since = new Date(Date.now() - 864e5).toISOString();
-    const autoToday = await select(env, "team_actions", `type=eq.campaign_enrol&auto=is.true&created_at=gte.${since}&select=id&limit=500`).catch(() => []);
+    // v245 (48) if today's automatic count can't be read, ask Ty instead of sending past the daily limit
+    const autoToday = await select(env, "team_actions", `type=eq.campaign_enrol&auto=is.true&created_at=gte.${since}&select=id&limit=500`).catch(() => null);
+    if (!autoToday) return { route: "ask", why: "couldn't check today's automatic sends" };
     if (autoToday.length >= capDay) return { route: "ask", why: `daily limit of ${capDay} automatic enrolments reached` };
     const why = await enrolOkForCommand(env, action.params);
     return why ? { route: "ask", why } : { route: "auto", why: "passes every outreach check" };
