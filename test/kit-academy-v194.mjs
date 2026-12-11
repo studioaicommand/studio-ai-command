@@ -35,6 +35,7 @@ const up = seen.uploads["command-test-academy"] || "";
 assert(up.includes('"v": "abcdef1234"') && !up.includes("0ld0ld0ld0"), "Client's own worker gets the live code");
 assert(/SETUP_TOKEN/.test(up) && /FLEET_TOKEN/.test(up) && /SUPABASE_URL/.test(up) && /ref1\.supabase\.co/.test(up), "Client's worker has its own database and its own keys");
 assert(seen.setup?.instance?.business_name === "Test Academy" && /TEST CLIENT/.test(seen.setup?.instance?.brief || "") && /\$390/.test(seen.setup?.instance?.brief || ""), "Test Academy is filled in by itself (only the keys are asked for)");
+assert(seen.setup?.instance?.timezone === "Australia/Sydney", "Test Academy is on Australia/Sydney (v253)");
 const m = seen.setup?.instance?.modules || {};
 assert(m.outreach === false && m.social_outreach === false && m.offers_page === false, "Studio-only features are off on the new copy");
 const saved = fs.existsSync(path.join(root, "Client setups")) ? fs.readdirSync(path.join(root, "Client setups")) : [];

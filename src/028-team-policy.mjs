@@ -70,9 +70,10 @@ async function route(env, action, opts = {}) {
 // their monthly target. Never Studio's outreach numbers, call lists, demos or hunts.
 async function clientDigest(env, inst, { forTelegram = false } = {}) {
   const settings = await getSettings(env).catch(() => ({}));
-  const tz = "Australia/Brisbane";
+  // v253 the client's own time zone: "today" is their local day, booking times are their local times
+  const tz = tzValid(inst.timezone) ? inst.timezone : CLIENT_TZ_DEFAULT;
   const wd = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: tz, weekday: "short" });
-  const bn = brisbaneNow(), dayStart = Date.parse(bn.date + "T00:00:00+10:00"), dayEnd = dayStart + 864e5, weekEnd = dayStart + 7 * 864e5;
+  const bn = zoneNow(tz), dayStart = zoneDayStart(tz, bn.date), dayEnd = zoneDayStart(tz, zoneAddDays(bn.date, 1)), weekEnd = zoneDayStart(tz, zoneAddDays(bn.date, 7));
   const since = new Date(Date.now() - 864e5).toISOString();
   const cals = await calendarsFor(env).catch(() => []);
   const today = []; let week = 0, calsKnown = !!cals.length;
@@ -155,7 +156,9 @@ async function cronNotify(env) {
   const settings = await getSettings(env);
   if (!telegramReady(env, settings)) return;
   const st = settings.notify_state || {};
-  const t = brisbaneNow();
+  // v253 a client's brief goes at 7am in their own time zone (Studio's stays 7am Brisbane)
+  const inst253 = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  const t = inst253 && inst253.custom ? zoneNow(inst253.timezone) : brisbaneNow();
   const next = { ...st };
   if (t.hour >= 7 && st.digest_date !== t.date) {
     const text = await digest(env);

@@ -219,4 +219,23 @@ function brisbaneNow(d = /* @__PURE__ */ new Date()) {
   const dow = b.getUTCDay() === 0 ? 7 : b.getUTCDay();
   return { date: b.toISOString().slice(0, 10), hour: b.getUTCHours(), dow, slot: b.toISOString().slice(0, 13) };
 }
+// v253 a client's own time zone (tzValid and CLIENT_TZ_DEFAULT live next to instGet). Studio stays on Brisbane.
+// Same shape as brisbaneNow(), in any time zone, daylight saving included (plus offset_min from UTC).
+function zoneNow(tz, d = /* @__PURE__ */ new Date()) {
+  if (!tzValid(tz)) tz = CLIENT_TZ_DEFAULT;
+  const P = {};
+  for (const x of new Intl.DateTimeFormat("en-CA", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(d)) P[x.type] = x.value;
+  const hour = +P.hour % 24, date = P.year + "-" + P.month + "-" + P.day;
+  const asUtc = Date.UTC(+P.year, +P.month - 1, +P.day, hour, +P.minute, +P.second);
+  const wd = new Date(asUtc).getUTCDay();
+  return { date, hour, dow: wd === 0 ? 7 : wd, slot: date + "T" + String(hour).padStart(2, "0"), offset_min: Math.round((asUtc - Math.floor(d.getTime() / 1e3) * 1e3) / 6e4) };
+}
+// Midnight at the start of a local date (YYYY-MM-DD) in that time zone, as ms since 1970.
+function zoneDayStart(tz, date) {
+  const g = Date.parse(date + "T00:00:00Z");
+  let t = g - zoneNow(tz, new Date(g)).offset_min * 6e4;
+  t = g - zoneNow(tz, new Date(t)).offset_min * 6e4; // the day daylight saving changes
+  return t;
+}
+function zoneAddDays(date, n) { return new Date(Date.parse(date + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10); }
 

@@ -489,6 +489,12 @@ var INST_MODULES = {
 };
 var INST_CACHE = { at: 0, v: null };
 var INST_LAST = null;
+// v253 a client's own time zone (IANA name, e.g. Australia/Perth); none set means Australia/Sydney.
+var CLIENT_TZ_DEFAULT = "Australia/Sydney";
+function tzValid(tz) {
+  if (!/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(String(tz || ""))) return false;
+  try { new Intl.DateTimeFormat("en-AU", { timeZone: tz }).format(0); return true; } catch { return false; }
+}
 async function instGet(env, fresh) {
   if (!fresh && INST_CACHE.v && Date.now() - INST_CACHE.at < 30e3) return INST_CACHE.v;
   const raw = (await secGet(env, "instance").catch(() => null)) || (env.FLEET_TOKEN && !sfStudioHost(env) ? {} : null);
@@ -505,6 +511,8 @@ async function instGet(env, fresh) {
     industry: custom ? String(raw.industry || "").slice(0, 60) : "AI systems studio",
     template: raw?.template || null,
     website: raw?.website || "", booking_link: raw?.booking_link || "", location: raw?.location || "",
+    // v253 the client's own time zone for the morning brief, its "today" and autopilot's quiet hours
+    timezone: custom ? (tzValid(raw?.timezone) ? raw.timezone : CLIENT_TZ_DEFAULT) : "Australia/Brisbane",
     colours: { primary: /^#[0-9a-f]{6}$/i.test(raw?.colours?.primary || "") ? raw.colours.primary : null, accent: /^#[0-9a-f]{6}$/i.test(raw?.colours?.accent || "") ? raw.colours.accent : null, mode: raw?.colours?.mode === "light" ? "light" : "dark" },
     login_headline: custom ? String(raw.login_headline || "Your business, run by AI.").slice(0, 80) : null,
     assets_v: raw?.assets_v || 0,

@@ -38,7 +38,7 @@ const runKit = async (answers) => {
 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const dir = path.join(work, "Brand Files"); fs.mkdirSync(dir); const logo = path.join(dir, "Harbour Logo.png"); fs.writeFileSync(logo, PNG);
-const ans = (lg) => ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "", lg, "", "", "core", "Physio clinic.", "", "fake-sbtok-777", "fake-cftok-888", "fake-anth-999", "", "", "", ""];
+const ans = (lg) => ["Harbour Physio", "", "Sam Lee", "", "allied_health", "physiotherapy clinic", "", "", "Noosa QLD", "", "", lg, "", "", "core", "Physio clinic.", "", "fake-sbtok-777", "fake-cftok-888", "fake-anth-999", "", "", "", ""];
 const r1 = await runKit(ans(logo.replace(/ /g, "\\ ") + " "));
 assert(r1.status === 0, "Kit finishes with a logo (exit " + r1.status + ")" + (r1.status ? "\n" + r1.out.slice(-500) : ""));
 assert(uploads.length === 1 && uploads[0].kind === "logo" && uploads[0].type === "image/png" && uploads[0].b64 === PNG.toString("base64"), "The dragged-in logo (spaces in the path) is uploaded as their logo, exact bytes");

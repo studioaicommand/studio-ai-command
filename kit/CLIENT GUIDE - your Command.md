@@ -9,12 +9,12 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 
 ## Your first week
 1. **Get set up** (it opens on its own). Follow each step. Each one is checked live, so you'll know it worked.
-2. **Telegram:** connect it. This is where your AI team asks for your OK, and where your morning brief arrives at 7am.
+2. **Telegram:** connect it. This is where your AI team asks for your OK, and where your morning brief arrives at 7am your time.
 3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, and drafts replies for you to approve.
 4. **Ideal clients** (in the Sales menu): describe who you'd love to work with, or tap **Suggest it for me**, then press **Find more**.
 
 ## Every day
-- **Morning brief (Telegram, 7am):** what happened, what's waiting for you and what's next.
+- **Morning brief (Telegram, 7am your time):** what happened, what's waiting for you and what's next.
 - **Approvals:** every draft shows the exact words. Tap **Approve**, **Change it**, or **Reply in my words**. Nothing goes out until you say so.
 - **Ask Command anything:** type or talk in the app, for example "who hasn't paid?", "draft a reply to Mia" or "what's on tomorrow?"
 

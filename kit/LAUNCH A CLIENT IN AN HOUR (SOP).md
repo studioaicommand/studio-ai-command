@@ -9,6 +9,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
   - [ ] Two sentences on what they do, with their main prices.
   - [ ] Their booking link.
   - [ ] Their brand colour.
+  - [ ] Their time zone (e.g. Australia/Perth for WA; leave empty for Australia/Sydney). Their morning brief goes at 7am their time.
   - [ ] The owner's email for urgent alerts (used only when Telegram can't reach them; sent through their own GHL).
 - [ ] Have your Supabase and Cloudflare tokens open in Apple Passwords.
 - [ ] Paying clients (Tom onwards): Supabase must be on Pro (daily backups, more than 2 databases). Katia's test is fine on Free.

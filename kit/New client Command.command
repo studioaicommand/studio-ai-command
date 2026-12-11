@@ -28,7 +28,7 @@ if [ "${TEST_ACADEMY:-}" = "1" ]; then
   # v194 Test Academy: Studio's own test client (fake meditation school). Every client update goes here first.
   say "Test Academy (your test client): only the keys are asked for"
   BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="courses_coaching"
-  INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
+  INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; CTZ="${ACADEMY_TZ:-Australia/Sydney}"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
   BRIEF="TEST CLIENT, not a real business. Test Academy runs a 6-week Beginners Meditation course for \$390, a Vedic meditation retreat in Bali each May, and corporate workshops. It helps busy over-50s learn to meditate."
   AEMAIL="$(ask 'Email for Test Academy alerts when Telegram is down (optional, e.g. yours)')"
 else
@@ -44,6 +44,8 @@ INDUSTRY="$(ask 'Industry in their words (e.g. physiotherapy clinic)')"
 WEBSITE="$(ask 'Their website (https://...)')"
 BOOKING="$(ask 'Booking link (optional)')"
 LOCATION="$(ask 'Location (e.g. Noosa QLD)')"
+echo "  Time zones: Australia/Sydney (NSW, VIC, ACT, TAS), Australia/Brisbane (QLD), Australia/Adelaide (SA), Australia/Darwin (NT), Australia/Perth (WA), Pacific/Auckland (NZ)"
+CTZ="$(ask 'Their time zone, for the 7am morning brief [Australia/Sydney]')"
 COLOUR="$(ask 'Main brand colour hex (optional, e.g. #1f7a8c)')"
 LOGO="$(ask 'Their logo (optional: drag the PNG or JPG file into this window, then Enter)')"; LOGO="${LOGO%\ }"; LOGO="${LOGO//\\ / }"; LOGO="${LOGO#\'}"; LOGO="${LOGO%\'}"
 TARGET="$(ask 'Monthly revenue goal in AUD (optional)')"
@@ -53,6 +55,10 @@ case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=company ;; *) die "
 BRIEF="$(ask 'What the business does, in one or two sentences (services, prices, who they help)')"
 AEMAIL="$(ask "Owner's email for urgent alerts when Telegram is down (optional)")"
 fi
+# v253: the client's own time zone (morning brief at 7am their time, autopilot's quiet hours). Default Australia/Sydney.
+CTZ="$(printf '%s' "${CTZ:-}" | tr -d '[:space:]')"; CTZ="${CTZ:-Australia/Sydney}"
+TZ_RE='^[A-Za-z_]+(/[A-Za-z0-9_+-]+){1,2}$'
+{ [[ "$CTZ" =~ $TZ_RE ]] && { [ ! -d /usr/share/zoneinfo ] || [ -f "/usr/share/zoneinfo/$CTZ" ]; }; } || die "\"$CTZ\" isn't a time zone name. Use one like Australia/Sydney or Australia/Perth (or leave it empty for Australia/Sydney)."
 # v202: ALERT_EMAIL on the new worker. Only this answer is used (never this Mac's or Studio's own ALERT_EMAIL).
 AEMAIL="$(printf '%s' "$AEMAIL" | tr -d '[:space:]')"
 AE_RE='^[^@<>,;]+@[^@<>,;]+\.[A-Za-z]{2,}$'
@@ -150,8 +156,8 @@ UP=""; for i in $(seq 1 60); do curl -sS ${DOH[@]+"${DOH[@]}"} -o /dev/null -w '
 
 say "4/5 Brand, industry template and invites"
 INV="$(printf '%s' "$STAFF" | jq -Rs 'split(",") | map(select(length>0) | split(":") | {name:(.[0]|gsub("^ +| +$";"")), role:((.[1] // "staff")|gsub(" ";""))})')"
-BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tier "$TIER" --argjson inv "$INV" '
-  {tier:$tier, instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, brief:$br,
+BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tz "$CTZ" --arg tier "$TIER" --argjson inv "$INV" '
+  {tier:$tier, instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, timezone:$tz, brief:$br,
     colours:{primary:(if ($c|test("^#[0-9a-fA-F]{6}$")) then $c else null end)}, mission_target:(($tg|tonumber?) // 0), apply_template:true, learn_website:($w != ""),
     modules:{outreach:false, social_outreach:false, receptionist_product:false, offers_page:false, site_assistant:false}},
    owner:{name:$o}, invites:$inv}')"
@@ -219,6 +225,7 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo "Plan:               $( [ "$TIER" = company ] && echo Growth || echo Core )"
   echo "Supabase project:   command-$SLUG ($REF, Sydney)"
   echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
+  echo "Time zone:          $CTZ (morning brief at 7am their time; change it in their Settings › Brand & features)"
   echo "Outside watch:      $WATCH_NOTE"
   echo
   echo "Sign-in links (Face ID / passkey, each works once, 7 days):"

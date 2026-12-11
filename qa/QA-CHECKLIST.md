@@ -67,7 +67,7 @@ Updated by the "Command QA run" scheduled task every 6 hours. Last run: 11 Dec 2
 - [PASS 11 Dec 23:15] Kit adds each new client to the outside watch (CLIENT_ORIGINS) itself, only ever adding; without gh it changes nothing and prints the step · test/academy-kit-watch-v206.mjs
 - [PASS 11 Dec 23:15] Studio deploy that fails, stops, rolls back or can't restore tells Ty on Telegram (no token printed) · test/deploy-alert-v203.mjs
 - [PASS 11 Dec 23:15] Kit docs match the code (table count, Get set up step count, update canary rule) · test/kit-docs-v216.mjs
-- [FAIL 11 Dec 23:15, no test] Client's own time zone: kit never asks for it (docs/CLIENT-READY.md says the client file has one); the morning brief ("7am" in the client guide), its "today", autopilot's 7am–9pm send window and other client timings are fixed to Brisbane, so a Sydney/Melbourne client in daylight saving gets the brief at 8am and autopilot can send until 10pm, a Perth client from 5am · src/028-team-policy.mjs:73,160, src/063-autopilot.mjs:71 (SHOULD 52)
+- [PASS 12 Dec v253, partial] Client's own time zone: the kit asks for it (default Australia/Sydney, editable in Settings), the morning brief goes at 7am their time with their local "today" and booking times, autopilot's 7am–9pm window is their local time; Studio stays Brisbane · test/academy-timezone-v253.mjs (Sydney and Perth). Still Brisbane: new-booking ping time, CEO home's today, AI-quoted times (SHOULD 52b).
 
 - [PASS 11 Dec 23:15] Monthly results report emailed to the client owner in their brand · test/value-email-v229.mjs
 - [PASS 11 Dec 23:15] Changes by text: owner approves a business update, every customer-facing AI uses it until it expires · test/biz-updates-v237.mjs

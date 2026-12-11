@@ -18,6 +18,12 @@ async function apCfg(env) {
   if (client) { c.on = v.client_opt_in === true && v.on !== false; c.batch = v.client_batch_opt_in === true && v.batch !== false; }
   return c;
 }
+// v253 Studio: Brisbane. A client's copy: the time zone in its profile (Australia/Sydney when none is set).
+async function apTz(env, c) {
+  if (!(c && c.client)) return "Australia/Brisbane";
+  const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  return i && tzValid(i.timezone) ? i.timezone : CLIENT_TZ_DEFAULT;
+}
 async function apSave(env, c) { await secPut(env, AP_KEY, c); }
 // v213 on a client's copy, a reply to one of their customers is never held for a decision list and never goes out
 // in an "Approve all": each one is read and approved on its own.
@@ -53,8 +59,8 @@ async function apOnAsk(env, action, { urgent = false, settings = null } = {}) {
   if (apEligible(action) && lv && lv.level === "auto") {
     const at = new Date(Date.now() + c.delay_min * 6e4).toISOString();
     await update(env, "team_actions", "id=eq." + encodeURIComponent(action.id), { result: { ...(action.result || {}), auto_at: at, autopilot: k } }).catch(() => {});
-    const t = new Date(Date.parse(at) + 10 * 36e5); let h = t.getUTCHours(); const mm = String(t.getUTCMinutes()).padStart(2, "0"); const ap = h >= 12 ? "pm" : "am"; h = h % 12 || 12;
-    await askTy(env, { ...action, reason: "\u{1F916} Autopilot: sends by itself at about " + h + ":" + mm + ap + " unless you tap ✖ Reject." + (action.reason ? "\n" + action.reason : "") }, { urgent: false, settings }).catch(() => {});
+    const tl = new Date(at).toLocaleTimeString("en-AU", { timeZone: await apTz(env, c), hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, "").toLowerCase();
+    await askTy(env, { ...action, reason: "\u{1F916} Autopilot: sends by itself at about " + tl + " unless you tap ✖ Reject." + (action.reason ? "\n" + action.reason : "") }, { urgent: false, settings }).catch(() => {});
     return true;
   }
   if (c.client && apCustomerMsg(action)) return false; // v213 customers never wait for 8am, 12pm or 4pm
@@ -68,7 +74,9 @@ async function apTick(env) {
   const due = await select(env, "team_actions", "status=eq.pending&result->>auto_at=lte." + encodeURIComponent(new Date().toISOString()) + "&select=id,type,title,params,result&limit=20").catch(() => []);
   let sent = 0;
   // v182 never send on autopilot overnight: due items wait until 7am
-  const hr = brisbaneNow().hour, quiet = hr < 7 || hr >= 21;
+  // v253 on a client's copy "overnight" and the decision list's hours are in the client's own time zone
+  const bn = c.client ? zoneNow(await apTz(env, c)) : brisbaneNow();
+  const hr = bn.hour, quiet = hr < 7 || hr >= 21;
   for (const a of quiet ? [] : due || []) {
     if (!a.result || !a.result.auto_at || !apEligible(a)) continue;
     const lv = c.kinds[apKind(a)];
@@ -76,7 +84,6 @@ async function apTick(env) {
     try { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { auto: true }); await approveAction(env, a.id); sent++; } catch {}
   }
   if (sent) out.autopilot_sent = sent;
-  const bn = brisbaneNow();
   const slot = bn.date + "@" + bn.hour;
   if (c.batch && (c.list_hours || []).includes(bn.hour) && c.last_list !== slot) {
     c.last_list = slot; await apSave(env, c);
