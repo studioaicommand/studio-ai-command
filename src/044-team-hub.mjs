@@ -1066,6 +1066,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 244, title: "Follow-ups and review asks are never sent twice", rules: [
+    { rule: "If the database can't be read when follow-ups or a review request are due, Command now sends nothing that hour (instead of risking the same follow-up or review ask twice) and the job shows as failing in the hourly run; it picks up again by itself once the database answers. If the owner asks why a follow-up didn't go, check the hourly run for 'Inbox follow-ups' failing.", applies_to: ["sales", "all"] }] },
   { v: 236, title: "Get set up guides the phone receptionist and checks it live", rules: [
     { rule: "Get set up's phone step is now a guided list of the GoHighLevel Voice AI steps (the Phone script builder in Today › Phone calls writes the prompt, welcome message and knowledge base; the post-call webhook uses the same address as instant replies, with custom data event = call). It shows Done by itself once the receptionist's first real call reaches this Command; the owner can still tick it. If the owner asks how to set up the phone receptionist, point them to that step.", applies_to: ["all"] }] },
   { v: 235, title: "Get set up checks the inbox webhook, email and Instagram live", rules: [
@@ -1402,8 +1404,14 @@ async function inboxFollowups(env, now = new Date()) {
   const t = inboxBrisbaneHour(now);
   if (t.day === 'Sun' || t.hour < 9 || t.hour >= 18) return { skipped: 'outside 9am-6pm Mon-Sat' };
   const since = new Date(now.getTime() - 9 * 864e5).toISOString();
-  const seeds = await select(env, 'team_actions', 'type=in.(ghl_reply,lead_seed)&created_at=gte.' + encodeURIComponent(since) + '&select=id,type,status,params,created_at&order=created_at.desc&limit=200').catch(() => []);
-  const sent = await select(env, 'team_actions', 'type=eq.ghl_followup&created_at=gte.' + encodeURIComponent(since) + '&select=id,status,params,created_at&limit=300').catch(() => []);
+  // v244 a failed read stops the run (the hourly run counts the error and retries next hour). Read as "none sent",
+  // a lost follow-up history would draft, and on auto send, the same follow-up to a customer twice.
+  let seeds, sent;
+  try {
+    seeds = await select(env, 'team_actions', 'type=in.(ghl_reply,lead_seed)&created_at=gte.' + encodeURIComponent(since) + '&select=id,type,status,params,created_at&order=created_at.desc&limit=200');
+    sent = await select(env, 'team_actions', 'type=eq.ghl_followup&created_at=gte.' + encodeURIComponent(since) + '&select=id,status,params,created_at&limit=300');
+  } catch (e) { return { error: "couldn't read the follow-up history, so nothing was drafted or sent this hour: " + String(e?.message || e).slice(0, 160) }; }
+  if (!Array.isArray(seeds) || !Array.isArray(sent)) return { error: "couldn't read the follow-up history, so nothing was drafted or sent this hour" };
   const byContact = new Map();
   for (const r of seeds) {
     const c = r.params?.contact_id; if (!c || byContact.has(c)) continue;
@@ -1522,7 +1530,9 @@ async function reviewDesk(env, { force = false } = {}) {
   const link = cfg.review_link || env.REVIEW_LINK || "";
   for (const [id, a] of Object.entries(d.asked)) {
     if (a.reviewed || a.chased || Date.now() - Date.parse(a.first_seen) < REVIEW_CHASE_DAYS * 864e5 || !link) continue;
-    const prior = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review_chase&params->>contact_id=eq." + encodeURIComponent(id) + "&select=id&limit=1").catch(() => []);
+    // v244 can't tell if a nudge already went: skip them this run (tried again next run), never a second nudge
+    const prior = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review_chase&params->>contact_id=eq." + encodeURIComponent(id) + "&select=id&limit=1").catch(() => null);
+    if (!Array.isArray(prior)) { out.read_failed = (out.read_failed || 0) + 1; continue; }
     if (prior.length) { a.chased = a.chased || new Date().toISOString(); continue; }
     let contact = {}; try { contact = (await getContact(env, id))?.contact || {}; } catch (e) {}
     if (contact.dnd) { a.chased = "dnd"; continue; }
@@ -1549,6 +1559,7 @@ async function reviewDesk(env, { force = false } = {}) {
     const lines = out.new_reviews.slice(0, 5).map((r) => "⭐".repeat(Math.max(1, Math.min(5, r.stars))) + " <b>" + esc2(r.author) + "</b>" + (r.text ? ": <i>" + esc2(r.text.slice(0, 160)) + "</i>" : "") + (r.matched ? "\n   ✅ One of your clients: I've tagged them review-left, so their reminder won't go out." : ""));
     await notify(env, "⭐ <b>New Google review" + (out.new_reviews.length > 1 ? "s" : "") + "</b>" + (d.rating ? " (now " + d.rating + "★ from " + d.count + ")" : "") + "\n" + lines.join("\n")).catch(() => {});
   }
+  if (out.read_failed) return { error: "couldn't check earlier review nudges for " + out.read_failed + " client(s); they're tried again next run", ...out };
   return { ok: true, ...out, rating: d.rating || null, count: d.count || null, watching: !!g };
 }
 async function inboxReview(env, contactId, settings) {
@@ -1560,7 +1571,9 @@ async function inboxReview(env, contactId, settings) {
     return { tagged: REVIEW_TAG, note: 'The GHL review workflow sends the ask; Command watches for the review and chases once after 9 days.' };
   }
   if (!cfg.review_link) return { skipped: 'no review link set (Command > Autopilot > Message replies)' };
-  const prior = await select(env, 'team_actions', 'type=eq.ghl_followup&params->>kind=eq.review&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id&limit=1').catch(() => []);
+  // v244 can't tell if they were already asked: don't risk asking twice
+  const prior = await select(env, 'team_actions', 'type=eq.ghl_followup&params->>kind=eq.review&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id&limit=1').catch(() => null);
+  if (!Array.isArray(prior)) return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)" };
   if (prior.length) return { skipped: 'already asked for a review' };
   let contact = {};
   try { contact = (await getContact(env, contactId))?.contact || {}; } catch {}

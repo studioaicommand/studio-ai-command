@@ -2910,7 +2910,9 @@ async function enrolCap(env, c) {
 async function heldApprovedTick(env, { force = false } = {}) {
   const h = brisbaneNow().hour;
   if (!force && (h < 7 || h >= 19)) return { skipped: "outside 7am to 7pm" };
-  const rows = await select(env, "team_actions", "status=eq.pending&type=eq.campaign_enrol&select=id,result,created_at&order=created_at.asc&limit=200").catch(() => []);
+  // v244 a failed read is reported to the hourly run (it was read as "nothing waiting" and looked fine forever)
+  const rows = await select(env, "team_actions", "status=eq.pending&type=eq.campaign_enrol&select=id,result,created_at&order=created_at.asc&limit=200").catch((e) => ({ error: String(e?.message || e).slice(0, 160) }));
+  if (!Array.isArray(rows)) return { error: "couldn't read the approved messages waiting to send: " + (rows?.error || "no answer") };
   const ready = rows.filter((r) => r.result && r.result.approved && r.result.held);
   let sent = 0;
   for (const r of ready.slice(0, 12)) {

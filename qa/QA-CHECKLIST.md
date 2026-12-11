@@ -38,7 +38,7 @@ Updated by the "Command QA run" scheduled task every 6 hours. Last run: 11 Dec 2
 - [PASS 11 Dec 11:15, partial] Hard monthly AI limit stops all AI and tells the owner once; every usage row counted; a failed read keeps the stop · test/academy-ai-limit-v187.mjs, test/fairuse-paging-v238.mjs (but anyone holding a location connect code can lift it: SHOULD 47)
 - [PASS 11 Dec 11:15] Usage/cost tracked per client: a busy month's total counts every team_usage row (6,500 in test) · test/fairuse-paging-v238.mjs
 - [PASS 11 Dec 11:15] Voice calls and voice notes count toward the client's AI allowance by real length and stop at the hard limit (website voice, Command voice, Telegram/ElevenLabs/Cloudflare voice notes) · test/academy-voice-meter-v231.mjs, test/academy-voice-meter-v232.mjs, test/academy-voice-length-v233.mjs, test/academy-widget-voice-length-v234.mjs
-- [PASS 11 Dec 11:15, partial] Billing desk: a Stripe error fails the hourly job, nothing marked paid, retried next hour · test/billing-desk-stripe-down-v216.mjs (heldApprovedTick and inboxFollowups still read a failed database read as empty: SHOULD 30)
+- [PASS 11 Dec 11:15, partial] Billing desk: a Stripe error fails the hourly job, nothing marked paid, retried next hour · test/billing-desk-stripe-down-v216.mjs (heldApprovedTick, inboxFollowups and review asks fail closed on a failed database read since v244: test/academy-followup-db-v244.mjs)
 - [PASS 11 Dec 11:15, partial] Eject: export pages to 500,000 rows and includes offers · test/export-paging-v217.mjs (GHL sub-account transfer is a manual runbook step)
 
 ## Failure cases
