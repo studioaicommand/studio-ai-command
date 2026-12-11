@@ -90,6 +90,117 @@ section{padding:110px 0}
 .chatdemo{margin-top:30px;max-width:620px;padding:24px;border-radius:20px;border:1px solid var(--line);background:var(--card)}
 .msg{padding:12px 16px;border-radius:16px;margin:8px 0;max-width:85%;font-size:15px;opacity:0;transform:translateY(8px);transition:all .5s}
 .msg.v{opacity:1;transform:none}.msg.me{margin-left:auto;background:var(--acc);color:#2a1814;border-bottom-right-radius:4px}.msg.bot{background:rgba(255,255,255,.07);border-bottom-left-radius:4px}
+
+.gp{--acc:#3B8CFF;--sky:#16C1F3;--mu:#93A9C6;--gl:rgba(125,190,255,.16);background:#050B16;background-image:radial-gradient(1000px 600px at 85% -10%,rgba(59,140,255,.2),transparent 60%),radial-gradient(800px 500px at -10% 30%,rgba(22,193,243,.09),transparent 60%);color:#EAF2FF;position:relative;overflow:hidden}
+.gp:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(125,190,255,.05) 0 1px,transparent 1px 90px),repeating-linear-gradient(0deg,rgba(125,190,255,.05) 0 1px,transparent 1px 90px);pointer-events:none;mask-image:linear-gradient(#000,#0000 80%)}
+.gp .wrap{position:relative}
+.gp .gp-chip{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(59,140,255,.35);background:rgba(59,140,255,.1);border-radius:99px;padding:7px 14px 7px 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#CFE3FF;font-weight:700}
+.gp .gp-chip i{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--sky));box-shadow:0 0 18px rgba(22,193,243,.55)}
+.gp .gp-head{display:grid;grid-template-columns:1.3fr .7fr;gap:40px;align-items:end;margin-top:22px}
+.gp h2{font-size:clamp(38px,5vw,68px);color:#fff;letter-spacing:-.02em}
+.gp h2 em{font-style:normal;background:linear-gradient(90deg,#7FB4FF,var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.gp .gp-sub{color:var(--mu);font-size:18px;max-width:56ch;margin:16px 0 0}
+.gp .gp-score{background:rgba(255,255,255,.04);border:1px solid var(--gl);border-radius:24px;padding:22px;display:flex;gap:18px;align-items:center;backdrop-filter:blur(10px)}
+.gp .ring{width:110px;height:110px;flex:none}
+.gp .ring circle{fill:none;stroke-width:10}
+.gp .ring .bg{stroke:#ffffff14}
+.gp .ring .fg{stroke:url(#gpg);stroke-linecap:round;stroke-dasharray:283;stroke-dashoffset:283;transform:rotate(-90deg);transform-origin:50% 50%}
+.gp .ring text{fill:#fff;font:700 26px Fraunces,serif;text-anchor:middle}
+.gp .gp-score b{display:block;color:#fff;font-family:Fraunces,serif;font-size:21px}
+.gp .gp-score small{color:var(--mu);font-size:14px;display:block}
+.gp .live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#7fe08a;margin-top:8px}
+.gp .live:before{content:'';width:8px;height:8px;border-radius:50%;background:#43d15a;box-shadow:0 0 0 0 #43d15a88;animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px #43d15a00}100%{box-shadow:0 0 0 0 #43d15a00}}
+.gp .mods{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:46px}
+.gp .mod{position:relative;background:rgba(255,255,255,.04);border:1px solid var(--gl);border-radius:20px;padding:24px;overflow:hidden;transition:border-color .3s,transform .35s cubic-bezier(.2,.8,.2,1)}
+.gp .mod:hover{border-color:rgba(59,140,255,.55);transform:translateY(-6px)}
+.gp .mod:after{content:'';position:absolute;inset:-1px;border-radius:24px;background:radial-gradient(400px 160px at var(--mx,50%) -20%,rgba(59,140,255,.18),transparent 70%);pointer-events:none}
+.gp .mod .st{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.12em;padding:0;color:var(--sky)}
+.gp .mod .st.on{color:#7fe08a}
+.gp .mod h3{font-size:24px;color:#fff;margin:14px 0 8px}
+.gp .mod p{margin:0 0 12px;color:var(--mu);font-size:15px}
+.gp .mod ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
+.gp .mod li{padding-left:22px;position:relative;color:#CFE3FF}
+.gp .mod li:before{content:'';position:absolute;left:0;top:.55em;width:9px;height:9px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--sky))}
+.gp .mod .n{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));font-weight:800;margin:0 0 14px;color:#fff;font-size:15px}
+.gp .mod .ico{position:absolute;right:20px;top:20px;width:42px;height:42px;border-radius:12px;background:rgba(59,140,255,.1);border:1px solid rgba(59,140,255,.3);display:grid;place-items:center}
+.gp .mod .ico svg{width:22px;height:22px;stroke:#CFE3FF;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.gp .mod.wide{grid-column:span 2}
+.gp .try{margin-top:16px;display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,var(--acc),var(--sky));color:#fff;font-weight:800;border:0;border-radius:99px;padding:11px 18px;font:600 14px Lexend;cursor:pointer}
+.gp .serp{margin-top:14px;background:#fff;border-radius:16px;padding:14px 16px;color:#202124;font:14px/1.45 Arial,sans-serif;box-shadow:0 20px 40px -20px #000}
+.gp .serp .u{color:#1a0dab;font-size:17px}
+.gp .serp .s{color:#4d5156;font-size:13px}
+.gp .serp .r{color:#e7711b}
+.gp .aians{margin-top:10px;background:rgba(22,193,243,.07);border:1px solid rgba(22,193,243,.35);border-left:3px solid var(--sky);border-radius:14px;padding:12px 14px;font-size:13.5px;color:#CFE3FF}
+.gp .aians b{color:#fff}
+.gp .flow{margin-top:54px;background:linear-gradient(160deg,rgba(14,34,64,.9),rgba(8,18,36,.9));border:1px solid var(--gl);border-radius:22px;padding:30px}
+.gp .flow h3{color:#fff;font-size:26px;margin-bottom:22px}
+.gp .steps-f{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;position:relative}
+.gp .steps-f .line{position:absolute;left:8%;right:8%;top:26px;height:2px;background:var(--gl)}
+.gp .steps-f .line i{position:absolute;inset:0;background:linear-gradient(90deg,var(--acc),var(--sky));transform-origin:left;transform:scaleX(0)}
+.gp .sf{text-align:center;position:relative}
+.gp .sf span{width:54px;height:54px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--sky));border:0;box-shadow:0 0 24px rgba(22,193,243,.35);color:#fff;font:700 18px Fraunces,serif;position:relative;z-index:1}
+.gp .sf b{display:block;color:#fff;font-size:15px}
+.gp .sf small{color:var(--mu);font-size:13px}
+.gp .proj{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:24px}
+.gp .pj{display:block;text-decoration:none;border-radius:20px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--gl);transition:transform .35s cubic-bezier(.2,.8,.2,1),border-color .3s}
+.gp .pj:hover{transform:translateY(-8px);border-color:rgba(59,140,255,.55)}
+.gp .pj .im{aspect-ratio:16/10;overflow:hidden;position:relative;background:#0b1424}
+.gp .pj .im img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .8s}
+.gp .pj:hover .im img{transform:scale(1.06)}
+.gp .pj .im span{position:absolute;left:14px;top:14px;background:#000a;color:#fff;font-size:11.5px;font-weight:600;letter-spacing:.1em;border-radius:99px;padding:5px 10px;backdrop-filter:blur(6px)}
+.gp .pj .bd{padding:20px}
+.gp .pj b{display:block;color:#fff;font-family:Fraunces,serif;font-size:22px}
+.gp .pj small{display:block;color:var(--mu);font-size:13px;margin:2px 0 10px}
+.gp .pj p{margin:0;color:#CFE3FF;font-size:14.5px}
+.gp .pj .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.gp .pj .tags em{font-style:normal;font-size:11.5px;border:1px solid rgba(59,140,255,.35);background:rgba(59,140,255,.1);border-radius:99px;padding:3px 9px;color:#CFE3FF}
+.gp .gp-cta{margin-top:54px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between;background:linear-gradient(160deg,rgba(14,34,64,.9),rgba(8,18,36,.9));border:1px solid var(--gl);border-radius:22px;padding:30px 34px}
+.gp .gp-cta h3{color:#fff;font-size:30px}
+.gp .gp-cta p{margin:6px 0 0;color:var(--mu)}
+.gp .btn-silver{background:linear-gradient(135deg,#3B8CFF,#16C1F3);color:#fff;font-weight:800;box-shadow:0 12px 30px -12px rgba(22,193,243,.7)}
+.gp .gp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:22px;margin-bottom:30px;border-bottom:1px solid var(--gl)}
+.gp .gp-bar img{height:30px;width:auto}
+.gp .gp-bar .tag{font-size:12.5px;background:rgba(59,140,255,.1);border:1px solid rgba(59,140,255,.35);color:#CFE3FF;padding:6px 11px;border-radius:99px;font-weight:600}
+.gp .fine{color:var(--mu);font-size:13px;margin-top:22px;max-width:760px}
+@media(max-width:1000px){.gp .gp-head{grid-template-columns:1fr}.gp .mods{grid-template-columns:1fr 1fr}.gp .mod.wide{grid-column:span 2}.gp .proj{grid-template-columns:1fr}.gp .steps-f{grid-template-columns:1fr 1fr}.gp .steps-f .line{display:none}}
+@media(max-width:640px){.gp .mods{grid-template-columns:1fr}.gp .mod.wide{grid-column:auto}}
+.gp footer{padding:40px 0 110px;color:var(--mute);font-size:14px}
+.gp footer b{color:var(--green)}
+.gp .rv{opacity:0;transform:translateY(30px) scale(.98);transition:opacity .8s cubic-bezier(.2,.8,.2,1),transform .8s cubic-bezier(.34,1.4,.5,1)}
+.gp .rv.in{opacity:1;transform:none}
+.gp .word{display:inline-block;opacity:0;transform:translateY(60%) rotate(4deg);transition:opacity .6s,transform .7s cubic-bezier(.34,1.5,.5,1)}
+.gp .in .word{opacity:1;transform:none}
+.gp .bowl-bit{position:fixed;width:14px;height:14px;border-radius:50%;z-index:90;pointer-events:none}
+.gp .ai-btn{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;align-items:center;gap:10px;background:var(--green);color:#fff;border:0;border-radius:99px;padding:10px 18px 10px 10px;font:600 15px Lexend;cursor:pointer;box-shadow:0 16px 40px -14px #000a}
+.gp .ai-btn img{width:36px;height:36px;border-radius:50%;background:#fff}
+.gp .ai-btn small{display:block;font-weight:400;font-size:11.5px;color:#cfe3d3}
+.gp .ai{position:fixed;right:20px;bottom:86px;z-index:81;width:min(380px,calc(100vw - 32px));height:min(560px,calc(100vh - 140px));background:#fff;border-radius:22px;box-shadow:0 30px 80px -20px #0007;display:none;flex-direction:column;overflow:hidden}
+.gp .ai.open{display:flex}
+.gp .ai-h{background:var(--green);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}
+.gp .ai-h small{color:#cfe3d3;font-size:12px;display:block}
+.gp .ai-h button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.gp .ai-log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--cream)}
+.gp .m{white-space:pre-line;max-width:85%;padding:11px 14px;border-radius:16px;font-size:15px;line-height:1.5}
+.gp .m.bot{background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+.gp .m.me{background:var(--green);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.gp .typing{display:inline-flex;gap:4px}
+.gp .typing i{width:6px;height:6px;border-radius:50%;background:var(--green);animation:tp 1s infinite}
+.gp .typing i:nth-child(2){animation-delay:.15s}
+.gp .typing i:nth-child(3){animation-delay:.3s}
+@keyframes tp{50%{opacity:.25}}
+.gp .ai-chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
+.gp .ai-chips button{border:1px solid var(--line);background:var(--cream);border-radius:99px;padding:7px 12px;font:500 13px Lexend;cursor:pointer;color:var(--green)}
+.gp .ai-in{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.gp .ai-in input{flex:1;font:inherit;font-size:15px;padding:11px 14px;border-radius:99px;border:1.5px solid var(--line)}
+.gp .ai-in button{background:var(--green);color:#fff;border:0;border-radius:99px;padding:0 16px;font-weight:600;cursor:pointer}
+.gp .ai-note{font-size:11.5px;color:var(--mute);text-align:center;padding:0 12px 10px}
+@media(prefers-reduced-motion:reduce){.gp .rv,.gp .word{opacity:1;transform:none;transition:none}}
+@media(max-width:700px){.gp .concept{position:relative;font-size:11.5px;padding:6px 10px}.gp header.top{top:0}.gp .nav{height:66px}.gp .brand img{height:42px;width:42px}.gp .brand small{display:none}.gp .nav .btn{padding:11px 16px;font-size:14px}.gp .ai-btn small{display:none}.gp .ht{bottom:12vh}.gp .hero{margin-top:-66px}}
+.gp html.lenis,.gp html.lenis body{height:auto}
+.gp .lenis.lenis-smooth{scroll-behavior:auto!important}
+
+@media (max-width:900px){.gp .pj[style]{grid-template-columns:1fr!important}}
 /* faq */
 .faq details{border-bottom:1px solid var(--line);padding:22px 0}.faq summary{cursor:pointer;font-size:19px;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:20px}
 .faq summary:after{content:"+";color:var(--acc);font-size:26px;line-height:1}.faq details[open] summary:after{content:"–"}.faq details p{color:var(--mu);margin-top:12px;max-width:760px}
@@ -138,6 +249,40 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 <div class="it rv"><div class="ic">★</div><b>Reviews on autopilot</b><p>Happy clients get a quick review request after their visit, so the stars keep stacking up.</p></div></div>
 <div class="chatdemo rv"><div class="msg me">Hi! I&#x27;m getting married in May. Do you do bridal trials?</div><div class="msg bot">Congratulations! Yes, Rachelle does bridal trials and wedding mornings. What&#x27;s your date, how many in the bridal party, and your mobile?</div><div class="msg me">10 May, 3 of us, 04xx xxx xxx</div><div class="msg bot">Lovely ✨ I&#x27;ve sent that to Rachelle. You&#x27;ll get a text now and she&#x27;ll be in touch to plan your trial.</div></div></div></section>
 <section id="faq"><div class="wrap"><div class="head rv"><span class="eyebrow">Good to know</span><h2>Questions we get asked.</h2></div><div class="faq"><details class="rv"><summary>Do you do bridal hair?</summary><p>Yes. Bridal and event styling is a big part of what we do. Send an enquiry with your date and we&#x27;ll plan your trial and the day.</p></details><details class="rv"><summary>What colour services do you offer?</summary><p>Balayage and highlights, T-section foils, regrowth tints, all-over demi colour, root shadows and glosses.</p></details><details class="rv"><summary>Do you offer smoothing treatments?</summary><p>Yes, AGI One smoothing treatments for fine, medium and thick hair.</p></details><details class="rv"><summary>Where are you?</summary><p>1 Cave Rd, Strathfield NSW 2135.</p></details><details class="rv"><summary>What&#x27;s your cancellation policy?</summary><p>Cancellation fees apply within 48 hours, so please let us know as early as you can if plans change.</p></details></div></div></section>
+<section class="gp" id="growth"><div class="wrap">
+<div class="gp-bar rv"><img src="https://studioflowandsystems.app/demo-assets/logo.png" alt="Studio Flow &amp; Systems" width="125" height="30"><span class="tag">Built for Rachelle Rose Hair</span></div>
+<span class="gp-chip rv"><i></i>Your growth pack</span>
+<div class="gp-head"><div><h2>Rachelle, here's what we'd plug in for <em>Rachelle Rose Hair.</em></h2>
+<p class="gp-sub rv">This concept is the front door. Here's everything we'd plug in behind it, so bookings, reminders and reviews look after themselves, the chairs stay full, and Rachelle Rose gets found first on Google and in AI answers.</p></div>
+<div class="gp-score rv"><svg class="ring" viewBox="0 0 110 110" aria-hidden="true"><defs><linearGradient id="gpg" x1="0" x2="1"><stop offset="0" stop-color="#3B8CFF"/><stop offset="1" stop-color="#16C1F3"/></linearGradient></defs><circle class="bg" cx="55" cy="55" r="45"/><circle class="fg" cx="55" cy="55" r="45" data-off="177"/><text x="55" y="64">3</text></svg>
+<div><b>3 gaps we found</b><small>All fixable:</small><ul style="margin:6px 0 0 16px;font-size:13px;color:#C9D8EE;line-height:1.5"><li>No online booking: enquiry forms only</li><li>Only 17 Google reviews</li><li>Not in Google&#x27;s AI answer or the map for Strathfield</li></ul><span class="live">Receptionist live on this page</span></div></div></div>
+<div class="mods">
+<div class="mod wide"><span class="n">1</span><span class="ico"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><span class="st on">● LIVE ON THIS PAGE · NEVER MISS A BOOKING</span><h3>Studio AI receptionist</h3><p>Answers clients instantly, 24/7, in Rachelle Rose's voice. It knows your services, hours and policies, takes booking requests and hands anything tricky to the team.</p><ul><li>Takes bookings while you're mid-cut</li><li>Phone AI picks up when the salon is flat out, with missed-call text-back</li><li>Every chat lands in your inbox with name and mobile</li></ul><button class="try" type="button" data-try>Try the receptionist →</button></div>
+<div class="mod"><span class="n">2</span><span class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><span class="st">BE FOUND FIRST</span><h3>Found first on Google &amp; AI</h3>
+<div class="serp"><div class="s">rachelle-rose-hair.com.au</div><div class="u">Rachelle Rose Hair · Strathfield</div><div class="s"><span class="r">★★★★★</span> 5.0 on Google</div></div>
+<div class="aians"><b>“Who&#x27;s the best hairdresser in Strathfield?”</b><br>AI answers recommend the salon whose services, hours and reviews are clear, structured and on a real website. We've done it before: Moonmane is named first in Google's AI answer for “low tox hair salon Sydney”.</div></div>
+<div class="mod"><span class="n">3</span><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="st">BOOKINGS ON AUTOPILOT</span><h3>Bookings &amp; payments</h3><ul><li>Online booking straight into your diary</li><li>SMS confirmations and reminders</li><li>Deposits to stop no-shows</li><li>Waitlist fills cancelled spots</li></ul></div>
+<div class="mod"><span class="n">4</span><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4"/></svg></span><span class="st">CLIENTS COME BACK</span><h3>Rebooking on autopilot</h3><ul><li>"Time for your next colour" texts</li><li>Client records and history in one place</li><li>"We miss you" nudges for quiet clients</li><li>Birthday and slow-day offers</li></ul></div>
+<div class="mod"><span class="n">5</span><span class="ico"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><span class="st">MORE STARS</span><h3>Reviews on autopilot</h3><ul><li>Review request after every visit</li><li>Happy clients to Google, unhappy ones to you first</li><li>More stars, higher on the map</li></ul></div>
+<div class="mod wide"><span class="n">6</span><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><span class="st">STUDIO AI COMMAND</span><h3>One command centre for Rachelle Rose</h3><p>Every booking, client, enquiry and review in one hub on your phone, with a morning briefing of what's booked and who needs a nudge. Booked out in advance, without more admin.</p></div>
+</div>
+<div class="flow rv"><h3>How a booking runs, start to finish</h3><div class="steps-f"><div class="line"><i></i></div>
+<div class="sf"><span>1</span><b>Client asks</b><small>Website, Google, Instagram or text</small></div>
+<div class="sf"><span>2</span><b>Studio AI answers</b><small>In seconds, any hour</small></div>
+<div class="sf"><span>3</span><b>Booked in</b><small>Straight into your diary</small></div>
+<div class="sf"><span>4</span><b>SMS confirmed</b><small>Plus a reminder before</small></div>
+<div class="sf"><span>5</span><b>Review asked</b><small>After the visit, automatically</small></div></div></div>
+<p class="gp-chip rv" style="margin-top:64px"><i></i>Case study · a Sydney salon</p>
+<div class="proj" style="grid-template-columns:1fr">
+<a class="pj" href="https://www.moonmane.com" target="_blank" rel="noopener" style="display:grid;grid-template-columns:1fr 1fr"><div class="im" style="aspect-ratio:auto;min-height:320px"><img src="/demo/img/work/moonmane.jpg" alt="Moonmane website" loading="lazy"><span>LIVE · NAMED FIRST IN GOOGLE'S AI ANSWER</span></div>
+<div class="bd" style="padding:30px"><b style="font-size:26px">Moonmane</b><small>moonmane.com · low-tox hair salon, Paddington</small>
+<p style="font-size:16px">Search “low tox hair salon Sydney” and Google's AI answer names Moonmane first, with 5.0 stars from 100+ Google reviews. We built it as one intelligent system: search visibility, bookings, client records and follow-up all working together, so the salon is easy to find, easy to book and easier to run.</p>
+<div class="tags"><em>Premium website</em><em>Local SEO + AI search</em><em>Online bookings</em><em>Client records</em><em>Reminders</em><em>Booking payments</em><em>Review requests</em></div></div></a></div>
+<div class="gp-cta rv"><div><h3>Want this running for Rachelle Rose?</h3><p>A free 30-minute call with Ty. We'll walk through this concept, the receptionist and your growth pack.</p></div>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-silver" href="https://links.studioflowandsystems.com/widget/booking/tfzrthnax3Ldpncejghq">Book a free 30-minute call</a><a class="btn btn-glass" href="tel:+61495105377">Call Ty · 0495 105 377</a></div></div>
+<p class="fine rv">The receptionist runs on AI, says so if anyone asks, and passes anything it isn't sure about to your team. Nothing changes on your real listings unless you decide to go ahead. Ty Brazel · Studio Flow &amp; Systems</p>
+</div></section>
+<script>(function(){const r=document.querySelector('.gp .ring .fg');if(!r)return;const o=new IntersectionObserver(e=>{if(e[0].isIntersecting){r.style.transition='stroke-dashoffset 1.6s cubic-bezier(.2,.7,.2,1)';r.style.strokeDashoffset=r.dataset.off;o.disconnect()}},{threshold:.4});o.observe(r);document.querySelectorAll('[data-try]').forEach(b=>b.addEventListener('click',()=>{const w=document.querySelector('.sfw-b');if(w&&w.getAttribute('aria-expanded')!=='true')w.click()}))})();</script>
 <section class="final"><div class="wrap rv"><span class="eyebrow">Strathfield</span><h2>Your best hair<br>is one booking away.</h2><p>Book your colour, cut or bridal trial online in seconds.</p>
 <div class="ctas" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><a class="btn pri" href="#book-now">Book your appointment →</a><a class="btn gh" href="tel:+61280401037">Call (02) 8040 1037</a></div></div></section>
 <footer><div class="wrap"><div><b style="color:var(--ink)">Rachelle Rose Hair</b> · 1 Cave Rd, Strathfield NSW 2135 · <a href="tel:+61280401037">(02) 8040 1037</a></div><div>Website concept by Studio Flow &amp; Systems</div></div></footer>
