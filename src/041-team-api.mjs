@@ -27,12 +27,15 @@ async function teamApi(request, env, url, ctx) {
   if (!env.ANTHROPIC_API_KEY && !/\/(departments|health|summary|actions|reports|memory|settings|mission|prospects|analyse|campaign|calls|costs|imports|hunt|snapshot|audit|system|scan|rescan|telegram|charter|records|jobs)/.test(url.pathname)) {
     return json({ ok: false, error: "The executive team needs ANTHROPIC_API_KEY in Cloudflare (Settings \u2192 Variables and Secrets)." }, 503, c);
   }
-  const res = await route2(request, env, url, ctx).catch(async (e) => {
+  let res = await route2(request, env, url, ctx).catch(async (e) => {
     console.error("team api:", e.message);
     // v156 keep the last 20 server errors (path and message only, no data) so Studio's console can see them
     try { const prev = (await secGet(env, "api_errors").catch(() => null)) || {}; await secPut(env, "api_errors", { recent: [{ at: new Date().toISOString(), path: url.pathname.slice(0, 80), error: String(e && e.message || e).slice(0, 160) }, ...(prev.recent || [])].slice(0, 20) }); } catch {}
     return json({ ok: false, error: e.message }, 500);
   });
+  // v246 a few routes (biz-updates v237, locations v240) answer with a plain object; Cloudflare refuses anything
+  // that isn't a Response, so those screens failed live. Wrap any plain answer as JSON here, for every route.
+  if (!(res instanceof Response)) res = json(res && typeof res === "object" ? res : { ok: false, error: "No answer." });
   for (const [k, v] of Object.entries(c)) res.headers.set(k, v);
   return res;
 }

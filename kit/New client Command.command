@@ -178,6 +178,10 @@ if [ -n "${LOGO:-}" ]; then
 fi
 
 CONNECT="SFC1.$(jq -cn --arg h "https://$HOST" --arg t "$FLEET" --arg b "$BUSINESS" '{h:$h,t:$t,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+# v246 (SHOULD 47) the location code: a read-only key (HMAC of the fleet key, status totals only) the owner may have
+# for Money › All locations. Never give the owner the connect code above: it is Studio's admin key for this Command.
+LOCKEY="$(printf '%s' 'sf-location-read-v1' | openssl dgst -sha256 -hmac "$FLEET" | awk '{print $NF}')"
+LOCCODE="SFL1.$(jq -cn --arg h "https://$HOST" --arg k "$LOCKEY" --arg b "$BUSINESS" '{h:$h,k:$k,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
 say "5/5 Hourly outside watch and the private details"
 # v206 (SHOULD 2f): add this client's web address to the CLIENT_ORIGINS variable the hourly GitHub "Health watch"
 # reads (v205), so Ty hears if the client is down from day one. Uses this Mac's own GitHub CLI sign-in (gh); no
@@ -220,8 +224,11 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo "Sign-in links (Face ID / passkey, each works once, 7 days):"
   echo "$R" | jq -r '.invites[] | "  \(.name) (\(.role)): \(.link)"'
   echo
-  echo "Connect code (paste into your Command > Clients > Client Commands):"
+  echo "Connect code (STUDIO ONLY, never give it to the client; paste into your Command > Clients > Client Commands):"
   echo "  $CONNECT"
+  echo
+  echo "Location code (safe to give the owner, only for Money > All locations on their other sites; reads totals only):"
+  echo "  $LOCCODE"
   echo
   echo "Backup access key (Studio key, needs their Telegram for codes): $KEY"
   echo "SEAL_KEY (vault, never change):                                  $SEAL"

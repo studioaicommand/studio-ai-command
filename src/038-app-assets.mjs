@@ -3359,7 +3359,8 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     if (!d || d.ok === false) { box.remove(); return; }
     const money$ = (x) => '$' + Math.round(x || 0).toLocaleString('en-AU');
     const tick = (r) => r.channels ? ['inbox', 'email', 'instagram', 'phone'].map((k) => '<span class="chip ' + (r.channels[k] ? 'ok' : 'warn') + '" title="' + k + '">' + (r.channels[k] ? '✓' : '✗') + ' ' + ({ inbox: 'Instant', email: 'Email', instagram: 'DMs', phone: 'Phone' })[k] + '</span>').join(' ') : '';
-    const form = '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label class="lab" style="flex:1 1 280px">Connect code of another location (from Studio Flow)<input class="in" id="locCode" placeholder="SFC1…"></label><button class="btn pri" id="locAdd">Connect location</button></div>';
+    const form = '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label class="lab" style="flex:1 1 280px">Location code of another location (from its All locations card)<input class="in" id="locCode" placeholder="SFL1…"></label><button class="btn pri" id="locAdd">Connect location</button></div>' +
+      '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="mu sm" style="flex:1 1 280px">This location’s code (paste it into your other location’s Command to see this one there; it only reads totals)</span><button class="btn sm ghost" id="locMine">Copy this location’s code</button></div>';
     if (d.empty) {
       box.innerHTML = '<span class="wf-eyebrow">ALL LOCATIONS</span><h3 style="margin:4px 0">Run more than one site or business?</h3><p class="mu sm">Connect your other locations’ Commands here to see them side by side: what each one earned you this month, bookings, what’s waiting, and which site needs attention. Each location keeps its own data; this only reads their totals.</p>' + form;
     } else {
@@ -3371,6 +3372,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         '</tbody></table></div><details style="margin-top:10px"><summary class="sm"><b>Connect another location</b></summary>' + form + '</details>';
     }
     const add = $('#locAdd', box); if (add) add.onclick = async () => { add.disabled = true; try { const r = await team('/locations/add', { method: 'POST', body: { code: $('#locCode', box).value.trim() } }); if (r && r.ok === false) throw new Error(r.error); toast('Connected ' + (r.business || 'that location')); v240locations(el); } catch (e) { toast(e.message, 'bad'); add.disabled = false; } };
+    const mine = $('#locMine', box); if (mine) mine.onclick = async () => { try { const r = await team('/locations/code'); if (!r || r.ok === false) throw new Error((r && r.error) || 'No code yet.'); await navigator.clipboard.writeText(r.code).catch(() => prompt('This location’s code', r.code)); toast('Copied this location’s code'); } catch (e) { toast(e.message, 'bad'); } };
     $$('[data-loc-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.locRm } }); v240locations(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
   }
     VIEWS.money = async (el) => {

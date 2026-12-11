@@ -7,7 +7,8 @@ const st = (biz, total, extra = {}) => ({ ok: true, business: biz, approvals_wai
 const L = new Function("secGet", "secPut", "fleetInfo", "instGet", "fleetCall", "seal", "audit", dec + "\n" + blk + ";return { locRoute, locNotes, locRow };")(
   async (e, k) => store[k] || null, async (e, k, v) => { store[k] = v; }, async () => st("ignored", 2400), async () => ({ custom: true, business_name: "Harbour Physio Noosa" }),
   async (e, it) => { const s = statuses[it.host]; if (s === "down") throw new Error("timeout"); return s || { ok: false }; }, async (e, t) => "sealed:" + t, async (e, a) => audits.push(a));
-const code = (h, b) => "SFC1." + Buffer.from(JSON.stringify({ h, t: "a".repeat(40), b })).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// v246: owners connect with read-only location codes (SFL1); Studio's connect codes (SFC1) are refused (test/locations-key-v246.mjs)
+const code = (h, b) => "SFL1." + Buffer.from(JSON.stringify({ h, k: "a".repeat(64), b })).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const url = { origin: "https://harbour-noosa.studioflowandsystems.app" };
 let n = 0; const t = async (name, f) => { await f(); n++; console.log("  ✓ " + name); };
 await t("Before connecting: an invitation to connect, nothing else", async () => { const r = await L.locRoute("/locations", "GET", {}, {}, url); assert.ok(r.ok && r.empty && r.rows.length === 0); });
@@ -19,6 +20,7 @@ await t("Connecting checks the location answers, saves its key sealed, and recor
   assert.ok(/That's this Command/.test((await L.locRoute("/locations/add", "POST", { code: code(url.origin, "me") }, {}, url)).error));
   statuses["https://dead.example.com"] = "down"; assert.ok(/Couldn't reach/.test((await L.locRoute("/locations/add", "POST", { code: code("https://dead.example.com", "x") }, {}, url)).error));
   assert.ok(/isn't right/.test((await L.locRoute("/locations/add", "POST", { code: "nonsense" }, {}, url)).error));
+  assert.ok(/private connect code/.test((await L.locRoute("/locations/add", "POST", { code: "SFC1." + Buffer.from(JSON.stringify({ h: "https://x.example.com", t: "a".repeat(40), b: "x" })).toString("base64url") }, {}, url)).error), "Studio's admin code is refused");
 });
 await t("The roll-up ranks sites, totals them and says what needs attention in plain words", async () => {
   const r = await L.locRoute("/locations", "GET", {}, {}, url);

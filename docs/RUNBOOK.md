@@ -31,8 +31,11 @@ Every client is told: "If something breaks, Studio Flow is alerted automatically
 ## Multi-location clients (v240)
 
 Each location gets its own Command (run the kit once per site), so every site keeps its own data, inbox and numbers.
-Then give the owner the other sites' connect codes (from each site's "KEEP PRIVATE" file in Client setups). On the
-location they use most, they open Money › All locations › Connect another location and paste each code. They see
+Then the owner connects them with location codes (v246): on each other site they open Money › All locations › "Copy
+this location's code" (it starts SFL1; it's also in that site's "KEEP PRIVATE" file under "Location code"). On the
+location they use most, they open Money › All locations › Connect another location and paste each code. Never give the
+owner a connect code (SFC1): that is Studio's admin key for the site (it can change the AI limit, plan and billing).
+A location code only reads that site's totals; the site refuses it for everything else, and SFC1 codes are refused here. They see
 every site side by side: value and return this month, bookings, hours saved, what's waiting, channel ticks and
 plain "needs attention" notes. It reads only each site's totals, never customers or messages. Disconnect is on the
 same card. Bill each location as its own Command (or the Multi-location tier).

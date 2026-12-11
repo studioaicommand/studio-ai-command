@@ -1068,6 +1068,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 246, title: "All locations connects with location codes", rules: [
+    { rule: "To see another location in Money › All locations, the owner opens that location's Command › Money › All locations › Copy this location's code (it starts SFL1) and pastes it into Connect another location here. A location code only reads that site's totals. If someone has a connect code that starts SFC1, that is Studio Flow's private code: never ask for it, never repeat it, and tell them to use the location code instead.", applies_to: ["all"] }] },
   { v: 244, title: "Follow-ups and review asks are never sent twice", rules: [
     { rule: "If the database can't be read when follow-ups or a review request are due, Command now sends nothing that hour (instead of risking the same follow-up or review ask twice) and the job shows as failing in the hourly run; it picks up again by itself once the database answers. If the owner asks why a follow-up didn't go, check the hourly run for 'Inbox follow-ups' failing.", applies_to: ["sales", "all"] }] },
   { v: 236, title: "Get set up guides the phone receptionist and checks it live", rules: [
@@ -1596,7 +1598,7 @@ async function inboxReview(env, contactId, settings) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic };
+return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor };
 })();
 // ── end Executive Team ──
 

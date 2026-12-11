@@ -722,6 +722,12 @@ function fleetAuthed(request, env) {
   const h = request.headers.get("Authorization") || "";
   return !!env.FLEET_TOKEN && h.startsWith("Bearer ") && secEq(h.slice(7).trim(), String(env.FLEET_TOKEN));
 }
+async function fleetLocAuthed(request, env) {
+  const h = request.headers.get("Authorization") || "";
+  if (!env.FLEET_TOKEN || !h.startsWith("Bearer ")) return false;
+  const key = await locKeyFor(env).catch(() => null);
+  return !!key && secEq(h.slice(7).trim(), key);
+}
 async function supportState(env) {
   const s = await secGet(env, "support").catch(() => null) || {};
   if (s.status === "approved" && s.until && s.until < Date.now()) s.status = "expired";
@@ -736,7 +742,10 @@ async function supportEnd(env, why, by) {
 }
 async function fleetGate(request, env, ctx) {
   const url = new URL(request.url), p = url.pathname.replace(/^\/api\/v1\/fleet\/?/, "");
-  if (!fleetAuthed(request, env)) return secJson({ ok: false, error: "Not found." }, 404);
+  if (!fleetAuthed(request, env)) {
+    // v246 (SHOULD 47) a location code's read-only key may read the status totals and nothing else
+    if (!(p === "status" && request.method === "GET" && await fleetLocAuthed(request, env))) return secJson({ ok: false, error: "Not found." }, 404);
+  }
   const origin = url.origin;
   if (p === "status" && request.method === "GET") {
     const r = await teamFetch(new Request(origin + "/api/v1/team/fleet-info", { headers: { Authorization: "Bearer " + memSecret(env) } }), env, ctx);
