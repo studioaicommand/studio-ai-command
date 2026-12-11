@@ -179,6 +179,30 @@ async function meterRunVoice(env, model, text, run) {
   } catch {}
   return out;
 }
+// v252 Workers AI text answers (freeAsk, FREE_AI_MODEL) and memory embeddings (memEmbed) don't go through fetch either,
+// so they ask here first and record themselves after, like meterRunVoice: stopped at a client's hard monthly limit and
+// written to that Command's own usage. Cloudflare bills per token; when Workers AI doesn't say how many it used, they
+// are estimated at 4 characters a token. Rates (USD per million tokens, overridable): CF_LLM_USD_PER_M_IN (default
+// 0.293) and CF_LLM_USD_PER_M_OUT (default 2.253), Cloudflare's listed Llama 3.3 70B fast rates; CF_EMBED_USD_PER_M
+// (default 0.067), the listed bge-base rate.
+function cfRate(env, k, d) { const v = env && env[k]; return v != null && v !== "" && Number.isFinite(+v) && +v >= 0 ? +v : d; }
+function cfTok(chars) { return Math.max(1, Math.ceil(Math.max(0, +chars || 0) / 4)); }
+function cfLlmCost(env, inChars, out) {
+  const u = out && typeof out === "object" && out.usage ? out.usage : null;
+  const tin = u && +u.prompt_tokens > 0 ? +u.prompt_tokens : cfTok(inChars);
+  let outText = "";
+  try { const r = out && typeof out === "object" && "response" in out ? out.response : out; outText = typeof r === "string" ? r : JSON.stringify(r ?? ""); } catch {}
+  const tout = u && +u.completion_tokens >= 0 && u.completion_tokens != null ? +u.completion_tokens : cfTok(outText.length);
+  return (tin * cfRate(env, "CF_LLM_USD_PER_M_IN", 0.293) + tout * cfRate(env, "CF_LLM_USD_PER_M_OUT", 2.253)) / 1e6;
+}
+function cfEmbedCost(env, chars) { return cfTok(chars) * cfRate(env, "CF_EMBED_USD_PER_M", 0.067) / 1e6; }
+async function meterRunAI(env, model, run, cost) {
+  if (await meterHardStop()) throw new Error(METER_LIMIT_MSG);
+  const who = meterStage();
+  const out = await run();
+  try { const usd = +cost(out); meterPush({ ...who, model: String(model || "workers-ai").slice(0, 80), usd: Number.isFinite(usd) && usd > 0 ? usd : 0 }); } catch {}
+  return out;
+}
 // v233 A live voice call with Command is metered by its real length, not only the start estimate. The start books
 // REALTIME_CALL_COST_USD (default US$0.30) and remembers the call (OpenAI's call ID, start time, what's been booked) in
 // this Command's own team_settings. While the call is on, the app ticks once a minute (and once at hang-up); each tick

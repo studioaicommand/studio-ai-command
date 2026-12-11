@@ -118,7 +118,10 @@ async function examplesBlock(env, opts) { const inst = await instGet(env).catch(
 // meaning search (Cloudflare Workers AI embeddings + Vectorize). Quietly off when not attached.
 function memOn(env) { return !!(env.AI && typeof env.AI.run === "function" && env.MEMORY_INDEX && typeof env.MEMORY_INDEX.query === "function"); }
 async function memEmbed(env, texts) {
-  const out = await env.AI.run("@cf/baai/bge-base-en-v1.5", { text: texts.map((t) => String(t || "").slice(0, 1500)) });
+  // v252 metered (by characters, about 4 a token) and stopped at a client's hard AI limit; callers already treat a
+  // throw as "no memory search this time", and the backfill keeps its place so nothing is skipped.
+  const text = texts.map((t) => String(t || "").slice(0, 1500)), model = "@cf/baai/bge-base-en-v1.5";
+  const out = await meterRunAI(env, model, () => env.AI.run(model, { text }), () => cfEmbedCost(env, text.reduce((a, t) => a + t.length, 0)));
   return Array.isArray(out?.data) ? out.data : [];
 }
 async function memIndex(env, rows) {
@@ -140,6 +143,8 @@ async function memSearch(env, query, k = 15) {
 }
 async function memBackfill(env) {
   if (!memOn(env)) return { off: true };
+  // v252 past a client's hard AI limit the index waits (no embeddings, place kept) until the allowance resets.
+  if (await meterHardStop()) return { paused: "ai_limit" };
   const st = await secGet(env, "mem_vec").catch(() => null) || {};
   const rows = await select(env, "team_memory", "category=neq.feedback&order=created_at.asc&limit=100&select=id,fact,created_at" + (st.after ? "&created_at=gt." + encodeURIComponent(st.after) : "")).catch(() => []);
   const rules = (await brainRules(env).catch(() => [])).filter((r) => r.id && !(st.rules || []).includes(r.id));

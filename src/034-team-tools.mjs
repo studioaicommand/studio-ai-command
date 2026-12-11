@@ -3112,8 +3112,11 @@ async function freeAsk(env, body, toolName) {
   if (msgs.some((m) => typeof m.content !== "string")) return null; // text only
   const sys = (typeof body.system === "string" ? body.system : (body.system || []).map((b) => b.text || "").join("\n")) + `\n\nReply with ONLY a JSON object for "${toolName}" matching this schema: ${JSON.stringify(tool.input_schema)}`;
   try {
+    // v252 metered and stopped at a client's hard AI limit like every other AI call (a stopped answer falls back to
+    // the normal path, which the limit stops too).
+    const model = env.FREE_AI_MODEL || FREE_AI_MODEL, inChars = sys.length + msgs.reduce((a, m) => a + String(m.content || "").length, 0);
     const r = await Promise.race([
-      env.AI.run(env.FREE_AI_MODEL || FREE_AI_MODEL, { messages: [{ role: "system", content: sys }, ...msgs], max_tokens: Math.min(body.max_tokens || 800, 1500), response_format: { type: "json_schema", json_schema: tool.input_schema } }),
+      meterRunAI(env, model, () => env.AI.run(model, { messages: [{ role: "system", content: sys }, ...msgs], max_tokens: Math.min(body.max_tokens || 800, 1500), response_format: { type: "json_schema", json_schema: tool.input_schema } }), (o) => cfLlmCost(env, inChars, o)),
       new Promise((_, no) => setTimeout(() => no(new Error("free AI timeout")), 2e4))
     ]);
     let o = r?.response ?? r;
