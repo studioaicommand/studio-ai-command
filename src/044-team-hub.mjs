@@ -200,7 +200,7 @@ async function teamScheduled(event, env) {
     ["Leak tests", out(() => leakTestExpire(e))],
     ["Leak watch", () => leakWatch(e)],
     ["Monday report", () => mondayReport(e)],
-    ["Value report", () => valueMonthly(e)],
+    ["Value report", () => valueMonthly(e, { when })],
     ["DM desk", () => (instMods.outreach || instMods.social_outreach ? dmDaily(e) : CRON_NOT_DUE)],
     // 3. The team's AI work (each job is also queued and retried on its own).
     ["Task doer", ai(() => taskDoer(e)), { ms: 300000 }],

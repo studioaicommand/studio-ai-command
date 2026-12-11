@@ -26,13 +26,14 @@ function valueMonth(offset = 0, when = new Date()) {
 function valueAfterHours(iso) { const d = new Date(Date.parse(iso) + 10 * 36e5), h = d.getUTCHours(), w = d.getUTCDay(); return w === 0 || w === 6 || h < 8 || h >= 18; }
 async function valueConfig(env) {
   const inst = await instGet(env).catch(() => ({})) || {}, custom = !!inst.custom;
-  const st = (await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1").catch(() => []))?.[0]?.value || {};
+  let unread = false; // v251 a settings read that failed is remembered, so the monthly report waits instead of using defaults
+  const st = (await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1").catch(() => { unread = true; return []; }))?.[0]?.value || {};
   const plan = custom ? (await secGet(env, "plan_tier").catch(() => null)) || {} : {};
   const v = VALUE[VALUE_TRADE[inst.template] || "other"] || VALUE.other;
   const per = +st.per_booking > 0 ? +st.per_booking : custom ? v.value : 0;
   const planAud = +plan.plan_aud > 0 ? +plan.plan_aud : +st.plan_aud > 0 ? +st.plan_aud : 0;
   return {
-    custom, business: inst.business_name || "Studio Flow & Systems",
+    unread, custom, business: inst.business_name || "Studio Flow & Systems",
     per_booking: per, per_booking_source: +st.per_booking > 0 ? "you" : per ? "trade" : "unset", booking_unit: custom ? v.unit : "booked sales call",
     hourly_rate: +st.hourly_rate > 0 ? +st.hourly_rate : VALUE_HOURLY, hourly_source: +st.hourly_rate > 0 ? "you" : "default",
     plan_aud: planAud, plan_source: +plan.plan_aud > 0 ? "studio" : +st.plan_aud > 0 ? "you" : "unset"
@@ -41,9 +42,11 @@ async function valueConfig(env) {
 async function valueLedger(env, { offset = 0, events = true, when } = {}) {
   const cfg = await valueConfig(env), P = valueMonth(offset, when || new Date());
   const f = encodeURIComponent(P.from), t = encodeURIComponent(P.end);
+  let partial = !!cfg.unread; // v251 true when the month's work or calls couldn't be read: the numbers would be too low
+  const miss = (empty) => () => { partial = true; return empty; };
   const [acts, calls, use, demos, ow, dq] = await Promise.all([
-    select(env, "team_actions", "status=eq.done&decided_at=gte." + f + "&decided_at=lt." + t + "&select=id,type,title,params,auto,decided_at,created_at&order=decided_at.desc&limit=10000").catch(() => []),
-    select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&occurred_at=gte." + f + "&occurred_at=lt." + t + "&select=occurred_at,metadata&order=occurred_at.desc&limit=5000").catch(() => []),
+    select(env, "team_actions", "status=eq.done&decided_at=gte." + f + "&decided_at=lt." + t + "&select=id,type,title,params,auto,decided_at,created_at&order=decided_at.desc&limit=10000").catch(miss([])),
+    select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&occurred_at=gte." + f + "&occurred_at=lt." + t + "&select=occurred_at,metadata&order=occurred_at.desc&limit=5000").catch(miss([])),
     cfg.custom ? Promise.resolve([]) : select(env, "team_usage", "created_at=gte." + f + "&created_at=lt." + t + "&select=cost_aud&limit=20000").catch(() => []),
     cfg.custom ? Promise.resolve([]) : select(env, "agent_demos", "created_at=gte." + f + "&created_at=lt." + t + "&select=business_name,created_at&limit=5000").catch(() => []),
     cfg.custom ? Promise.resolve({}) : select(env, "team_settings", "key=eq.owner_find&select=value&limit=1").then((r) => r?.[0]?.value || {}).catch(() => ({})),
@@ -86,7 +89,7 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
   const cost = Math.round((plan + ai) * 100) / 100, total = bookingValue + timeValue;
   ev.sort((a, b) => (b.value - a.value) || (Date.parse(b.at) - Date.parse(a.at)));
   return {
-    ok: true, period: { label: P.label, from: P.from, to: P.to, month_to_date: offset === 0 },
+    ok: true, partial, period: { label: P.label, from: P.from, to: P.to, month_to_date: offset === 0 },
     business: cfg.business, custom: cfg.custom,
     settings: { per_booking: cfg.per_booking, per_booking_source: cfg.per_booking_source, booking_unit: cfg.booking_unit, hourly_rate: cfg.hourly_rate, hourly_source: cfg.hourly_source, plan_aud: cfg.plan_aud, plan_source: cfg.plan_source },
     bookings: n.booking, booking_value: bookingValue, hours_saved: hours, time_value: timeValue, total_value: total,
@@ -107,12 +110,16 @@ function valueLine(v) {
   return "Command's work this month is worth about " + money(v.total) + " (" + (v.bookings ? v.bookings + " booking" + (v.bookings === 1 ? "" : "s") + (v.per_booking ? " worth " + money(v.booking_value) : "") + ", " : "") + v.hours + " hours of staff time)" + (v.cost ? " against " + money(v.cost) + " cost" + (v.roi ? ", about " + v.roi + "x" : "") : "") + ". Estimate.";
 }
 // The 1st of the month: last month's ledger as a report, and a Telegram message to the owner.
-async function valueMonthly(env, { force = false } = {}) {
-  const bn = brisbaneNow();
+async function valueMonthly(env, { force = false, when = new Date() } = {}) {
+  const bn = brisbaneNow(when);
   if (!force && (bn.date.slice(8) !== "01" || bn.hour < 8)) return CRON_NOT_DUE;
-  const st = (await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1").catch(() => []))?.[0]?.value || {};
-  const L = await valueLedger(env, { offset: -1 });
+  // v251 fail closed: if "already sent?" can't be read the job fails (and retries next hour) rather than sending a second report,
+  // and the save below never rebuilds the setting from {} (which would wipe the owner's per-booking value and hourly rate).
+  const st = (await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1"))?.[0]?.value || {};
+  const L = await valueLedger(env, { offset: -1, when });
   if (!force && st.sent === L.period.label) return CRON_NOT_DUE;
+  // v251 a month that couldn't be fully read is not reported (or marked sent) as if it were quiet: try again next hour.
+  if (L.partial) throw new Error("Value report waits: last month's work couldn't be read from the database");
   const money = (x) => "$" + Math.round(x || 0).toLocaleString("en-AU");
   if (!L.total_value && !L.lines.length) { await saveSetting(env, "value_ledger", { ...st, sent: L.period.label }).catch(() => {}); return { ok: true, empty: true }; }
   const rows = L.lines.map((l) => "• " + l.label + ": " + l.count + (l.booking_value ? " (" + money(l.booking_value) + ")" : ""));
@@ -141,7 +148,10 @@ async function valueMonthlyEmail(env, L, text) {
 async function valueRoute(p, m, body, env) {
   if (p === "/value" && m === "GET") return json(await valueLedger(env, { offset: body.month === "last" ? -1 : 0 }));
   if (p === "/value/settings" && m === "POST") {
-    const st = (await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1").catch(() => []))?.[0]?.value || {};
+    // v251 never save over values that couldn't be read (that would wipe the others and the "report sent" mark)
+    const cur = await select(env, "team_settings", "key=eq.value_ledger&select=value&limit=1").catch(() => null);
+    if (!cur) return json({ ok: false, error: "Couldn't read your current values, so nothing was changed. Try again in a minute." }, 503);
+    const st = cur?.[0]?.value || {};
     const num = (x, max) => { const t = String(x ?? "").replace(/[^0-9.]/g, ""); if (!/\d/.test(t)) return null; const v = Number(t); return v >= 0 && v <= max ? Math.round(v * 100) / 100 : null; };
     const next = { ...st };
     for (const [k, max] of [["per_booking", 1e6], ["hourly_rate", 1000], ["plan_aud", 1e5]]) if (body[k] != null && body[k] !== "") { const v = num(body[k], max); if (v == null) return json({ ok: false, error: "Enter a dollar amount." }, 400); next[k] = v; }
