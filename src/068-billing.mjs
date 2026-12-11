@@ -9,7 +9,7 @@ var BILLING_GRACE_DAYS = 7;
 function billingMoney(n) { return "$" + Number(n || 0).toLocaleString("en-AU", { maximumFractionDigits: 2 }); }
 function billingPublic(b) {
   if (!b) return null;
-  return { status: b.status || "waiting", link_url: b.link_url || null, monthly_aud: b.monthly_aud || 0, setup_aud: b.setup_aud || 0, paid_since: b.paid_since || null, overdue_since: b.overdue_since || null, paused: !!b.paused, pay_url: b.pay_url || null, created: b.created || null };
+  return { status: b.status || "waiting", link_url: b.link_url || null, monthly_aud: b.monthly_aud || 0, setup_aud: b.setup_aud || 0, paid_since: b.paid_since || null, overdue_since: b.overdue_since || null, paused: !!b.paused, pay_url: b.pay_url || null, created: b.created || null, push_waiting: Array.isArray(b.pushes) && b.pushes.length ? (b.push_error || "waiting") : null };
 }
 // Studio side: make the Stripe Payment Link for one client.
 async function billingSetup(env, it, items, body) {
@@ -26,10 +26,31 @@ async function billingSetup(env, it, items, body) {
   if (setupPrice) { p["line_items[1][price]"] = setupPrice.id; p["line_items[1][quantity]"] = 1; }
   const link = await req2(env, "POST", "/payment_links", p);
   const billing = { status: "waiting", link_url: link.url, link_id: link.id, price_id: price.id, setup_price_id: setupPrice ? setupPrice.id : null, monthly_aud: monthly, setup_aud: setup, created: new Date().toISOString() };
+  // v250 if their Command doesn't confirm the new plan now, the hourly billing check keeps trying until it does
+  const planErr = await billingSend(env, it, { path: "plan", body: { plan_aud: monthly } });
+  if (planErr) { billing.pushes = [{ path: "plan", body: { plan_aud: monthly } }]; billing.push_error = planErr; billing.push_tries = 1; }
   await secPut(env, "fleet", { items: items.map((x) => x.id === it.id ? { ...x, billing, plan_aud: monthly } : x) });
-  await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ plan_aud: monthly }) }).catch(() => null);
   await secLog(env, { actor: "Ty", action: "fleet_billing_link", summary: `Monthly billing link made for ${it.business}: ${billingMoney(monthly)}/month` + (setup ? ` plus ${billingMoney(setup)} setup` : "") });
   return { ok: true, billing: billingPublic(billing) };
+}
+// v250 Studio side: a change only counts as reaching a client's Command once it answers ok. Until then it waits in
+// b.pushes (oldest first, so the owner hears things in the right order) and the hourly check sends it again.
+var BILLING_MAX_PUSHES = 10;
+async function billingSend(env, it, p) {
+  const r = await fleetCall(env, it, p.path, { method: "POST", body: JSON.stringify(p.body) }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+  if (r && r.ok === true) return "";
+  return String((r && r.error) || ("HTTP " + (r && r.status))).slice(0, 120) || "no answer";
+}
+function billingQueue(b, path, body) { b.pushes = [...(Array.isArray(b.pushes) ? b.pushes : []), { path, body }].slice(-BILLING_MAX_PUSHES); }
+async function billingFlush(env, it, b) {
+  const q = Array.isArray(b.pushes) ? [...b.pushes] : [];
+  while (q.length) {
+    const e = await billingSend(env, it, q[0]);
+    if (e) { b.pushes = q; b.push_error = e; b.push_tries = (b.push_tries || 0) + 1; return e; }
+    q.shift();
+  }
+  delete b.pushes; delete b.push_error; delete b.push_tries;
+  return "";
 }
 // Studio side, hourly: read each client's subscription from Stripe and act on any change.
 async function billingTick(env) {
@@ -39,7 +60,7 @@ async function billingTick(env) {
   const items = await fleetList(env).catch(() => []);
   const todo = items.filter((x) => x.billing && x.billing.link_id && x.billing.status !== "stopped");
   if (!todo.length) return CRON_NOT_DUE;
-  const now = Date.now(), iso = new Date(now).toISOString(), out = [];
+  const now = Date.now(), iso = new Date(now).toISOString(), out = [], errs = [];
   const next = items.map((x) => ({ ...x }));
   for (const it0 of todo) {
     const it = next.find((x) => x.id === it0.id), b = { ...it.billing }, name = String(it.business || "").replace(/[<>&]/g, "");
@@ -47,46 +68,54 @@ async function billingTick(env) {
       if (!b.sub_id) {
         const s = await req2(env, "GET", "/checkout/sessions", { payment_link: b.link_id, limit: 10 });
         const done = (s.data || []).find((x) => x.status === "complete" && x.subscription);
-        if (!done) continue;
-        b.sub_id = done.subscription; b.customer = done.customer || null;
+        if (done) { b.sub_id = done.subscription; b.customer = done.customer || null; }
       }
-      const sub = await req2(env, "GET", "/subscriptions/" + encodeURIComponent(b.sub_id), { "expand[]": "latest_invoice" });
-      const st = String(sub.status || ""), pay = sub.latest_invoice && sub.latest_invoice.hosted_invoice_url || b.pay_url || null;
-      if (st === "active" || st === "trialing") {
-        if (b.status !== "paid") {
-          const wasPaused = !!b.paused;
-          b.status = "paid"; b.paid_since = b.paid_since && !b.overdue_since ? b.paid_since : iso; b.overdue_since = null; b.paused = false; b.pay_url = null;
-          await fleetCall(env, it, "billing", { method: "POST", body: JSON.stringify({ status: "paid", paused: false }) }).catch(() => null);
-          if (!b.welcomed) {
-            b.welcomed = iso;
-            await fleetCall(env, it, "trial", { method: "POST", body: JSON.stringify({ action: "convert" }) }).catch(() => null);
+      if (b.sub_id) {
+        const sub = await req2(env, "GET", "/subscriptions/" + encodeURIComponent(b.sub_id), { "expand[]": "latest_invoice" });
+        const st = String(sub.status || ""), pay = sub.latest_invoice && sub.latest_invoice.hosted_invoice_url || b.pay_url || null;
+        if (st === "active" || st === "trialing") {
+          if (b.status !== "paid") {
+            const wasPaused = !!b.paused;
+            b.status = "paid"; b.paid_since = b.paid_since && !b.overdue_since ? b.paid_since : iso; b.overdue_since = null; b.paused = false; b.pay_url = null;
+            billingQueue(b, "billing", { status: "paid", paused: false });
+            if (!b.welcomed) {
+              b.welcomed = iso;
+              billingQueue(b, "trial", { action: "convert" });
+            }
+            await notify(env, "💳 <b>" + name + " " + (wasPaused || b.was_overdue ? "has paid again" : "is now paying") + "</b>\n" + billingMoney(b.monthly_aud) + " a month through Stripe." + (wasPaused ? " Their background AI work is back on." : ""));
+            b.was_overdue = false;
+            out.push(name + ": paid");
           }
-          await notify(env, "💳 <b>" + name + " " + (wasPaused || b.was_overdue ? "has paid again" : "is now paying") + "</b>\n" + billingMoney(b.monthly_aud) + " a month through Stripe." + (wasPaused ? " Their background AI work is back on." : ""));
-          b.was_overdue = false;
-          out.push(name + ": paid");
-        }
-      } else if (["past_due", "unpaid", "incomplete", "canceled", "incomplete_expired", "paused"].includes(st)) {
-        const cancelled = st === "canceled" || st === "incomplete_expired";
-        if (b.status !== (cancelled ? "cancelled" : "overdue")) {
-          b.status = cancelled ? "cancelled" : "overdue"; b.overdue_since = b.overdue_since || iso; b.was_overdue = true; b.pay_url = cancelled ? null : pay;
-          await fleetCall(env, it, "billing", { method: "POST", body: JSON.stringify({ status: b.status, paused: !!b.paused, pay_url: b.pay_url, grace_days: BILLING_GRACE_DAYS }) }).catch(() => null);
-          await notify(env, (cancelled ? "🛑 <b>" + name + " has cancelled their Command plan</b>\n" : "⚠️ <b>" + name + "'s payment didn't go through</b>\nStripe will retry it, and their owner has been sent the pay-now link.\n") + "Their background AI work pauses in " + BILLING_GRACE_DAYS + " days unless it's sorted. Worth a call.");
-          out.push(name + ": " + b.status);
-        }
-        if (!b.paused && now - Date.parse(b.overdue_since) > BILLING_GRACE_DAYS * 864e5) {
-          b.paused = true;
-          await fleetCall(env, it, "billing", { method: "POST", body: JSON.stringify({ status: b.status, paused: true, pay_url: b.pay_url }) }).catch(() => null);
-          await notify(env, "🌙 <b>" + name + "'s background AI work is now paused</b>\n" + BILLING_GRACE_DAYS + " days without payment. Their chat, inbox and phone keep answering customers, nothing is deleted, and paying switches it straight back on.");
-          out.push(name + ": paused");
+        } else if (["past_due", "unpaid", "incomplete", "canceled", "incomplete_expired", "paused"].includes(st)) {
+          const cancelled = st === "canceled" || st === "incomplete_expired";
+          if (b.status !== (cancelled ? "cancelled" : "overdue")) {
+            b.status = cancelled ? "cancelled" : "overdue"; b.overdue_since = b.overdue_since || iso; b.was_overdue = true; b.pay_url = cancelled ? null : pay;
+            billingQueue(b, "billing", { status: b.status, paused: !!b.paused, pay_url: b.pay_url, grace_days: BILLING_GRACE_DAYS });
+            await notify(env, (cancelled ? "🛑 <b>" + name + " has cancelled their Command plan</b>\n" : "⚠️ <b>" + name + "'s payment didn't go through</b>\nStripe will retry it, and their owner has been sent the pay-now link.\n") + "Their background AI work pauses in " + BILLING_GRACE_DAYS + " days unless it's sorted. Worth a call.");
+            out.push(name + ": " + b.status);
+          }
+          if (!b.paused && now - Date.parse(b.overdue_since) > BILLING_GRACE_DAYS * 864e5) {
+            b.paused = true;
+            billingQueue(b, "billing", { status: b.status, paused: true, pay_url: b.pay_url });
+            await notify(env, "🌙 <b>" + name + "'s background AI work is now paused</b>\n" + BILLING_GRACE_DAYS + " days without payment. Their chat, inbox and phone keep answering customers, nothing is deleted, and paying switches it straight back on.");
+            out.push(name + ": paused");
+          }
         }
       }
+      delete b.last_error;
     } catch (e) {
+      // v250 a Stripe error for one client fails the hourly step (streak and alert), not just a note on the record
       b.last_error = String(e.message || e).slice(0, 160);
+      errs.push(name + ": Stripe " + b.last_error);
     }
+    // v250 anything waiting for their Command (this hour's change or an earlier one it never confirmed) is sent now
+    const pe = await billingFlush(env, it, b);
+    if (pe) errs.push(name + ": their Command didn't confirm the billing change (" + pe + "), trying again next hour");
     b.checked = iso;
     it.billing = b;
   }
   await secPut(env, "fleet", { items: next });
+  if (errs.length) return { error: errs.join("; ").slice(0, 400), changes: out };
   return out.length ? { changes: out } : CRON_NOT_DUE;
 }
 // Client side: Studio tells this Command its billing state over the sealed fleet link.

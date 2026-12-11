@@ -2,7 +2,7 @@
 import { strict as assert } from "node:assert";
 const src = (await import("node:fs")).readFileSync(new URL("../worker.mjs", import.meta.url), "utf8");
 const grab = (re) => { const m = src.match(re); assert.ok(m, String(re)); return m[0]; };
-const code = [/var BILLING_GRACE_DAYS = \d+;/, /function billingMoney\([\s\S]*?\n}/, /function billingPublic\([\s\S]*?\n}/, /async function billingSetup\([\s\S]*?\n}/, /async function billingTick\([\s\S]*?\n}/, /async function billingFleet\([\s\S]*?\n}/, /async function billingPaused\([\s\S]*?\n}/].map(grab).join("\n");
+const code = [/var BILLING_GRACE_DAYS = \d+;/, /function billingMoney\([\s\S]*?\n}/, /function billingPublic\([\s\S]*?\n}/, /async function billingSetup\([\s\S]*?\n}/, /var BILLING_MAX_PUSHES = \d+;/, /async function billingSend\([\s\S]*?\n}/, /function billingQueue\([^\n]*\n/, /async function billingFlush\([\s\S]*?\n}/, /async function billingTick\([\s\S]*?\n}/, /async function billingFleet\([\s\S]*?\n}/, /async function billingPaused\([\s\S]*?\n}/].map(grab).join("\n");
 const S = {}, calls = [], fleetCalls = [], tg = [], ownerTg = [], logs = [];
 let stripe = {}, custom = false, now = Date.parse("2026-12-10T00:00:00Z");
 const D = class extends Date { static now() { return now; } constructor(...a) { if (a.length) super(...a); else super(now); } };
