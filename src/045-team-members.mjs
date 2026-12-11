@@ -1116,9 +1116,70 @@ async function tyView(request, env, url) {
     if (url.searchParams.get("ty") === mark) return true;
     const c = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)sfty=([a-f0-9]{16})/);
     if (c && c[1] === mark) return true;
-    if (await secSession(request, env).catch(() => null)) return true;
+    if (await secSession(request, env).catch(() => null)) { tyIpNote(env, request); return true; }
+    if (await tyIpKnown(env, request)) return true;
   } catch {}
   return false;
+}
+// v247 Ty's own visits never count as "the business opened it", whichever way he gets there.
+// 1. The sign-in cookie is SameSite=Strict, so a tap on a demo link from Telegram, Messages or email arrives
+//    without it. Every signed-in visit to Command now also leaves the year-long Ty mark (sfty, Lax), which does
+//    travel with those taps, on that phone or computer.
+// 2. Any phone or computer Ty has used signed in during the last 30 days is remembered by its internet address
+//    (IPv6 by its /64), so a demo opened on his own Wi-Fi or phone counts as him even in a browser he never
+//    signed in on. Only addresses seen with a real sign-in are remembered.
+function tyIpOf(request) {
+  const ip = String(request.headers.get("CF-Connecting-IP") || "").trim().toLowerCase();
+  if (!ip) return "";
+  if (ip.includes(":")) return ip.split(":").slice(0, 4).join(":") + "::/64";
+  return ip;
+}
+var TY_IP_DAYS = 30;
+async function tyIps(env) {
+  const c = globalThis.__sfTyIps;
+  if (c && Date.now() - c.at < 5 * 6e4) return c.v;
+  const v = (await secGet(env, "ty_ips").catch(() => null)) || {};
+  globalThis.__sfTyIps = { at: Date.now(), v };
+  return v;
+}
+async function tyIpKnown(env, request) {
+  const ip = tyIpOf(request);
+  if (!ip) return false;
+  const t = (await tyIps(env))[ip];
+  return !!t && Date.now() - t < TY_IP_DAYS * 864e5;
+}
+function tyIpNote(env, request) {
+  const ip = tyIpOf(request);
+  if (!ip) return;
+  const seen = globalThis.__sfTyIpSeen || (globalThis.__sfTyIpSeen = {});
+  if (seen[ip] && Date.now() - seen[ip] < 6 * 36e5) return;
+  seen[ip] = Date.now();
+  const work = (async () => {
+    const v = { ...((await secGet(env, "ty_ips").catch(() => null)) || {}) };
+    v[ip] = Date.now();
+    for (const k of Object.keys(v)) if (Date.now() - v[k] > TY_IP_DAYS * 864e5) delete v[k];
+    const keep = Object.entries(v).sort((a, b) => b[1] - a[1]).slice(0, 40);
+    await secPut(env, "ty_ips", Object.fromEntries(keep));
+    globalThis.__sfTyIps = null;
+  })().catch(() => {});
+  (globalThis.__sfTyWait || []).push(work);
+}
+// After any request: a signed-in visitor without the Ty mark gets it, and their address is remembered.
+async function tyRemember(request, env, ctx, res) {
+  try {
+    if (!res || res.status === 101 || !/(?:^|;\s*)sfcs=/.test(request.headers.get("Cookie") || "")) return res;
+    const mark = globalThis.__sfTyMark || await tyMark(env);
+    const has = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)sfty=([a-f0-9]{16})/);
+    const wait = globalThis.__sfTyWait = [];
+    const ok = await secSession(request, env).catch(() => null);
+    if (!ok) return res;
+    tyIpNote(env, request);
+    if (wait.length && ctx?.waitUntil) for (const w of wait) ctx.waitUntil(w);
+    if (has && has[1] === mark) return res;
+    const out = new Response(res.body, res);
+    out.headers.append("Set-Cookie", "sfty=" + mark + "; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax");
+    return out;
+  } catch { return res; } finally { globalThis.__sfTyWait = null; }
 }
 async function tyCookieHeader(env, url) {
   const p = url.searchParams.get("ty");
@@ -1246,6 +1307,6 @@ export default {
     globalThis.__SF_TRANSCRIBE = env.TRANSCRIBE_MODEL || "";
     if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
     if (await sfRateLimited(request).catch(() => false)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "Too many requests. Please wait a few minutes and try again." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "600" } }), request);
-    return sfHarden(await SF_APP.fetch(request, env, ctx), request);
+    return await tyRemember(request, env, ctx, sfHarden(await SF_APP.fetch(request, env, ctx), request));
   }
 };
