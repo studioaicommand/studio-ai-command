@@ -534,8 +534,18 @@ function instRewriteOut(t, i) {
   return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g, i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first)
     .replace(/\b(I'm|I am|from|it's|It's|Cheers,?|Thanks,?|Regards,?|— |<br>|\n)(\s*)Ty\b(?!['’]s)/g, (m, a, sp) => a + sp + i.owner_first);
 }
+// v257 a client's place for "(Brisbane)" in Studio-written prompts: the location the owner gave, else the city of
+// the client's own time zone (Australia/Sydney -> Sydney). Studio's own Command is never rewritten.
+function instPlace(i) {
+  const loc = String(i?.location || "").trim();
+  if (loc) return loc.slice(0, 60);
+  return String(i?.timezone || "Australia/Sydney").split("/").pop().replace(/_/g, " ");
+}
 function instRewrite(t, i) {
-  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g, i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
+  const place = instPlace(i);
+  t = String(t).replace(/Studio Flow (&|&amp;|and) Systems \(Brisbane\)/g, () => i.business_name + (place ? " (" + place + ")" : ""))
+    .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team").replace(/\bhis AI assistant\b/g, "the AI assistant");
+  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
 }
 function instBanner(i) {
   return `THIS COMMAND BELONGS TO ${i.business_name}${i.industry ? " (" + i.industry + ")" : ""}${i.location ? ", " + i.location : ""}. Owner: ${i.owner_name || i.owner_first}. You are ${i.product_name}, working only for ${i.business_name}${i.website ? " (" + i.website + ")" : ""}. Older instructions may describe an AI agency's own sales work (selling AI receptionists, websites, audits or demos to clinics): that is NOT this business. Never offer or mention those services; apply the same skills to ${i.business_name}'s own customers, enquiries, bookings, reviews and growth. This AI system is included in ${i.business_name}'s plan: never state, estimate or report what the AI, tokens or this software cost to run, and never count AI spend as one of their business costs. If asked, say AI usage is included in their plan.${i.booking_link ? " Their booking link: " + i.booking_link + "." : ""}\n\n`;

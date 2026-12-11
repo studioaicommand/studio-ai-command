@@ -639,6 +639,12 @@ var CMD_BETA_TOOLS = [{ type: "web_fetch_20250910", name: "web_fetch", max_uses:
 function cmdNoBeta(b) { return { ...b, tools: (b.tools || []).filter((t) => !CMD_BETA_TOOLS.some((x) => x.name === t.name)) }; }
 var CMD_WORKSTYLE = "\n\nHOW YOU WORK: For a job with more than two steps, start your reply with a one-line plan (\"Plan: 1) … 2) … 3) …\") then do it. Look things up rather than guessing: web_search to find, web_fetch to read a page in full, code_execution for any sum, percentage, table or data file (never do maths in your head). Check your numbers against the tool results before you answer. If something didn't work, say so plainly.";
 var CMD_AGENT_STYLE = "\nYou can also: work_in_background for long jobs, schedule_task for later or repeating jobs, research_in_parallel for several questions at once, playbooks (use_playbook before a recurring kind of job; save_playbook when Ty explains how he wants one done), and publish_report to give Ty a private link to a long report. You can also use Ty's Mac (use_my_mac) when a job truly needs his computer, such as a desktop app or a site with no connection; it's slow, so prefer the connections you have. Ty OKs each Mac job on Telegram.";
+// v257 Command's web search looks from the client's own city and time zone (Brisbane on Studio's own Command)
+async function cmdSearchLoc(env) {
+  const tz = await localTz(env).catch(() => "Australia/Brisbane");
+  const country = /^Australia\//.test(tz) ? "AU" : tz === "Pacific/Auckland" || tz === "Pacific/Chatham" ? "NZ" : null;
+  return { type: "approximate", ...(country ? { country } : {}), city: tzPlace(tz), timezone: tz };
+}
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
@@ -649,7 +655,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   const fnTools = allTools.map(toClaude);
   if (fnTools.length) fnTools[fnTools.length - 1] = { ...fnTools[fnTools.length - 1], cache_control: cmdCacheCtl(true) };
   if (agent) for (const t of agToolDefs()) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
-  const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: { type: "approximate", country: "AU", city: "Brisbane", timezone: "Australia/Brisbane" } }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
+  const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
   const messages = [];
   for (const m of history.slice(-20)) {
     if (!["user", "assistant"].includes(m.role) || typeof m.content !== "string" || !m.content.trim()) continue;
