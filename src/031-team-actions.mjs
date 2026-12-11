@@ -77,7 +77,8 @@ async function execute(env, type, p) {
       if (!st || st < Date.now()) throw new Error("The new time must be a valid time in the future.");
       const mins = Math.min(240, Math.max(10, Number(p.duration_minutes) || 30));
       await req(env, "PUT", `/calendars/events/appointments/${p.appointment_id}`, { startTime: new Date(st).toISOString(), endTime: new Date(st + mins * 6e4).toISOString() }, "2021-04-15");
-      return { ok: true, note: "Appointment moved to " + fmtBne(p.new_start) + "." };
+      const tz255 = await localTz(env);
+      return { ok: true, note: "Appointment moved to " + fmtBne(p.new_start, tz255) + (tz255 === "Australia/Brisbane" ? "" : " (" + tzPlace(tz255) + " time)") + "." };
     }
     case "ghl_appointment_book":
       return crmBook(env, p);

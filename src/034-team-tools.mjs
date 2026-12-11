@@ -384,7 +384,7 @@ var TOOL_DEFS = {
     description: "Propose CANCELLING a GHL calendar appointment (find it first with ghl_list_appointments). Nothing changes until Ty approves. GHL may email the contact about the cancellation.",
     input_schema: {
       type: "object",
-      properties: { appointment_id: { type: "string" }, contact_name: contactName, when: { type: "string", description: "When the appointment is, in Brisbane time, as Ty would say it (e.g. Thu 5 Nov 8:00am)." }, calendar: { type: "string" }, reason },
+      properties: { appointment_id: { type: "string" }, contact_name: contactName, when: { type: "string", description: "When the appointment is, in the business's own time zone (the one on your clock line), as Ty would say it (e.g. Thu 5 Nov 8:00am)." }, calendar: { type: "string" }, reason },
       required: ["appointment_id", "when", "reason"]
     }
   },
@@ -392,7 +392,7 @@ var TOOL_DEFS = {
     description: "Propose MOVING a GHL appointment to a new time (find it first with ghl_list_appointments; agree the new time with Ty). GHL checks the new time is free. Nothing changes until Ty approves.",
     input_schema: {
       type: "object",
-      properties: { appointment_id: { type: "string" }, contact_name: contactName, when: { type: "string", description: "Current time, Brisbane." }, new_start: { type: "string", description: "New start as ISO 8601 with offset, e.g. 2026-11-06T09:00:00+10:00" }, duration_minutes: { type: "integer", default: 30 }, reason },
+      properties: { appointment_id: { type: "string" }, contact_name: contactName, when: { type: "string", description: "The appointment's current time, in the business's own time zone." }, new_start: { type: "string", description: "New start as ISO 8601 with the business's own UTC offset, e.g. 2026-11-06T09:00:00+10:00" }, duration_minutes: { type: "integer", default: 30 }, reason },
       required: ["appointment_id", "new_start", "reason"]
     }
   },
@@ -494,13 +494,13 @@ Object.assign(TOOL_DEFS, {
     input_schema: { type: "object", properties: {} }
   },
   ghl_free_slots: {
-    description: "Free appointment times on one calendar for the coming days. Times come back in Brisbane time and in the person's own time zone.",
+    description: "Free appointment times on one calendar for the coming days. Times come back in the business's own time zone and in the person's own time zone.",
     input_schema: {
       type: "object",
       properties: {
         calendar_id: { type: "string" },
         days: { type: "integer", description: "How many days ahead to look (1 to 21, default 7)." },
-        timezone: { type: "string", description: "The person's time zone, e.g. Australia/Sydney. Default Australia/Brisbane." }
+        timezone: { type: "string", description: "The person's time zone, e.g. Australia/Sydney. Default: the business's own time zone." }
       },
       required: ["calendar_id"]
     }
@@ -586,12 +586,16 @@ async function crmTool(env, name, i, dept) {
     return { calendars: (d.calendars || []).filter((c) => c.isActive !== false).map((c) => ({ id: c.id, name: c.name, minutes: c.slotDurationUnit === "hours" ? (+c.slotDuration || 0) * 60 : +c.slotDuration || null })) };
   }
   if (name === "ghl_free_slots") {
-    const tz = /^[A-Za-z]+\/[A-Za-z_]+$/.test(String(i.timezone || "")) ? i.timezone : "Australia/Brisbane";
+    // v255 a client's slots come back in the client's own time zone (Studio's stay Brisbane), and the caller's zone
+    // defaults to the business's own
+    const btz = await localTz(env);
+    const tz = /^[A-Za-z]+\/[A-Za-z_]+$/.test(String(i.timezone || "")) && tzValid(i.timezone) ? i.timezone : btz;
     const days = clamp(i.days, 1, 21, 7), from = Date.now();
-    const d = await req(env, "GET", `/calendars/${encodeURIComponent(i.calendar_id)}/free-slots?${q({ startDate: from, endDate: from + days * 864e5, timezone: "Australia/Brisbane" })}`, void 0, "2021-04-15");
+    const d = await req(env, "GET", `/calendars/${encodeURIComponent(i.calendar_id)}/free-slots?${q({ startDate: from, endDate: from + days * 864e5, timezone: btz })}`, void 0, "2021-04-15");
     const out = [];
     for (const v of Object.values(d || {})) if (v && Array.isArray(v.slots)) for (const sl of v.slots) { const t = Date.parse(sl); if (t > Date.now() + 36e5) out.push(sl); }
     const slots = [...new Set(out)].sort((a, b) => Date.parse(a) - Date.parse(b)).slice(0, 30);
+    if (btz !== "Australia/Brisbane") return { business_time_zone: btz, timezone: tz, slots: slots.map((s) => ({ start: s, business_time: crmTime(s, btz), their_time: tz === btz ? void 0 : crmTime(s, tz) })), note: slots.length ? "Offer two of these (business_time is " + tzPlace(btz) + " time). Use the exact start value when booking." : "No free times in that window." };
     return { timezone: tz, slots: slots.map((s) => ({ start: s, brisbane: crmTime(s, "Australia/Brisbane"), their_time: tz === "Australia/Brisbane" ? void 0 : crmTime(s, tz) })), note: slots.length ? "Offer two of these. Use the exact start value when booking." : "No free times in that window." };
   }
   if (name === "ghl_create_opportunity") {
@@ -615,7 +619,8 @@ async function crmBook(env, p) {
   if (!/^[A-Za-z0-9_-]{2,64}$/.test(String(p.contact_id || "")) || !/^[A-Za-z0-9_-]{2,64}$/.test(String(p.calendar_id || ""))) throw new Error("Missing contact or calendar.");
   const st = Date.parse(p.start || "");
   if (!st || st < Date.now() + 15 * 6e4) throw new Error("That time has passed. Check fresh times.");
-  const free = await req(env, "GET", `/calendars/${encodeURIComponent(p.calendar_id)}/free-slots?${q({ startDate: st - 36e5, endDate: st + 36e5, timezone: "Australia/Brisbane" })}`, void 0, "2021-04-15").catch(() => null);
+  const btz = await localTz(env);
+  const free = await req(env, "GET", `/calendars/${encodeURIComponent(p.calendar_id)}/free-slots?${q({ startDate: st - 36e5, endDate: st + 36e5, timezone: btz })}`, void 0, "2021-04-15").catch(() => null);
   if (free) {
     const all = [];
     for (const v of Object.values(free)) if (v && Array.isArray(v.slots)) for (const sl of v.slots) all.push(Date.parse(sl));
@@ -626,7 +631,7 @@ async function crmBook(env, p) {
   const id = d?.id || d?.appointment?.id || d?.event?.id;
   if (!id) throw new Error("The calendar didn't confirm the booking.");
   if (p.notes) await addNote(env, p.contact_id, "Booked by Studio AI: " + String(p.notes).slice(0, 2e3)).catch(() => {});
-  return { ok: true, note: "Booked for " + fmtBne(new Date(st).toISOString()) + " (Brisbane time).", appointment_id: id };
+  return { ok: true, note: "Booked for " + fmtBne(new Date(st).toISOString(), btz) + " (" + tzPlace(btz) + " time).", appointment_id: id };
 }
 
 // v45 Phone AI: every AI phone call (GHL Voice AI) lands in Command: Inbox, Telegram alert, cost and reports.
@@ -3851,13 +3856,13 @@ function actionTitle(type, p) {
     case "ghl_appointment_cancel":
       return `Cancel appointment${who ? " with " + who : ""}${p.when ? " (" + p.when + ")" : ""}`;
     case "ghl_appointment_move":
-      return `Move appointment${who ? " with " + who : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start)}`;
+      return `Move appointment${who ? " with " + who : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start, p.biz_tz)}`;
     case "ghl_contact_archive":
       return `Clear ${who || "contact"} from the pipeline${p.is_test ? " (test contact)" : ""}`;
     case "ghl_contact_delete":
       return `PERMANENTLY delete contact ${who || p.contact_id}${p.contact_email ? " (" + p.contact_email + ")" : ""}`;
     case "ghl_appointment_book":
-      return `Book ${who || "contact"} into ${p.calendar_name || "the calendar"} at ${fmtBne(p.start)}`;
+      return `Book ${who || "contact"} into ${p.calendar_name || "the calendar"} at ${fmtBne(p.start, p.biz_tz)}`;
     case "leak_test":
       return `Live leak test: ${p.business_name || "prospect"} by ${p.channel === "sms" ? "SMS" : "email"}`;
     case "team_rule":
@@ -3902,6 +3907,9 @@ async function runTool(name, input, ctx) {
   if (ACTION_TYPES[name]) {
     const type = ACTION_TYPES[name];
     const { reason: why, ...params } = input;
+    // v255 appointment cards show times in the client's own time zone (the zone is kept on the card, never taken
+    // from the AI); Studio's cards stay Brisbane and carry nothing new
+    if (/^ghl_appointment_/.test(type)) { delete params.biz_tz; const tz255 = await localTz(env); if (tz255 !== "Australia/Brisbane") params.biz_tz = tz255; }
     if (["outreach_email", "ghl_email", "campaign_enrol"].includes(type)) {
       if (!params.contact_name && params.prospect_id) {
         const [pr] = await select(env,"agent_prospects","id=eq."+enc(params.prospect_id)+"&select=decision_maker&limit=1");

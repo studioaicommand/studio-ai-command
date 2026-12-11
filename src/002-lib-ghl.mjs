@@ -27,7 +27,8 @@ __export(ghl_exports, {
   upsertContact: () => upsertContact,
   upsertFields: () => upsertFields
 });
-var fmtBne = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : String(iso || "?"); };
+// v255 optional tz: a client's own time zone (from localTz), Brisbane when none or not a real zone
+var fmtBne = (iso, tz) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleString("en-AU", { timeZone: tz && typeof tzValid === "function" && tzValid(tz) ? tz : "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : String(iso || "?"); };
 var GHL = "https://services.leadconnectorhq.com";
 // v215: every GoHighLevel call has a time limit, and short-lived trouble is retried (SHOULD 5b).
 // A 429 means GHL turned the request away (nothing was done), so any call is retried up to twice,
