@@ -2029,7 +2029,7 @@ function personaBlock(cfg, mode = "text") {
 var awayActive = (cfg) => !!(cfg?.away?.until && Date.parse(cfg.away.until) > Date.now());
 // Text to speech (OpenAI), returned as OGG/Opus so Telegram plays it as a voice note.
 async function ttsOgg(env, text, voice, instructions) {
-  if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY isn't set.");
+  if (!env.OPENAI_API_KEY) throw reqErr("OPENAI_API_KEY isn't set.", 503);
   const r = await fetch("https://api.openai.com/v1/audio/speech", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: env.TTS_MODEL || "gpt-4o-mini-tts", voice, input: String(text).slice(0, 3800), instructions, response_format: "opus" }), signal: AbortSignal.timeout(6e4) });
   if (r.headers.get("x-sf-ai") === "limit") throw new Error(METER_LIMIT_MSG);
   if (!r.ok) {

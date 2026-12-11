@@ -35,7 +35,7 @@ async function wsdAsk(env, u, tier, body, toolName, nudge) {
     if (data.stop_reason === "pause_turn") continue;
     convo.push({ role: "user", content: [{ type: "text", text: nudge || `Now call ${toolName} with what you have.` }] });
   }
-  throw new Error("The AI didn't return a result. Try again.");
+  throw reqErr("The AI didn't return a result. Try again.", 502);
 }
 // ── Reading a website's look: images, logo, colours, fonts ──
 async function wsdLook(env, website) {

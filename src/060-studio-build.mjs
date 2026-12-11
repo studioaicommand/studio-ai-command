@@ -47,7 +47,7 @@ function sbFacts(kb) { return Object.entries(kb || {}).filter(([k, v]) => v && !
 // Step 1: research and brief (about a minute). Saves a draft the build step picks up.
 async function sbStart(env, { website, name, industry, area, direction, lead_id, reuse_demo } = {}) {
   website = String(website || "").trim();
-  if (!website && !name) throw new Error("Give their website, or the business name and area.");
+  if (!website && !name) throw reqErr("Give their website, or the business name and area.");
   const u = wsdUsage();
   const v = "other";
   const [demo, look, scan] = await Promise.all([

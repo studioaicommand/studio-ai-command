@@ -20,6 +20,9 @@ function cors2(request, env) {
     Vary: "Origin"
   };
 }
+// v249 (NICE 9): a request mistake or a missing setting answers with its own status (400, 404, 409, 502, 503)
+// instead of a 500 "server error"; only real faults (500 and 5xx upstream) go into the console's error list.
+function reqErr(message, status = 400) { const e = new Error(message); e.httpStatus = status; return e; }
 async function teamApi(request, env, url, ctx) {
   const c = cors2(request, env);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: c });
@@ -28,10 +31,12 @@ async function teamApi(request, env, url, ctx) {
     return json({ ok: false, error: "The executive team needs ANTHROPIC_API_KEY in Cloudflare (Settings \u2192 Variables and Secrets)." }, 503, c);
   }
   let res = await route2(request, env, url, ctx).catch(async (e) => {
+    const st = Number(e && e.httpStatus);
+    if ((st >= 400 && st < 500) || st === 503) return json({ ok: false, error: e.message }, st);
     console.error("team api:", e.message);
     // v156 keep the last 20 server errors (path and message only, no data) so Studio's console can see them
     try { const prev = (await secGet(env, "api_errors").catch(() => null)) || {}; await secPut(env, "api_errors", { recent: [{ at: new Date().toISOString(), path: url.pathname.slice(0, 80), error: String(e && e.message || e).slice(0, 160) }, ...(prev.recent || [])].slice(0, 20) }); } catch {}
-    return json({ ok: false, error: e.message }, 500);
+    return json({ ok: false, error: e.message }, st >= 500 && st < 600 ? st : 500);
   });
   // v246 a few routes (biz-updates v237, locations v240) answer with a plain object; Cloudflare refuses anything
   // that isn't a Response, so those screens failed live. Wrap any plain answer as JSON here, for every route.
