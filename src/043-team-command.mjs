@@ -224,7 +224,8 @@ async function commandSnapshot(env) {
   ]);
   const b = briefing[0];
   return {
-    now_brisbane: (/* @__PURE__ */ new Date()).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }),
+    // v254 a client's Command sees the time in the client's own time zone (Studio's keeps now_brisbane)
+    ...await (async () => { const tz = await localTz(env), now = (/* @__PURE__ */ new Date()).toLocaleString("en-AU", { timeZone: tz, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }); return tz === "Australia/Brisbane" ? { now_brisbane: now } : { now_local: now, time_zone: tz }; })(),
     mission: mission && mission.connected ? {
       target: mission.target,
       month_to_date: mission.revenue_month_to_date,

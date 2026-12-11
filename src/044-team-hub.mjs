@@ -240,9 +240,9 @@ async function teamScheduled(event, env) {
 // done for you today, waiting on you, team status, pipeline, a short feed). Every part is optional: a copy without
 // Stripe, GHL calendars or outreach simply leaves that part out.
 async function ceoHome(env) {
-  const t = brisbaneNow();
-  const b = new Date(Date.now() + 10 * 36e5); b.setUTCHours(0, 0, 0, 0);
-  const dayStart = new Date(b.getTime() - 10 * 36e5).toISOString();
+  // v254 a client's greeting and "done today" follow the client's own time zone (Studio's stay on Brisbane)
+  const tz254 = await localTz(env), t = zoneNow(tz254);
+  const dayStart = new Date(zoneDayStart(tz254, t.date)).toISOString();
   const settings = await getSettings(env).catch(() => ({}));
   const [mission, goal, P, Dm, pend, aud, usage] = await Promise.all([
     computeMission(env, settings).catch(() => null),

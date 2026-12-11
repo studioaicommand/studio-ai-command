@@ -177,7 +177,7 @@ async function cronNotify(env) {
     }
     if (st.seen_events && fresh.length) {
       for (const e of fresh.slice(0, 5)) await notify(env, `\u{1F4C5} <b>New booking: ${e.title || "a call"}</b>
-${e.cal} \xB7 ${new Date(e.startTime).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+${e.cal} \xB7 ${new Date(e.startTime).toLocaleString("en-AU", { timeZone: inst253 && inst253.custom ? (tzValid(inst253.timezone) ? inst253.timezone : CLIENT_TZ_DEFAULT) : "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
 I'll prep a call brief before it starts.`, { urgent: true, settings });
     }
     next.seen_events = [...seen].slice(-300);

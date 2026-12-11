@@ -238,4 +238,13 @@ function zoneDayStart(tz, date) {
   return t;
 }
 function zoneAddDays(date, n) { return new Date(Date.parse(date + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10); }
+// v254 the time zone every client-facing time uses: the client's own on a client copy (Australia/Sydney when none is
+// set, or when the profile can't be read on a client's worker), Brisbane on Studio's own Command.
+async function localTz(env) {
+  const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  if (i) return i.custom ? (tzValid(i.timezone) ? i.timezone : CLIENT_TZ_DEFAULT) : "Australia/Brisbane";
+  return env && env.FLEET_TOKEN && !(typeof sfStudioHost === "function" && sfStudioHost(env)) ? CLIENT_TZ_DEFAULT : "Australia/Brisbane";
+}
+// "Australia/Sydney" -> "Sydney"
+function tzPlace(tz) { return String(tz || "Australia/Brisbane").split("/").pop().replace(/_/g, " "); }
 

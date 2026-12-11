@@ -246,8 +246,8 @@ async function memoryBlock(env, scope = "", query = "") {
     return "(memory unavailable)";
   }
 }
-function systemFor(dept, memory, depth, charter = "") {
-  const today = (/* @__PURE__ */ new Date()).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+function systemFor(dept, memory, depth, charter = "", tz = "Australia/Brisbane") {
+  const today = (/* @__PURE__ */ new Date()).toLocaleString("en-AU", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
   const stable = `You are the ${dept.name} of Studio Flow & Systems, part of the AI executive team inside Studio AI Intelligence.
 You work for the owner. You are an AI agent, and you say so if asked.
 LEARNING: The owner hates repeating themselves. Follow the rulebook and memory below in everything. If they don't answer something you need and a wrong guess could matter, ask the owner ONE short question; the answer is saved for the whole team, so the same question is never asked twice.
@@ -278,7 +278,7 @@ ${typeof teamContract === "function" ? teamContract(dept.id) : ""}
   const dynamic = `=== TEAM MEMORY (facts and decisions the owner has given) ===
 ${memory}
 
-Now: ${today} (Brisbane).${depth > 0 ? "\nYou were consulted by another department head: answer them directly and concisely." : ""}`;
+Now: ${today} (${tz === "Australia/Brisbane" ? "Brisbane" : tzPlace(tz) + " time, the business's own time zone: use it for today, tomorrow and any time you quote"}).${depth > 0 ? "\nYou were consulted by another department head: answer them directly and concisely." : ""}`;
   return [
     { type: "text", text: stable, cache_control: { type: "ephemeral" } },
     { type: "text", text: dynamic }
@@ -297,7 +297,7 @@ async function runAgent(env, deptId, { messages, depth = 0, threadId = null, run
   if (!run.settings) run.settings = await getSettings(env);
   const res86 = ["head_of_marketing", "head_of_sales", "chief_of_staff"].includes(deptId) ? dmResultsText(dmResults((await dmLoad(env).catch(() => ({ items: [] }))).items)) : "";
   const exQ84 = (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })();
-  const system = systemFor(dept, res86 + (await examplesBlock(env, { dept: deptId, scopes: BRAIN_SCOPE_MAP[deptId] || [], query: exQ84 })) + (await memoryBlock(env, deptId, (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })())) + await missionBlock(env).catch(() => "") + await perfBlock(env, deptId).catch(() => "") + specialistBlock(deptId, specialist), depth, charterOf(run.settings));
+  const system = systemFor(dept, res86 + (await examplesBlock(env, { dept: deptId, scopes: BRAIN_SCOPE_MAP[deptId] || [], query: exQ84 })) + (await memoryBlock(env, deptId, (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })())) + await missionBlock(env).catch(() => "") + await perfBlock(env, deptId).catch(() => "") + specialistBlock(deptId, specialist), depth, charterOf(run.settings), await localTz(env));
   if (!run.tier) run.tier = await planTier(env).catch(() => "core");
   if ((await instGet(env).catch(() => ({}))).custom) instSpecSwap();
   const tools = toolsFor(env, dept, depth).concat(specialist ? [] : specTool(dept, depth, run.tier));
