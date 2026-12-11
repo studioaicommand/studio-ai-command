@@ -41,6 +41,7 @@ var LABEL = Object.fromEntries(ALL_V.map((v) => [v, OUTREACH[v].label]));
 var CITIES = ["Brisbane", "Gold Coast", "Sydney", "Sunshine Coast", "Melbourne", "Perth", "Adelaide", "Newcastle", "Canberra"];
 var OFF_TARGET = /plumb|electric|roof|build|construct|carpent|landscap|pest|clean|concret|paint|tiling|fencing|mechanic|real estate|property|law|account/i;
 var BATCH = 5;
+var HUNT_SCAN_MS = 70e3;
 var now2 = () => (/* @__PURE__ */ new Date()).toISOString();
 var domainOf = (u) => {
   try {
@@ -341,7 +342,15 @@ async function huntStep(env, id) {
   const su = wsdUsage();
   await Promise.all(batch.map(async (c) => {
     try {
-      const { rep, leak } = await leakScan({ env, url: c.website, vertical: c.vertical, google_rating: c.google_rating, google_reviews: c.google_reviews });
+      // v243 a website that takes over 70 seconds to scan waits for the next step; after 2 slow tries it's skipped
+      let slow; const scan = await Promise.race([leakScan({ env, url: c.website, vertical: c.vertical, google_rating: c.google_rating, google_reviews: c.google_reviews }), new Promise((r) => { slow = setTimeout(() => r(null), HUNT_SCAN_MS); })]);
+      clearTimeout(slow);
+      if (!scan) {
+        c.slow = (c.slow || 0) + 1;
+        if (c.slow >= 2) { c.state = "skipped"; job.results.skipped.push({ name: c.business_name, why: "website too slow to check" }); }
+        return;
+      }
+      const { rep, leak } = scan;
       if (leak.signals) {
         if (!c.locations && leak.signals.locations) c.locations = leak.signals.locations;
         if (!c.practitioners && leak.signals.practitioners) c.practitioners = leak.signals.practitioners;
@@ -619,10 +628,10 @@ async function startGiven(env, { given, vertical, city, pitch, note } = {}) {
 }
 async function continueHunts(env, batches = 2) {
   const running = (await jobs(env)).filter((j) => j.status === "running" && Date.now() - Date.parse(j.updated_at || 0) > 3e5);
-  // v208 The hourly run gives this job 4 minutes. The old 8-minute budget only stopped the inner loop, so with
-  // several hunts open (40 a day) it ran past the limit every hour. Start a new step only with 2.5 minutes used
-  // at most, oldest hunt first; whatever is left carries on next hour.
-  const t0 = Date.now(), budget = 150e3;
+  // v208 The hourly run gives this job a fixed time. Oldest hunt first; whatever is left carries on next hour.
+  // v243 One step can take up to about 3 minutes (scans capped at 70s, then writing the emails), so a new step
+  // only starts in the first 45 seconds, and the hourly run gives this job 6 minutes.
+  const t0 = Date.now(), budget = 45e3;
   running.sort((a, b) => Date.parse(a.updated_at || 0) - Date.parse(b.updated_at || 0));
   jobs: for (const j of running) for (let i = 0; i < batches; i++) {
     if (Date.now() - t0 > budget) break jobs;

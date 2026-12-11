@@ -137,7 +137,13 @@ var host = (u) => {
 };
 var short = (u) => String(u || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") || "homepage";
 var rendererReady = (env) => !!(env.BROWSER || env.CF_BROWSER_TOKEN);
+// v243 a rendered page gets 35 seconds at most (a busy browser service used to hold a hunt step for minutes)
+var RENDER_MS = 35e3;
 async function renderPage(env, url) {
+  let timer; const cap = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("Browser rendering took too long")), RENDER_MS); });
+  try { return await Promise.race([renderPage0(env, url), cap]); } finally { clearTimeout(timer); }
+}
+async function renderPage0(env, url) {
   const body = { url, gotoOptions: { waitUntil: "networkidle2", timeout: 25e3 }, rejectResourceTypes: ["image", "media", "font"], userAgent: UA2 };
   if (env.BROWSER && typeof env.BROWSER.quickAction === "function") {
     const r = await env.BROWSER.quickAction("content", body);
@@ -149,7 +155,7 @@ async function renderPage(env, url) {
   const acct = env.CF_ACCOUNT_ID || ACCOUNT;
   let last = "";
   for (const path of ["browser-run", "browser-rendering"]) {
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/${path}/content`, { method: "POST", headers: { Authorization: `Bearer ${env.CF_BROWSER_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(45e3) });
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/${path}/content`, { signal: AbortSignal.timeout(RENDER_MS), method: "POST", headers: { Authorization: `Bearer ${env.CF_BROWSER_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(45e3) });
     if (r.status === 404) {
       last = "404";
       continue;
