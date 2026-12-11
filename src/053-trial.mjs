@@ -43,7 +43,7 @@ async function trialFleet(env, b) {
     const t = { status: "active", start: start.toISOString(), end: new Date(start.getTime() + days * 864e5).toISOString(), days, offer, convert_url: b.convert_url || null, reminded: {}, at: now.toISOString() };
     await secPut(env, "trial", t);
     await secLog(env, { actor: "Studio Flow", action: "trial_started", summary: `Free trial started: ${days} days, ends ${t.end.slice(0, 10)}. Then ${trialOfferText(offer)}` });
-    await secTg(env, "🎁 <b>Your " + memEsc(i.product_name || "Command") + " free trial has started</b>\n" + days + " days, until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "Australia/Brisbane" }) + ". Everything is switched on. Your AI team asks before it sends anything.").catch(() => {});
+    await secTg(env, "🎁 <b>Your " + memEsc(i.product_name || "Command") + " free trial has started</b>\n" + days + " days, until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: await localTz(env) }) + ". Everything is switched on. Your AI team asks before it sends anything.").catch(() => {});
     return { ok: true, trial: trialClean(t) };
   }
   if (cur.status === "none") return { ok: false, error: "There's no trial on this Command." };
@@ -54,7 +54,7 @@ async function trialFleet(env, b) {
     const t = { ...raw, status: "active", end: new Date(base + add * 864e5).toISOString(), reminded: {} };
     await secPut(env, "trial", t);
     await secLog(env, { actor: "Studio Flow", action: "trial_extended", summary: `Free trial extended by ${add} days, now ends ${t.end.slice(0, 10)}` });
-    await secTg(env, "🎁 <b>Your free trial has been extended</b>\nIt now runs until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "Australia/Brisbane" }) + ".").catch(() => {});
+    await secTg(env, "🎁 <b>Your free trial has been extended</b>\nIt now runs until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: await localTz(env) }) + ".").catch(() => {});
     return { ok: true, trial: trialClean(t) };
   }
   if (action === "convert") {
@@ -96,7 +96,7 @@ async function trialTick(env) {
   let sent = false;
   if (t.status === "active" && t.days_left <= 7 && t.days_left > 2 && !rem.d7) {
     rem.d7 = new Date().toISOString(); sent = true;
-    await secTg(env, "⏳ <b>" + t.days_left + " days left in your free trial</b>\nYour AI team keeps working until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "Australia/Brisbane" }) + "." + (what ? "\nAfter that: " + memEsc(what) + "." : "") + keep).catch(() => {});
+    await secTg(env, "⏳ <b>" + t.days_left + " days left in your free trial</b>\nYour AI team keeps working until " + new Date(t.end).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: await localTz(env) }) + "." + (what ? "\nAfter that: " + memEsc(what) + "." : "") + keep).catch(() => {});
   } else if (t.status === "active" && t.days_left <= 2 && !rem.d2) {
     rem.d2 = new Date().toISOString(); rem.d7 = rem.d7 || rem.d2; sent = true;
     await secTg(env, "⏳ <b>Your free trial ends in " + t.days_left + " day" + (t.days_left === 1 ? "" : "s") + "</b>\nIf you'd like to keep your AI team working, now's the time." + keep).catch(() => {});

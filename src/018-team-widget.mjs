@@ -36,8 +36,15 @@ function guardPhones(reply, allowedText) {
   });
   return removed ? kept.join(" ").replace(/\s{2,}/g, " ").trim() : reply;
 }
+// v256 a client's own website receptionist (mode "self") also hears the owner's approved business updates ("closed
+// 24 Dec to 2 Jan"), read live so dated ones stop applying at the end of the client's own day.
+async function widgetExtra(env, c) {
+  const base = c.extra_facts || "";
+  if (c.mode !== "self" || typeof bizBriefBlock !== "function") return base;
+  return base + bizBriefBlock(await bizUpdates(env).catch(() => []), new Date(), await localTz(env));
+}
 async function frontDeskReply(env, c, msgs, { dry = false } = {}) {
-  const system = [{ type: "text", text: receptionistPrompt(c.kb || {}, "chat", { live: true, extra: c.extra_facts || "", vertical: c.vertical, knowledge: c.knowledge, assistant: c.look?.name }), cache_control: { type: "ephemeral" } }];
+  const system = [{ type: "text", text: receptionistPrompt(c.kb || {}, "chat", { live: true, extra: await widgetExtra(env, c), vertical: c.vertical, knowledge: c.knowledge, assistant: c.look?.name }), cache_control: { type: "ephemeral" } }];
   const usage = { in: 0, out: 0 };
   const add = (u) => {
     usage.in += (u?.input_tokens || 0) + (u?.cache_read_input_tokens || 0) + (u?.cache_creation_input_tokens || 0);
@@ -132,7 +139,8 @@ async function chat(request, env, url, c, ctx) {
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json2({ ok: false, error: "Type a message." }, 400);
   const preview2 = url.searchParams.get("preview") === "1" || !!b.preview;
-  const day = brisDay(), used = c.day === day ? c.day_count || 0 : 0;
+  // v256 the daily chat cap resets at midnight in this Command's own time zone (Brisbane on Studio's own Command)
+  const day = zoneNow(await localTz(env)).date, used = c.day === day ? c.day_count || 0 : 0;
   if (used >= CLIENT_DAILY_LIMIT) return json2({ ok: true, reply: "Sorry, our online assistant is very busy right now. Please call us and the team will help." });
   const [conv] = await select(env, "client_conversations", `client_id=eq.${c.id}&session=eq.${session}&limit=1`).catch(() => []);
   if ((conv?.messages || []).length >= SESSION_LIMIT * 2) return json2({ ok: true, reply: "We've covered a lot! To keep things simple, please call us or leave your name and number and the team will get back to you." });
@@ -226,7 +234,7 @@ async function voiceStart(request, env, url, c, ctx) {
   form2.set("session", JSON.stringify({
     type: "realtime",
     model: env.CLIENT_VOICE_MODEL || "gpt-realtime-2.1",
-    instructions: receptionistPrompt(c.kb || {}, "voice", { live: true, extra: c.extra_facts || "", vertical: c.vertical, knowledge: c.knowledge, assistant: c.look?.name }),
+    instructions: receptionistPrompt(c.kb || {}, "voice", { live: true, extra: await widgetExtra(env, c), vertical: c.vertical, knowledge: c.knowledge, assistant: c.look?.name }),
     max_output_tokens: 400,
     tools: [{ type: "function", name: LEAD_TOOL.name, description: LEAD_TOOL.description, parameters: LEAD_TOOL.input_schema }],
     tool_choice: "auto",

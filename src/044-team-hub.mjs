@@ -1068,6 +1068,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 256, title: "The owner's business updates reach every answer, on the owner's own day", rules: [
+    { rule: "Business updates the owner approved (Settings › What's changed, e.g. 'closed 24 Dec to 2 Jan', 'Pilates on Saturdays') are now in the brief for the AI team, the inbox and the website receptionist, and they win over anything else. A dated update starts and stops on the owner's own day (their time zone), so on its end date it still applies until midnight their time. Trial, support-access and website chat limits also use the owner's time zone. If the owner asks why customers were told something old, check What's changed for an update that should be removed or given an end date.", applies_to: ["all"] }] },
   { v: 246, title: "All locations connects with location codes", rules: [
     { rule: "To see another location in Money › All locations, the owner opens that location's Command › Money › All locations › Copy this location's code (it starts SFL1) and pastes it into Connect another location here. A location code only reads that site's totals. If someone has a connect code that starts SFC1, that is Studio Flow's private code: never ask for it, never repeat it, and tell them to use the location code instead.", applies_to: ["all"] }] },
   { v: 244, title: "Follow-ups and review asks are never sent twice", rules: [
@@ -1598,7 +1600,7 @@ async function inboxReview(env, contactId, settings) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor };
+return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, bizBriefBlock, bizUpdates };
 })();
 // ── end Executive Team ──
 

@@ -556,7 +556,7 @@ async function instBrief(env, i) {
     raw.brief ? "\nWHAT THE BUSINESS DOES (from the owner)\n" + String(raw.brief).slice(0, 3000) : "",
     svc.length ? "\nSERVICES (from their website)\n" + svc.join("\n") : "",
     faqs.length ? "\nCOMMON QUESTIONS (from their website)\n" + faqs.join("\n") : "",
-    typeof bizBriefBlock === "function" ? bizBriefBlock(await bizUpdates(env).catch(() => [])) : "",
+    typeof bizBriefBlock === "function" ? bizBriefBlock(await bizUpdates(env).catch(() => []), new Date(), await localTz(env)) : "",
     offers194.length ? "\nOFFERS AND PRICES (from the owner: these are the current offers and prices, and they win over anything else)\n" + offers194.map((o) => "- " + [o.name, o.price, o.who, o.details, o.link].filter(Boolean).join(" · ").slice(0, 400)).join("\n") : "",
     `\nThis is ${i.business_name}'s own private Command. It is not Studio Flow & Systems. Never offer or quote websites, AI receptionists, Command plans or any other Studio Flow product or price unless ${i.business_name} sells it. If you don't know a price or detail, say so and ask the owner.`].filter(Boolean).join("\n");
   let ch = ""; try { ch = globalThis.__SF_INST_CHARTER ? globalThis.__SF_INST_CHARTER({ ...raw, business_name: i.business_name, product_name: i.product_name, owner_name: i.owner_name, owner_first: i.owner_first }) : ""; } catch {}
@@ -836,7 +836,7 @@ async function fleetGate(request, env, ctx) {
     const exp = s.until, gen = u.gen || 1;
     const token = ["m1", u.id, exp, gen, await memSig(env, "session", u.id + "|" + exp + "|" + gen)].join(".");
     await secLog(env, { actor: "Studio Flow support", action: "support_opened", summary: "Studio Flow opened Command with support access" });
-    await secTg(env, "\uD83D\uDEDF <b>Studio Flow just opened your Command with support access</b> (ends " + new Date(exp).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", hour: "numeric", minute: "2-digit" }) + "). End it any time in Settings \u203A Security.").catch(() => {});
+    await secTg(env, "\uD83D\uDEDF <b>Studio Flow just opened your Command with support access</b> (ends " + new Date(exp).toLocaleString("en-AU", { timeZone: await localTz(env), weekday: "short", hour: "numeric", minute: "2-digit" }) + "). End it any time in Settings \u203A Security.").catch(() => {});
     return secJson({ ok: true, url: origin + "/command-next#support=" + token, until: new Date(exp).toISOString() });
   }
   return secJson({ ok: false, error: "Not found." }, 404);
