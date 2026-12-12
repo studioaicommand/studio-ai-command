@@ -45,6 +45,21 @@ R4. **FIXED 12 Dec v268** (each Monday run closes a rejected, failed or missing 
 13. **DONE v209** Billing: monthly Stripe subscriptions (Ty chose Stripe, 10 Dec). Clients › Client Commands › Set up monthly billing makes a Stripe Payment Link (monthly plan + optional one-off setup, AUD, no GST). Hourly "Monthly billing" job reads the subscription: first payment marks paid and converts a trial; a missed payment tells Ty and the owner (Stripe pay-now link); 7 days unpaid or after cancelling pauses background AI (chat, inbox, phone keep running); paying switches it back on. Test: test/billing-v209.mjs. Also v208: prospect hunts keep inside the hourly run's 4-minute limit (test/hunt-budget-v208.mjs).
 14. Test Academy journeys: scripts/academy.sh (done 9 Dec, runs every test/academy-*.mjs; 11 journeys so far incl. approvals, Telegram down, bad data, health) plus tests for brief on a client copy, receptionist chat, phone, approve/edit/skip, Telegram down, Supabase down, Anthropic out of credit, bad data, limits hit. (Done so far: GHL key expired, test/academy-ghl-expired-v181.mjs; Anthropic out of credit, v199, test/academy-ai-credit-v199.mjs. Brief, receptionist chat, approve/edit/skip, Telegram down, Supabase down, bad data and limits hit are covered by v185 to v197 academy tests. Phone receptionist journey done v200, test/academy-phone-v200.mjs.) **DONE 9 Dec v200** (every listed journey now has an academy test; voicemails on a non-AI line are SHOULD 28).
 
+58. **BLOCKER (white-label, Ty 12 Dec: "my stuff can't show up on people's Commands")** Agency/sub-account code split, stage 2 of v278.
+   v278 made the boundary allow-list based (routes + screens). What's left: the client build still CONTAINS Studio's own code and
+   text (Growth Pack, Leak Report, outreach prompts, "Ty Brazel", ty@ addresses, Playball/Moonmane/Karinya mentions, sf-au-manual),
+   readable by a client in their own Cloudflare account. Do it like GoHighLevel (agency code never ships to sub-accounts):
+   - 58a. build.py wraps each src module in markers (`/*@mod NNN-name*/ ... /*@end*/`). scripts/client-build.mjs replaces every
+     Studio-only module (start with 010 leak, 021/022/023 site demos, 026 demo, 029 hunt, 030 campaign, 032 acquisition, 048 rankings,
+     049 outreach chat, 052 nosite, 056 afterhours, 057 subcare, 060 studio-build, 064 outreach-fix, 070 stream2, 071 lost-revenue,
+     074 salon-calls) with stubs that keep every top-level name (functions return {ok:false,error:"Not part of this Command."} or null;
+     vars keep their type: "" [] {} new Set() new Map()). Use acorn (npm) on the marked text to find top-level declarations.
+   - 58b. Shared modules: move Studio identity/sales constants (Ty's name, emails, phone, price book, outreach copy) into one
+     STUDIO_IDENTITY object in a Studio-only module; shared code reads it only when !custom.
+   - 58c. test/whitelabel-code-v2xx.mjs: worker-client.mjs must contain none of: Ty Brazel, Brazel, ty@, Growth Pack, Leak Report,
+     Lost Revenue Report, Moonmane, Karinya, Playball, LeakStop, Pure Life Force, sf-au-manual, studioflowandsystems.com.au,
+     and route-sweep + academy-client-screens + the full suite must stay green on the client build.
+
 ### SHOULD
 1. **DONE v193** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram (split 9 Dec):
