@@ -595,6 +595,19 @@ async function crmTool(env, name, i, dept) {
     const f = crmFields(i);
     if (!Object.keys(f).length) return { error: "Tell me what to change." };
     if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return { error: "That email doesn't look right." };
+    // v272 (15c) on a client's Command a contact edit goes on a GoHighLevel care card (before -> after, owner approves,
+    // undoable) instead of changing the contact straight away. Studio's own Command is unchanged.
+    if ((await instGet(env).catch(() => null))?.custom) {
+      const ch = { op: "contact", contact_id: i.contact_id };
+      for (const k of ["first_name", "last_name", "email", "phone", "business_name", "website"]) if (i[k] != null && String(i[k]).trim() !== "") ch[k] = i[k];
+      let plan272;
+      try { plan272 = await gcPlan(env, [ch]); } catch (e) { return { error: String(e && e.message || e).slice(0, 300) }; }
+      const params = { summary: "Update " + (plan272.ops[0] && plan272.ops[0].name || "a contact") + "'s details", ops: plan272.ops, preview: plan272.lines.join("\n"), note: plan272.lines.join("\n").slice(0, 3500) };
+      const [row] = await insert(env, "team_actions", [{ department: dept || "command", type: "ghl_change", title: ("GoHighLevel: " + params.summary).slice(0, 200), reason: "Contact details change, shown before and after. Undo any time after it's applied.", status: "pending", params }]);
+      if (!row) return { error: "Couldn't save the change card. Nothing was changed." };
+      await askTy(env, row).catch(() => null);
+      return { ok: true, queued: true, done: "Put on a card for the owner to approve (" + plan272.lines.join("; ").slice(0, 300) + "). Nothing changes until they approve, and it can be undone." };
+    }
     await req(env, "PUT", `/contacts/${i.contact_id}`, f);
     await audit(env, { actor: by, action: "ghl_contact_updated", target_type: "ghl_contact", target_id: i.contact_id, summary: `Updated ${Object.keys(f).join(", ")} on a contact` });
     return { ok: true, done: "Updated " + Object.keys(f).join(", ") + ".", contact_id: i.contact_id };
