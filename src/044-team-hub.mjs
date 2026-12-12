@@ -184,6 +184,7 @@ async function teamScheduled(event, env) {
     ["Billing desk", k(() => billingDesk(e))],
     ["Monthly invoices", k(() => moneyMonthly(e))],
     ["Review desk", k(() => reviewDesk(e))],
+    ["Win-back", k(() => wbHourly(e))],
     ["Phone calls", () => phoneSync(e)],
     ["Demo follow-ups", out(() => runDemoFollowups(e))],
     ["Reply watch", out(aiAny(() => checkReplies(e, runAgent)))],
@@ -1068,6 +1069,9 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 266, title: "Win back past customers", rules: [
+    { rule: "On a client's Command, every Monday at 10am their time, Command looks through their own GoHighLevel calendars for customers whose last visit was 3 to 12 months ago and who have nothing booked, and puts ONE win-back card in front of the owner: one personal check-in in the owner's name with their booking link, and the list of people. Nothing is sent until the owner approves that card on its own (it never goes out in Approve all). Then it sends a few an hour, 9am to 6pm Monday to Saturday their time, skipping anyone who has booked, asked not to be contacted, or was asked in the last 4 months, and tags each person win-back-sent. When one books again the owner is told they were won back. When the owner asks how win-back is going, the numbers are in /team/winback (sent, won back). Studio's own Command doesn't run it." }
+  ] },
   { v: 263, title: "Scheduled jobs and research use the owner's own clock", rules: [
     { rule: "schedule_task takes first_run in the business's own local time (the owner's time zone, set in Settings › Brand & features; Brisbane for Studio's own Command): '8am' means 8am where the owner is, daylight saving included, and a weekday job skips their own weekend. When you confirm or list a job, say the time with their place as the tool gives it (e.g. '2026-12-15 08:00 Sydney'). Researchers and report pages use the same local date and place.", applies_to: ["all"] }] },
   { v: 258, title: "Shifts and follow-ups run on the owner's own clock", rules: [

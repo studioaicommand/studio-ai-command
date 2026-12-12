@@ -122,6 +122,8 @@ async function route2(request, env, url, ctx) {
   }
   if (seg[0] === "inbox-sweep") { if (m === "POST") return json(await inboxSweep(env, { force: true })); if (m === "GET") return json(await inboxHealth(env)); }
   if (seg[0] === "billing") { if (p === "/billing/check" && m === "POST") return json(await billingDesk(env, { force: true })); if (p === "/billing" && m === "GET") { const d = (await linkGet(env, "billing_desk").catch(() => null)) || {}; const all = Object.values(d.inv || {}); return json({ ok: true, open: all.filter((r) => !r.closed).map((r) => ({ name: r.name, amount: r.amount, invoice: r.number, reminders: (r.sent || []).length, call: !!r.call })), paid_recently: all.filter((r) => r.closed).map((r) => r.name).slice(0, 20) }); } }
+  // v266 win back past customers (client Commands): results, and a scan on demand
+  if (seg[0] === "winback") { if (p === "/winback" && m === "GET") return json(await wbSummary(env)); if (p === "/winback/scan" && m === "POST") return json(await wbScan(env, { force: true })); return json({ error: "Not found" }, 404); }
   if (seg[0] === "reviews") { const J95 = (o, st = 200) => json(o, st); if (p === "/reviews/check" && m === "POST") return J95(await reviewDesk(env, { force: true })); if (p === "/reviews" && m === "GET") { const d = (await linkGet(env, "review_desk").catch(() => null)) || {}; const as = Object.values(d.asked || {}); return J95({ ok: true, rating: d.rating || null, count: d.count || null, watching: !!env.GOOGLE_PLACES_KEY, asked: as.length, reviewed: as.filter((a) => a.reviewed).length, chased: as.filter((a) => a.chased).length, waiting: as.filter((a) => !a.reviewed).map((a) => a.name).slice(0, 30) }); } }
   if (seg[0] === "mac-link") { const r54 = await v54Route(p, m, body, env); if (r54) return r54; }
   if (seg[0] === "voice-style" || seg[0] === "away") { const r52 = await v52Route(p, m, body, env); if (r52) return r52; }
@@ -823,7 +825,7 @@ async function summary(env) {
     pending_approvals: pending.length,
     autopilot_24h: autoToday.length,
     latest_briefing: b ? { id: b.id, title: b.title, at: b.created_at, preview: b.body.slice(0, 600) } : null,
-    // v265 the place whose clock the brief and shifts run on (the client's own; Brisbane on Studio's own)
+    // v266 the place whose clock the brief and shifts run on (the client's own; Brisbane on Studio's own)
     place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")),
     departments
   };

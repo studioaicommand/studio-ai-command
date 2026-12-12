@@ -5,6 +5,8 @@ async function execute(env, type, p) {
   switch (type) {
     case "mac_task":
       return macApprove(env, p);
+    case "winback_campaign":
+      return wbApprove(env, p);
     case "support_reply":
       if (!p.message || !String(p.message).trim()) throw new Error("Nothing to send.");
       return sendEmail(env, p.contact_id, p.subject || "About your account", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message" }));

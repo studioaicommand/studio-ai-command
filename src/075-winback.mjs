@@ -1,0 +1,184 @@
+// v266 Win back past customers (client Commands). Once a week, at 10am Monday in the client's own time zone, Command
+// reads the client's own GoHighLevel calendars for the last 12 months and finds customers whose last visit was 3 to
+// 12 months ago and who have nothing booked. It writes ONE personal "we'd love to see you again" message in the
+// owner's name with their booking link and puts it, with the list of people, on ONE approval card. Nothing is sent
+// until the owner approves that card on its own (never in Approve all or a decision list). After approval it sends a
+// few each hour in business hours (email first, SMS only when texts are switched on), skips anyone who has booked,
+// asked not to be contacted or was already asked in the last 4 months, and tags each person win-back-sent. When one
+// of them books again, the owner hears about it and the card's results count them as won back.
+// Studio's own Command doesn't run it (its calendars hold prospects' calls, not customers).
+var WB_KEY = "winback";
+var WB_TAG = "win-back-sent";
+var WB_DEFAULTS = { on: true, days: 90, max: 40, per_hour: 15, cooldown_days: 120 };
+function wbCfg(settings) {
+  const w = (settings && settings.winback) || {};
+  const n = (v, d, lo, hi) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? Math.round(+v) : d);
+  return { on: w.on !== false, days: n(w.days, WB_DEFAULTS.days, 30, 300), max: n(w.max, WB_DEFAULTS.max, 1, 200), per_hour: n(w.per_hour, WB_DEFAULTS.per_hour, 1, 50), cooldown_days: n(w.cooldown_days, WB_DEFAULTS.cooldown_days, 30, 365) };
+}
+async function wbState(env) {
+  const [row] = await select(env, "team_settings", `key=eq.${WB_KEY}&select=value&limit=1`);
+  const s = (row && row.value) || {};
+  s.sent = s.sent || {}; s.campaigns = Array.isArray(s.campaigns) ? s.campaigns : [];
+  return s;
+}
+async function wbSave(env, s) {
+  s.campaigns = s.campaigns.slice(-12);
+  const cut = Date.now() - 400 * 864e5;
+  for (const [k, v] of Object.entries(s.sent)) if (Date.parse(v) < cut) delete s.sent[k];
+  await upsert(env, "team_settings", [{ key: WB_KEY, value: s, updated_at: new Date().toISOString() }], "key");
+}
+const wbLive = (e) => !/cancel|noshow|no_show|invalid/i.test(String(e.appointmentStatus || e.status || ""));
+// Every booking in the client's calendars from a year back to 3 months ahead, by contact.
+async function wbBookings(env, from, to) {
+  const cals = (await calendarsFor(env)).slice(0, 8);
+  if (!cals.length) throw new Error("no booking calendars found in GoHighLevel");
+  const by = {};
+  for (const c of cals) {
+    for (let s = from; s < to; s += 30 * 864e5) {
+      const d = await listEvents(env, s, Math.min(to, s + 30 * 864e5), c.id);
+      for (const e of (d && d.events) || []) {
+        if (!e.contactId || !wbLive(e)) continue;
+        const st = Date.parse(e.startTime || e.start || 0); if (!st) continue;
+        const added = Date.parse(e.dateAdded || e.createdAt || 0) || 0;
+        (by[e.contactId] = by[e.contactId] || []).push({ st, added, id: e.id });
+      }
+    }
+  }
+  return by;
+}
+async function wbScan(env, { force = false } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
+  if (!enabled(env)) return { skipped: "GHL not connected" };
+  const settings = await getSettings(env).catch(() => ({}));
+  const cfg = wbCfg(settings);
+  if (!cfg.on && !force) return { skipped: "win-back off" };
+  const now = await localNow(env);
+  const s = await wbState(env);
+  const week = now.date.slice(0, 10);
+  if (!force && (now.dow !== 1 || now.hour < 10 || s.last_scan_week === week)) return { skipped: "not time yet" };
+  if (s.campaigns.some((c) => c.status === "waiting")) { if (!force) { s.last_scan_week = week; await wbSave(env, s); } return { skipped: "last week's win-back card is still waiting for approval" }; }
+  const t = Date.now(), DAY = 864e5;
+  let by;
+  try { by = await wbBookings(env, t - 365 * DAY, t + 90 * DAY); } catch (e) { return { error: "couldn't read bookings from GoHighLevel for win-back (" + String(e && e.message || e).slice(0, 120) + "); tried again next hour" }; }
+  const cand = [];
+  for (const [id, list] of Object.entries(by)) {
+    if (list.some((b) => b.st > t)) continue; // already booked
+    const last = Math.max(...list.map((b) => b.st));
+    if (t - last < cfg.days * DAY || t - last > 365 * DAY) continue;
+    if (s.sent[id] && t - Date.parse(s.sent[id]) < cfg.cooldown_days * DAY) continue;
+    cand.push({ id, last, visits: list.length });
+  }
+  cand.sort((a, b) => b.visits - a.visits || b.last - a.last); // regulars first
+  const smsOk = (() => { const c = inboxSettings(settings); return !!(c.sms_live && c.sms !== "off"); })();
+  const people = [];
+  for (const c of cand) {
+    if (people.length >= cfg.max) break;
+    let ct = {}; try { ct = (await getContact(env, c.id))?.contact || {}; } catch { continue; }
+    const tags = (ct.tags || []).map((x) => String(x).toLowerCase());
+    if (ct.dnd || tags.includes(WB_TAG) && !s.sent[c.id] || tags.some((x) => /unsubscrib|do.?not.?contact/.test(x))) continue;
+    const channel = ct.email ? "email" : ct.phone && smsOk ? "sms" : null;
+    if (!channel) continue;
+    const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ") || ct.contactName || "";
+    people.push({ id: c.id, name: name.slice(0, 80), first: String(ct.firstName || name.split(" ")[0] || "").slice(0, 40), channel, last: new Date(c.last).toISOString().slice(0, 10), visits: c.visits });
+  }
+  if (!force) s.last_scan_week = week;
+  if (!people.length) { await wbSave(env, s); return { ok: true, found: 0 }; }
+  const tpl = (typeof INDUSTRY_TEMPLATES !== "undefined" && INDUSTRY_TEMPLATES[inst.template]) || {};
+  const owner = String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "").trim();
+  const biz = String(inst.business_name || "us").trim();
+  const link = /^https:\/\//.test(String(inst.booking_link || "")) ? String(inst.booking_link) : "";
+  const subject = "It's been a while, {first_name}";
+  const message = "Hi {first_name},\n\n" + (owner ? "It's " + owner + " from " + biz + ". " : "It's the team at " + biz + ". ") + "It's been a little while since we last saw you, so I wanted to check in and see how you're going.\n\n" + (link ? "If you'd like to book your next visit, you can grab a time that suits you here: " + link + "\n\n" : "If you'd like to book your next visit, just reply to this message and we'll find a time that suits you.\n\n") + "No pressure at all. And if there's anything we could do better, I'd genuinely love to hear it.\n\n" + (owner || biz);
+  const counts = people.reduce((a, p) => (a[p.channel]++, a), { email: 0, sms: 0 });
+  const id = "wb" + t.toString(36);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "winback_campaign", title: ("Win back " + people.length + " past " + (tpl.customers || "customers") + " (last visit " + Math.round(cfg.days / 30) + "+ months ago)").slice(0, 200), reason: "They haven't been back in a while and have nothing booked. One personal check-in from " + (owner || biz) + (link ? ", with your booking link" : "") + ". Sent a few an hour in business hours; anyone who books, opts out or was asked recently is skipped.", status: "pending", params: { campaign_id: id, subject, message, booking_link: link, people, counts, preview: people.slice(0, 12).map((p) => p.name + " (last visit " + p.last + ")").join("\n") } }]);
+  if (!row) return { error: "couldn't save the win-back card" };
+  s.campaigns.push({ id, action_id: row.id, created: new Date().toISOString(), status: "waiting", total: people.length, sent: 0, won: 0, people: people.map((p) => ({ id: p.id, name: p.name })) });
+  await wbSave(env, s);
+  await askTy(env, row, { settings }).catch(() => null);
+  return { ok: true, found: people.length, action_id: row.id };
+}
+// Approving the card queues the people; the hourly run sends them.
+async function wbApprove(env, p) {
+  const s = await wbState(env);
+  const c = s.campaigns.find((x) => x.id === p.campaign_id);
+  if (!c) throw new Error("That win-back list has expired. Run a new one from Command.");
+  if (c.status !== "waiting") return { ok: true, already: c.status };
+  c.status = "sending"; c.approved = new Date().toISOString();
+  c.subject = String(p.subject || "").slice(0, 150); c.message = String(p.message || "").slice(0, 3000); c.link = p.booking_link || "";
+  const want = new Set((p.people || []).map((x) => x.id));
+  c.queue = (p.people || []).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, name: x.name, first: x.first, channel: x.channel, tries: 0 }));
+  c.total = c.queue.length;
+  await wbSave(env, s);
+  return { ok: true, queued: c.queue.length };
+}
+function wbFill(text, first) { return String(text || "").replace(/\{first_name\}/g, first || "there").replace(/Hi there,/g, "Hi,"); }
+async function wbSendTick(env) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
+  const s = await wbState(env);
+  const c = s.campaigns.find((x) => x.status === "sending");
+  if (!c) return { skipped: "nothing to send" };
+  const now = await localNow(env);
+  if (now.dow === 7 || now.hour < 9 || now.hour >= 18) return { skipped: "outside business hours" };
+  const cfg = wbCfg(await getSettings(env).catch(() => ({})));
+  let sent = 0, failed = 0;
+  const T = Date.now(), DAY = 864e5;
+  // anyone who has booked since the card was made is skipped
+  let booked = {};
+  try { const by = await wbBookings(env, Date.parse(c.created) - DAY, T + 90 * DAY); for (const [id, l] of Object.entries(by)) if (l.some((b) => b.st > T || (b.added && b.added > Date.parse(c.created)))) booked[id] = true; } catch (e) { return { error: "couldn't check bookings before sending win-back messages (" + String(e && e.message || e).slice(0, 100) + "); tried again next hour" }; }
+  for (const q of c.queue) {
+    if (sent >= cfg.per_hour) break;
+    if (q.done) continue;
+    if (booked[q.id]) { q.done = "booked"; continue; }
+    if (s.sent[q.id] && T - Date.parse(s.sent[q.id]) < cfg.cooldown_days * DAY) { q.done = "asked recently"; continue; }
+    let ct = {}; try { ct = (await getContact(env, q.id))?.contact || {}; } catch { q.tries++; if (q.tries >= 3) q.done = "contact unreadable"; failed++; continue; }
+    if (ct.dnd) { q.done = "do not contact"; continue; }
+    try {
+      const body = wbFill(c.message, ct.firstName || q.first);
+      if (q.channel === "email" && ct.email) await sendEmail(env, q.id, wbFill(c.subject, ct.firstName || q.first).slice(0, 150), brandedEmail({ body, origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message", ...(c.link ? { cta: { url: c.link, btn: "Book your next visit" } } : {}) }));
+      else if (q.channel === "sms" && ct.phone) await sendSms(env, q.id, body.slice(0, 600));
+      else { q.done = "no way to reach them"; continue; }
+      q.done = "sent"; q.at = new Date().toISOString(); s.sent[q.id] = q.at; sent++; c.sent = (c.sent || 0) + 1;
+      await addTags(env, q.id, [WB_TAG]).catch(() => {});
+    } catch (e) { q.tries++; failed++; if (q.tries >= 3) q.done = "send failed"; }
+  }
+  if (c.queue.every((q) => q.done)) { c.status = "sent"; c.finished = new Date().toISOString(); }
+  await wbSave(env, s);
+  return failed && !sent ? { error: failed + " win-back message(s) couldn't be sent this hour; tried again next hour" } : { ok: true, sent, failed };
+}
+// Every 3 hours: who has booked again since their win-back message. Tells the owner once per person.
+async function wbResults(env) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
+  const s = await wbState(env);
+  const live = s.campaigns.filter((c) => c.status !== "waiting" && c.approved && Date.now() - Date.parse(c.approved) < 60 * 864e5);
+  if (!live.length) return { skipped: "no recent win-back" };
+  if (s.results_at && Date.now() - Date.parse(s.results_at) < 3 * 36e5 - 6e4) return { skipped: "checked recently" };
+  const from = Math.min(...live.map((c) => Date.parse(c.approved))) - 864e5;
+  let by;
+  try { by = await wbBookings(env, from, Date.now() + 120 * 864e5); } catch (e) { return { error: "couldn't check win-back results in GoHighLevel (" + String(e && e.message || e).slice(0, 100) + ")" }; }
+  const won = [];
+  for (const c of live) for (const q of c.queue || []) {
+    if (q.done !== "sent" || q.won) continue;
+    const at = Date.parse(q.at);
+    if ((by[q.id] || []).some((b) => (b.added || b.st) > at)) { q.won = new Date().toISOString(); c.won = (c.won || 0) + 1; won.push(q.name || "Someone"); }
+  }
+  s.results_at = new Date().toISOString();
+  await wbSave(env, s);
+  if (won.length) await notify(env, "🎉 <b>Won back</b>\n" + won.slice(0, 8).map((n) => esc2(n)).join(", ") + (won.length > 8 ? " and " + (won.length - 8) + " more" : "") + (won.length === 1 ? " has" : " have") + " booked again after your win-back message.").catch(() => {});
+  return { ok: true, won: won.length };
+}
+async function wbSummary(env) {
+  const s = await wbState(env);
+  return { campaigns: s.campaigns.map((c) => ({ id: c.id, created: c.created, status: c.status, total: c.total || 0, sent: c.sent || 0, won: c.won || 0 })), won_total: s.campaigns.reduce((a, c) => a + (c.won || 0), 0), asked_total: Object.keys(s.sent).length };
+}
+async function wbHourly(env) {
+  const a = await wbScan(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
+  const b = await wbSendTick(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
+  const c = await wbResults(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
+  const err = [a, b, c].map((x) => x && x.error).filter(Boolean);
+  if (a && a.skipped === "Studio's own Command") return CRON_NOT_DUE;
+  return err.length ? { error: err.join("; ") } : { scan: a, send: b, results: c };
+}

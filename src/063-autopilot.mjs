@@ -27,7 +27,7 @@ async function apTz(env, c) {
 async function apSave(env, c) { await secPut(env, AP_KEY, c); }
 // v213 on a client's copy, a reply to one of their customers is never held for a decision list and never goes out
 // in an "Approve all": each one is read and approved on its own.
-var AP_CUSTOMER = new Set(["ghl_reply", "ghl_email", "ghl_sms", "ghl_followup", "support_reply"]);
+var AP_CUSTOMER = new Set(["ghl_reply", "ghl_email", "ghl_sms", "ghl_followup", "support_reply", "winback_campaign"]);
 function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
 function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
 function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
