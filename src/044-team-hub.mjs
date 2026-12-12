@@ -952,6 +952,7 @@ async function inboxHandle(env, body) {
   // v219 a missed call or voicemail on the business's own phone line becomes a call-back card (or a text back) in the
   // owner's approvals on a client copy, with the voicemail transcript when GoHighLevel has one. Never sent by itself.
   if (!channel && /CALL|VOICEMAIL|^call$|^voicemail$/i.test(String(inbound.messageType || payloadMsg.type || '')) && typeof phoneFollowup === 'function') {
+    if (!(await planHas(env, 'missed_calls'))) return { skipped: 'missed-call follow-up is part of the Growth plan' }; // v267
     const c = await getContact(env, contactId).then((x) => x.contact || x).catch(() => null);
     const meta = inbound.meta || {}, call = meta.call || {};
     const vm = inboxTxt(call.transcription || call.transcript || meta.transcription || (/voicemail/i.test(String(inbound.messageType)) ? inbound.body : ''), 2500);

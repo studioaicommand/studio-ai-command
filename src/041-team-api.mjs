@@ -60,6 +60,8 @@ async function route2(request, env, url, ctx) {
   // v156 only reachable from Studio's sealed fleet link (the client copy forwards it with its own fleet key)
   if (p === "/fleet-trial" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await trialFleet(env, body)); }
   if (p === "/fleet-billing" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await billingFleet(env, body)); }
+  // v267 plan features: a client's Command only answers for what its plan includes
+  { const PLAN_ROUTE = { sources: "sources", "biz-updates": "biz_updates", locations: "locations", winback: "winback", phone: "phone" }; const pf = PLAN_ROUTE[seg[0]]; if (pf && !(await planHas(env, pf))) return json({ ok: false, error: planNeedMsg(pf), plan_needed: PLAN_FEATURES[pf] }, 403); }
   if (seg[0] === "sources") { const rs = await srcRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rs) return rs; }
   if (seg[0] === "writing-voice") { const rr = await voiceRoute(p, m, body, env); if (rr) return rr; }
   if (seg[0] === "subcare") { const rr = await scRoute(p, m, body, env); if (rr) return rr; }

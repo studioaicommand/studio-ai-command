@@ -725,7 +725,7 @@ async function instSetup(request, env, ctx) {
     invites.push({ name, role, link: origin + "/command-next#invite=" + tok });
   }
   await memSave(env, M);
-  if (b.tier === "core" || b.tier === "company") await secPut(env, "plan_tier", { tier: b.tier, at: new Date().toISOString(), by: "Setup" });
+  if (sfPlanNorm(b.tier)) await secPut(env, "plan_tier", { tier: sfPlanNorm(b.tier), at: new Date().toISOString(), by: "Setup" });
   await secPut(env, "setup_done", { at: new Date().toISOString() });
   await secLog(env, { actor: "Setup", action: "setup", summary: `Command set up for ${inst.profile?.business_name || "a client"} with ${invites.length} invite(s)` });
   return json2({ ok: true, business: inst.profile?.business_name, applied: inst.applied || null, learned: inst.learned || null, learn_error: inst.learn_error || null, invites });
@@ -736,6 +736,9 @@ async function instSetup(request, env, ctx) {
 // which the client's owner must approve. Support access lasts 24 hours, is logged, and can't send, pay or delete.
 var SUPPORT_ID = "5f0c0a11ab1e5ea7";
 var SUPPORT_HOURS = 24;
+// v267 Command plans (the team block has the same rules in planNorm): core, growth (old name company), multi
+var SF_PLAN_LABEL = { core: "Core", growth: "Growth", multi: "Multi-location" };
+function sfPlanNorm(t) { t = String(t || "").toLowerCase(); return t === "company" || t === "full" ? "growth" : t === "multi-location" || t === "multi_location" ? "multi" : SF_PLAN_LABEL[t] ? t : null; }
 function fleetAuthed(request, env) {
   const h = request.headers.get("Authorization") || "";
   return !!env.FLEET_TOKEN && h.startsWith("Bearer ") && secEq(h.slice(7).trim(), String(env.FLEET_TOKEN));
@@ -770,7 +773,7 @@ async function fleetGate(request, env, ctx) {
     const info = await r.json().catch(() => ({}));
     const i = await instGet(env);
     const s = await supportState(env);
-    return secJson({ ok: true, tier: ((await secGet(env, "plan_tier").catch(() => null)) || {}).tier || (i.custom ? "core" : "company"), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
+    return secJson({ ok: true, tier: sfPlanNorm(((await secGet(env, "plan_tier").catch(() => null)) || {}).tier) || (i.custom ? "core" : "multi"), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
   }
   if (p === "trial" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
@@ -821,11 +824,13 @@ async function fleetGate(request, env, ctx) {
       await secLog(env, { actor: "Studio Flow", action: "plan_price_set", summary: `Command plan price set to $${Math.round(v * 100) / 100}/month (shown as the cost on the value ledger)` });
       return secJson({ ok: true, plan_aud: Math.round(v * 100) / 100 });
     }
-    if (b.tier !== "core" && b.tier !== "company") return secJson({ ok: false, error: "Unknown plan." }, 400);
+    // v267 plans: core, growth (old name company), multi (Multi-location)
+    const tier267 = sfPlanNorm(b.tier);
+    if (!tier267) return secJson({ ok: false, error: "Unknown plan. Use core, growth or multi." }, 400);
     const prevTier = (await secGet(env, "plan_tier").catch(() => null)) || {};
-    await secPut(env, "plan_tier", { ...prevTier, tier: b.tier, at: new Date().toISOString() });
-    await secLog(env, { actor: "Studio Flow", action: "plan_changed", summary: `Plan set to ${b.tier === "company" ? "Full Company" : "Core Team"}` });
-    return secJson({ ok: true, tier: b.tier });
+    await secPut(env, "plan_tier", { ...prevTier, tier: tier267, at: new Date().toISOString() });
+    await secLog(env, { actor: "Studio Flow", action: "plan_changed", summary: `Plan set to ${SF_PLAN_LABEL[tier267]}` });
+    return secJson({ ok: true, tier: tier267 });
   }
   if (p === "support-request" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));

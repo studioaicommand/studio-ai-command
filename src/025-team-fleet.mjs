@@ -156,11 +156,12 @@ async function fleetRoute(p, m, body, env, url, seg) {
       await secLog(env, { actor: "Ty", action: "fleet_fair_use_set", summary: `Set ${it.business}'s fair-use AI cap to $${Number(body.monthly_aud)}/month` });
       return J({ ok: true });
     }
-    if (seg[2] === "plan" && m === "POST" && (body.tier === "core" || body.tier === "company")) {
+    if (seg[2] === "plan" && m === "POST" && planNorm(body.tier)) {
+      body.tier = planNorm(body.tier); // v267 core, growth, multi
       const r = await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ tier: body.tier }) }).catch((e) => ({ ok: false, error: e.message }));
       if (!r.ok) return J({ ok: false, error: r.error || "Couldn't reach their Command. Is it updated to v49?" }, 502);
       await secPut(env, "fleet", { items: items.map((x) => x.id === it.id ? { ...x, tier: body.tier } : x) });
-      await secLog(env, { actor: "Ty", action: "fleet_tier_set", summary: `Set ${it.business}'s plan to ${body.tier === "company" ? "Full Company" : "Core Team"}` });
+      await secLog(env, { actor: "Ty", action: "fleet_tier_set", summary: `Set ${it.business}'s plan to ${PLAN_LABEL[body.tier]}` });
       return J({ ok: true, tier: body.tier });
     }
     if (seg[2] === "plan" && m === "POST") {

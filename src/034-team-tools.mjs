@@ -1613,11 +1613,27 @@ var KPI = {
   head_of_systems: "Automations live and errors fixed within a day; the machine runs without Ty",
   head_of_finance: "Cash collected, cost per booked call, AI spend kept below what it earns"
 };
-async function planTier(env) {
-  const p = await secGet(env, "plan_tier").catch(() => null);
-  if (p?.tier === "core" || p?.tier === "company") return p.tier;
-  return (await instGet(env).catch(() => null))?.custom ? "core" : "company";
+// v267 Command plans, matching the price list: Core, Growth (old name "Full Company"), Multi-location. A client's
+// Command only switches on what its plan includes; Studio sets the plan (kit, or Clients › Client Commands) and the
+// client can't change it. Studio's own Command has everything. Unset on a client copy, or unreadable: Core.
+var PLAN_RANK = { core: 1, growth: 2, multi: 3 };
+var PLAN_LABEL = { core: "Core", growth: "Growth", multi: "Multi-location" };
+// feature -> the lowest plan that includes it
+var PLAN_FEATURES = { team_leader: "growth", phone: "growth", missed_calls: "growth", winback: "growth", sources: "growth", biz_updates: "growth", locations: "multi" };
+var PLAN_FEATURE_LABEL = { team_leader: "Team Leader daily review", phone: "Phone receptionist", missed_calls: "Missed-call follow-up", winback: "Win back past customers", sources: "Where clients come from", biz_updates: "Business updates by text", locations: "All locations" };
+function planNorm(t) { t = String(t || "").toLowerCase(); return t === "company" || t === "full" ? "growth" : t === "multi-location" || t === "multi_location" ? "multi" : PLAN_RANK[t] ? t : null; }
+async function planName(env) {
+  const i = await instGet(env).catch(() => null);
+  if (!i) return env && env.FLEET_TOKEN ? "core" : "multi";
+  if (!i.custom) return "multi";
+  let p = null;
+  try { p = await secGet(env, "plan_tier"); } catch { return "core"; }
+  return planNorm(p && p.tier) || "core";
 }
+async function planHas(env, feature) { const need = PLAN_FEATURES[feature]; if (!need) return true; return PLAN_RANK[await planName(env)] >= PLAN_RANK[need]; }
+function planNeedMsg(feature) { const n = PLAN_LABEL[PLAN_FEATURES[feature]] || "a higher"; return (PLAN_FEATURE_LABEL[feature] || "This") + " is part of the " + n + " plan. Ask Studio Flow to move your Command up to " + n + " to switch it on."; }
+async function planInfo(env) { const plan = await planName(env); return { plan, label: PLAN_LABEL[plan], features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((f) => [f, PLAN_RANK[plan] >= PLAN_RANK[PLAN_FEATURES[f]]])) }; }
+async function planTier(env) { return (await planName(env)) === "core" ? "core" : "company"; }
 var PERF_CACHE = { at: 0, v: null };
 async function scorecards(env, { fresh = false } = {}) {
   if (!fresh && PERF_CACHE.v && Date.now() - PERF_CACHE.at < 6e5) return PERF_CACHE.v;
@@ -3907,6 +3923,7 @@ async function runTool(name, input, ctx) {
   if (ACTION_TYPES[name]) {
     const type = ACTION_TYPES[name];
     const { reason: why, ...params } = input;
+    if (type === "business_update" && !(await planHas(env, "biz_updates"))) return { ok: false, error: planNeedMsg("biz_updates") + " Tell the owner that, plainly; nothing was saved." }; // v267
     // v255 appointment cards show times in the client's own time zone (the zone is kept on the card, never taken
     // from the AI); Studio's cards stay Brisbane and carry nothing new
     if (/^ghl_appointment_/.test(type)) { delete params.biz_tz; const tz255 = await localTz(env); if (tz255 !== "Australia/Brisbane") params.biz_tz = tz255; }

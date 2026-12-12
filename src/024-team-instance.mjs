@@ -69,7 +69,7 @@ async function instRoute(p, m, body, env, request) {
     const clientModules = Object.fromEntries(Object.entries(INST_MODULES).filter(([k]) => k !== "outreach"));
     const assets = await secGet(env, "instance_assets").catch(() => null) || {};
     const kb = await secGet(env, "instance_kb").catch(() => null);
-    return json({ ok: true, profile: raw, studio_main: instStudioMain(env, request), computed: await instGet(env, true), modules: clientModules, templates: Object.fromEntries(Object.entries(INDUSTRY_TEMPLATES).map(([k, t]) => [k, t.label])), assets: Object.fromEntries(Object.entries(assets).map(([k, a]) => [k, { type: a.type, kb: Math.round((a.b64 || "").length * 0.75 / 1024) }])), knows_business: !!kb, knows: kb ? { services: (kb.services || []).length, faqs: (kb.faqs || []).length } : null });
+    return json({ ok: true, profile: raw, studio_main: instStudioMain(env, request), computed: await instGet(env, true), plan: await planInfo(env).catch(() => null), modules: clientModules, templates: Object.fromEntries(Object.entries(INDUSTRY_TEMPLATES).map(([k, t]) => [k, t.label])), assets: Object.fromEntries(Object.entries(assets).map(([k, a]) => [k, { type: a.type, kb: Math.round((a.b64 || "").length * 0.75 / 1024) }])), knows_business: !!kb, knows: kb ? { services: (kb.services || []).length, faqs: (kb.faqs || []).length } : null });
   }
   if (p === "/instance" && m === "POST") {
     const next = { ...raw };
