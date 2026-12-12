@@ -290,6 +290,8 @@ async function route2(request, env, url, ctx) {
       await saveSetting(env, "charter", c.slice(0, 2e4));
     }
     if (body.offer && typeof body.offer === "object") {
+      // v274 Studio's own receptionist prices and payment links can't be set from a client's Command
+      if ((await instGet(env).catch(() => null))?.custom) return json({ ok: false, error: "Not available on this Command." }, 403);
       const o = {};
       for (const k of ["payment_link", "payment_link_voice"]) {
         const link2 = body.offer[k];
