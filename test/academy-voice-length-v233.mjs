@@ -15,6 +15,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
   if (DBS[host]) { const DB = DBS[host]; const [path, qs = ""] = u.split("/rest/v1/")[1].split("?"); const t = DB[path] || (DB[path] = []); const qq = decodeURIComponent(qs);
     if (m === "GET") return Response.json(t.filter((r) => match(r, qq)));
     if (m === "POST") { const rows = [].concat(body).map((r) => ({ id: "id" + (++seq), created_at: now(), ...r })); for (const r of rows) { if (path === "team_settings") { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) t[i] = r; else t.push(r); } else t.push(r); } return Response.json(rows); }
+    if (m === "DELETE") { const lt = [...new URLSearchParams(qq)].filter(([, v]) => /^lt\./.test(v)); const gone = t.filter((r) => match(r, qq) && lt.every(([k, v]) => String(r[k] ?? "") < v.slice(3))); for (const r of gone) t.splice(t.indexOf(r), 1); return Response.json(gone); }
     if (m === "PATCH") { const rows = t.filter((r) => match(r, qq)); rows.forEach((r) => Object.assign(r, body)); return Response.json(rows); }
     return Response.json([]); }
   if (u.includes("api.openai.com")) {
@@ -35,7 +36,7 @@ const go = async (w, env, origin, key, path, b, type = "application/json") => { 
 const SDP = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
 const rtRows = (DB) => (DB.team_usage || []).filter((r) => /realtime/.test(r.model || "") && String(r.source).startsWith("meter:"));
 const sum = (rows) => Math.round(rows.reduce((a, r) => a + (+r.cost_usd || 0), 0) * 1e4) / 1e4;
-const live = (DB) => ((DB.team_settings.find((x) => x.key === "voice_live") || {}).value || {}).calls || [];
+const live = (DB) => DB.team_settings.filter((x) => x.key === "voice_live" || x.key.startsWith("voice_live:")).flatMap((x) => (x.value && x.value.calls) || []);
 // Move a remembered call's start back in time (stands in for minutes passing on the server's clock).
 const age = (DB, id, mins) => { const c = live(DB).find((x) => x.id === id); c.at -= mins * 6e4; };
 

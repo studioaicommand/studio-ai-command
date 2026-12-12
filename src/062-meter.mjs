@@ -220,22 +220,34 @@ function voiceCallId(res) {
 }
 // v234 o.key keeps each website receptionist's calls apart from Command's own and from every other receptionist's
 // (key voice_live_w_<receptionist id>), so one receptionist can never tick or end another's call.
+// v264 one row per call (key <scope>:<call id>), so two calls starting or ticking in the same instant can never
+// overwrite each other's record. A call remembered the old way (one list per scope) is still read, ticked and ended.
+const voiceRowKey = (key, id) => key + ":" + id;
+const voiceFresh = (c) => c && typeof c.id === "string" && Number.isFinite(+c.at) && Date.now() - c.at < 3 * 36e5;
 async function voiceLiveLoad(env, key = VOICE_LIVE_KEY) {
   const [row] = await select(env, "team_settings", `key=eq.${encodeURIComponent(key)}&select=value&limit=1`);
   const calls = row && row.value && Array.isArray(row.value.calls) ? row.value.calls : [];
-  return calls.filter((c) => c && typeof c.id === "string" && Number.isFinite(+c.at) && Date.now() - c.at < 3 * 36e5);
+  return calls.filter(voiceFresh);
 }
 async function voiceLiveSave(env, calls, key = VOICE_LIVE_KEY) {
   await upsert(env, "team_settings", [{ key, value: { calls: calls.slice(-20) }, updated_at: new Date().toISOString() }], "key");
+}
+async function voiceCallLoad(env, key, id) {
+  const [row] = await select(env, "team_settings", `key=eq.${encodeURIComponent(voiceRowKey(key, id))}&select=value&limit=1`);
+  const c = row && row.value && Array.isArray(row.value.calls) ? row.value.calls[0] : null;
+  return voiceFresh(c) && c.id === id ? c : null;
+}
+async function voiceCallSave(env, key, c) {
+  await upsert(env, "team_settings", [{ key: voiceRowKey(key, c.id), value: { calls: [c] }, updated_at: new Date().toISOString() }], "key");
 }
 async function voiceLiveStart(env, res, model, o = {}) {
   const id = voiceCallId(res);
   if (!id) return null;
   const key = o.key || VOICE_LIVE_KEY;
   try {
-    const calls = (await voiceLiveLoad(env, key).catch(() => [])).filter((c) => c.id !== id);
-    calls.push({ id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
-    await voiceLiveSave(env, calls, key);
+    await voiceCallSave(env, key, { id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
+    // tidy: records of calls that never said goodbye (closed tab) are dropped after 3 hours
+    await remove(env, "team_settings", "key=like." + encodeURIComponent(key + ":rtc_") + "*&updated_at=lt." + encodeURIComponent(new Date(Date.now() - 3 * 36e5).toISOString())).catch(() => {});
     return id;
   } catch (e) { console.error("voice live start:", String(e && e.message).slice(0, 120)); return null; }
 }
@@ -249,9 +261,11 @@ async function voiceHangup(env, id) {
 async function voiceLiveTick(env, id, end, o = {}) {
   if (typeof id !== "string" || !/^rtc_[A-Za-z0-9_-]{4,100}$/.test(id)) return { ok: false, error: "Unknown call." };
   const key = o.key || VOICE_LIVE_KEY;
-  let calls;
-  try { calls = await voiceLiveLoad(env, key); } catch { return { ok: false, error: "Couldn't read the call just now." }; }
-  const c = calls.find((x) => x.id === id);
+  let c = null, legacy = null;
+  try {
+    c = await voiceCallLoad(env, key, id);
+    if (!c) { legacy = await voiceLiveLoad(env, key); c = legacy.find((x) => x.id === id) || null; }
+  } catch { return { ok: false, error: "Couldn't read the call just now." }; }
   if (!c) return { ok: false, error: "Unknown call." };
   const maxMin = o.maxMin != null ? o.maxMin : voiceNum(env.VOICE_CALL_MAX_MIN, 16), rate = voiceNum(env.REALTIME_COST_USD_PER_MIN, 0.1);
   const ran = (Date.now() - c.at) / 6e4, mins = Math.min(maxMin, Math.max(0, ran));
@@ -264,8 +278,10 @@ async function voiceLiveTick(env, id, end, o = {}) {
     else if (ran >= maxMin) stop = o.maxMsg || "Voice ended after " + Math.round(maxMin) + " minutes. Start again to continue.";
   }
   if (stop) await voiceHangup(env, id);
-  const keep = end || stop ? calls.filter((x) => x.id !== id) : calls;
-  await voiceLiveSave(env, keep, key).catch(() => {});
+  const done = !!(end || stop);
+  if (legacy) await voiceLiveSave(env, done ? legacy.filter((x) => x.id !== id) : legacy, key).catch(() => {});
+  else if (done) await remove(env, "team_settings", "key=eq." + encodeURIComponent(voiceRowKey(key, id))).catch(() => {});
+  else await voiceCallSave(env, key, c).catch(() => {});
   return { ok: true, minutes: Math.round(mins * 10) / 10, seconds: Math.round(mins * 60), stop: stop || null };
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
