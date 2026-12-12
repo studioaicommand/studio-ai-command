@@ -432,6 +432,24 @@ var TOOL_DEFS = {
     description: "Have the marketing team find businesses on social media and write more unique DMs into Ty's queue now (up to 25), or with channel linkedin_connections, find decision makers at businesses that need us and queue LinkedIn connection requests. Ty still sends each one himself.",
     input_schema: { type: "object", properties: { count: { type: "integer", description: "How many (1-25, default 10)." }, channel: { type: "string", enum: ["dms", "linkedin_connections"] } } }
   },
+  propose_ghl_change: {
+    description: "GoHighLevel care: the owner asked you to change something in their GoHighLevel. Use this for contact details and custom fields, adding or removing tags on up to 100 contacts, and a calendar's opening hours. Find ids first (ghl_search_contacts, ghl_get_contact, ghl_list_calendars). Command reads what's there now and puts ONE card in front of the owner showing every change as before -> after; nothing changes until they approve, and every change can be undone in Settings. Funnel and website pages can't be changed this way: tell the owner Studio Flow handles those under their care package.",
+    input_schema: {
+      type: "object",
+      properties: {
+        summary: { type: "string", description: "One line for the card, e.g. 'Saturday hours 9am to 1pm on the Classes calendar'." },
+        changes: { type: "array", maxItems: 10, items: { type: "object", properties: {
+          op: { type: "string", enum: ["contact", "tags", "calendar_hours"] },
+          contact_id: { type: "string" }, first_name: { type: "string" }, last_name: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, business_name: { type: "string" }, website: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, postcode: { type: "string" },
+          custom_fields: { type: "object", description: "custom field id -> new value" },
+          action: { type: "string", enum: ["add", "remove"] }, tags: { type: "array", items: { type: "string" } }, contact_ids: { type: "array", items: { type: "string" } },
+          calendar_id: { type: "string" }, hours: { type: "array", items: { type: "object", properties: { days: { type: "array", items: { type: "integer" }, description: "0 Sunday to 6 Saturday" }, open: { type: "string", description: "HH:MM" }, close: { type: "string", description: "HH:MM" }, closed: { type: "boolean" } } } }
+        }, required: ["op"] } },
+        reason: { type: "string" }
+      },
+      required: ["summary", "changes"]
+    }
+  },
   propose_business_update: {
     description: "The owner told you about a change to the business: new or holiday hours, a closure, a new or removed service, a price change, a special, a staff change, anything customers should be told. Write it as one clear fact customers can rely on, with dates when it's temporary. It goes to the owner to approve (with a preview); once approved, the inbox replies, the website receptionist and the AI team all use it straight away, and a temporary one expires by itself. Use this instead of a to-do whenever the owner says something about the business has changed.",
     input_schema: {
@@ -3837,6 +3855,7 @@ var ACTION_TYPES = {
   propose_stripe_draft_invoice: "stripe_draft_invoice",
   propose_owner_task: "owner_task",
   propose_business_update: "business_update",
+  propose_ghl_change: "ghl_change",
   propose_leak_test: "leak_test",
   propose_outreach_email: "outreach_email",
   propose_campaign_enrol: "campaign_enrol",
@@ -3849,6 +3868,8 @@ var ACTION_TYPES = {
 function actionTitle(type, p) {
   const who = p.contact_name || p.customer_name || p.customer_email || p.opportunity_name || "";
   switch (type) {
+    case "ghl_change":
+      return "GoHighLevel: " + String(p.summary || "change").slice(0, 160);
     case "business_update":
       return "Tell customers: " + String(p.fact || "").slice(0, 160) + (p.ends ? " (until " + p.ends + ")" : "");
     case "ghl_email":
@@ -3927,6 +3948,13 @@ async function runTool(name, input, ctx) {
   if (ACTION_TYPES[name]) {
     const type = ACTION_TYPES[name];
     const { reason: why, ...params } = input;
+    // v270 GoHighLevel care: read what's there now and put the exact before -> after on the card
+    if (type === "ghl_change") {
+      let plan270;
+      try { plan270 = await gcPlan(env, params.changes); } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 300) }; }
+      for (const k of Object.keys(params)) delete params[k];
+      Object.assign(params, { summary: String(input.summary || "GoHighLevel change").slice(0, 160), ops: plan270.ops, preview: plan270.lines.slice(0, 40).join("\n"), note: plan270.lines.join("\n").slice(0, 3500) });
+    }
     if (type === "business_update" && !(await planHas(env, "biz_updates"))) return { ok: false, error: planNeedMsg("biz_updates") + " Tell the owner that, plainly; nothing was saved." }; // v267
     // v255 appointment cards show times in the client's own time zone (the zone is kept on the card, never taken
     // from the AI); Studio's cards stay Brisbane and carry nothing new

@@ -1070,6 +1070,9 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 270, title: "GoHighLevel care", rules: [
+    { rule: "When the owner asks you to change something in their GoHighLevel (a contact's details or custom fields, a tag on several people, a calendar's opening hours), find the ids first, then use propose_ghl_change with every change in one card. Command reads what's there now and shows the owner each change as before -> after; nothing changes until they approve, and every applied change can be undone (GET /team/ghl-care lists them). Tell the owner it's waiting for their approval and that they can undo it. Pages, funnels, forms and website text can't be changed this way: say plainly that Studio Flow looks after those under their care package. This is part of every plan." }
+  ] },
   { v: 269, title: "Background and scheduled work is for the owner", rules: [
     { rule: "On a client's Command, background jobs, scheduled jobs and published reports are done for the business owner by name: results go to the owner on Telegram, and a scheduled job runs while the owner isn't watching (take the most sensible reading, never ask, never send to a customer or spend money; put those in Approvals)." }
   ] },

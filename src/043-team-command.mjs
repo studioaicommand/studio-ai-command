@@ -47,7 +47,8 @@ var SHARED = [
   "propose_ghl_contact_archive",
   "propose_ghl_contact_delete",
   "propose_owner_task",
-  "propose_business_update"
+  "propose_business_update",
+  "propose_ghl_change"
 ];
 var fn = (name, description, properties = {}, required = []) => ({ type: "function", name, description, parameters: { type: "object", properties, required, additionalProperties: false } });
 var relax = (schema) => ({ ...schema, properties: schema.properties || {}, additionalProperties: false });
