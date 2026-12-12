@@ -638,9 +638,16 @@ async function selfWidgetPath(env, p) {
   return !!st.key && st.key === (m[1] || m[3]);
 }
 var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos|clients|book)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/site\/|^\/api\/v1\/public\/(trial|voice|chat|end|stop)$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
+// v278 white-label boundary, the way GoHighLevel separates agency and sub-account: a client's Command answers ONLY the
+// team routes on this allow-list. Anything else (Studio's own sales, outreach, demos, fleet and finance tools, and any
+// route added later and not yet classified) is "not part of this Command". test/whitelabel-routes-v278.mjs fails if a
+// route exists in src/ that is on neither list, so nothing new can reach a client by default.
+var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
+var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
-  if (!STUDIO_ONLY_RE.test(p)) return null;
+  const tm278 = p.match(/^\/api\/v1\/team\/([a-z0-9-]+)/);
+  if (!STUDIO_ONLY_RE.test(p) && !(tm278 && !CLIENT_TEAM_ROUTES.has(tm278[1]))) return null;
   const client = (env.FLEET_TOKEN && !sfStudioHost(env)) || !!(await instGet(env).catch(() => ({ custom: !!env.FLEET_TOKEN }))).custom;
   return client ? new Response(JSON.stringify({ ok: false, error: "This feature isn't part of this Command.", module: "studio_only" }), { status: 404, headers: { "content-type": "application/json" } }) : null;
 }

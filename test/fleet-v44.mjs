@@ -62,7 +62,7 @@ const tok = x.j.url.split("#support=")[1];
 assert(tg.some((t) => /just opened your Command with support access/.test(t)), "The owner is told the moment Studio opens their Command");
 x = await callC("/api/v1/team/summary", null, tok);
 assert(x.s === 200, "Support access opens their Command");
-for (const [path, body, what] of [["/api/v1/team/money", null, "money"], ["/api/v1/team/actions/bulk-approve", {}, "approving/sending"], ["/api/v1/team/settings", {}, "settings"], ["/api/v1/members/admin", null, "people and security"], ["/api/v1/team/instance", { business_name: "x" }, "their brand"]]) { x = await callC(path, body, tok); assert(x.s === 403, `Support can't touch ${what}`); }
+for (const [path, body, what] of [["/api/v1/team/money", null, "money"], ["/api/v1/team/actions/bulk-approve", {}, "approving/sending"], ["/api/v1/team/settings", {}, "settings"], ["/api/v1/members/admin", null, "people and security"], ["/api/v1/team/instance", { business_name: "x" }, "their brand"]]) { x = await callC(path, body, tok); assert(x.s === 403 || (what === "money" && x.s === 404), `Support can't touch ${what}`); }
 x = await callC("/api/v1/operator/chat", { message: "approve everything" }, tok);
 const names = (asks.at(-1).tools || []).map((t) => t.name);
 assert(!names.some((n) => /decide_approval|clear_approvals|stripe|send_/.test(n)) && /support team during a 24-hour support session/.test(JSON.stringify(asks.at(-1).messages)), "Their AI knows it's a support session and has no approve, send or money tools");

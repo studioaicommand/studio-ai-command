@@ -307,6 +307,8 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     if (b.computed && b.computed.timezone) APP_TZ_V = b.computed.timezone;
     for (const [mod, views] of Object.entries(INST_VIEWS)) if (b.modules && b.modules[mod] === false) views.forEach((v) => INST_OFF.add(v));
     if (!b.custom) INST_OFF.add('setup');
+    // v278 white-label boundary: a client's Command shows only the screens on this allow-list; any screen added later is Studio-only until it is listed here
+    if (b.custom) { const CV = new Set(['home', 'value', 'trust', 'jobs', 'records', 'offers', 'knowledge', 'performance', 'studio', 'approvals', 'team', 'reports', 'goals', 'connections', 'setup', 'autopilot', 'dms', 'calls', 'copilot', 'finder', 'brand', 'security', 'brain', 'memory', 'systems', 'clients']); Object.keys(TITLES).forEach((k) => { if (!CV.has(k)) INST_OFF.add(k); }); }
     if (b.custom) { INST_OFF.add('fleet'); INST_OFF.add('money'); INST_OFF.add('rankings'); if (TITLES.performance) TITLES.performance[1] = 'Every agent judged on results: work done, approvals and its weekly scorecard'; TITLES.approvals[1] = 'Replies and changes waiting for your yes. Nothing reaches a customer without it'; /* v275 */ }
     if (INST_OFF.has('today')) { INST_HOME = 'home'; if (!HUBS[0][3].some((x) => x[0] === 'home')) HUBS[0][3].unshift(['home', 'Overview']); }
     for (let hi = HUBS.length - 1; hi >= 0; hi--) { const h = HUBS[hi]; const keep = h[3].filter((s) => !INST_OFF.has(s[0])); if (keep.length) h[3] = keep; else if (hi) { HUBS.splice(hi, 1); const ti = TABS.findIndex((t) => t[0] === h[0]); if (ti >= 0) TABS.splice(ti, 1); document.querySelectorAll('[data-nav="' + h[0] + '"],[data-tab="' + h[0] + '"]').forEach((x) => x.remove()); } }
