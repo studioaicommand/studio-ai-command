@@ -37,4 +37,15 @@ assert(posts === 1 && DB.agent_prospects.length === 20, "Seeded once only (ticke
 assert(ai === 0, "No AI used");
 const client = readFileSync(new URL("../worker-client.mjs", import.meta.url).pathname, "utf8");
 assert(/^var SALON_CALLS = \[\];$/m.test(client) && !/Midtown Barbershop","location"/.test(client), "Client builds carry none of it");
+// v259: five public emails show on their cards, never in the email field (nothing emails them)
+const gd = (await call("/api/v1/team/calls?limit=40")).calls.find((c) => c.business_name === "GD Hair Studio");
+assert(gd.public_email && gd.public_email.email === "georgedoumitranine@gmail.com" && !gd.email, "GD Hair Studio's public email shows on its card, not as an email address Command sends to");
+assert(DB.agent_prospects.filter((r) => r.leak_report.public_email).length === 5 && DB.agent_prospects.every((r) => !r.email), "Exactly the 5 salons with public emails have one; no prospect has an email Command could send to");
+// already-seeded Command (live): the one-off patch adds them once
+for (const r of DB.agent_prospects) delete r.leak_report.public_email;
+DB.team_settings = DB.team_settings.filter((x) => x.key !== "salon_calls_sydney_emails_v1");
+await call("/api/v1/team/calls?limit=40");
+assert(DB.agent_prospects.filter((r) => r.leak_report.public_email).length === 5 && DB.agent_prospects.every((r) => !r.email) && posts === 1, "On the live Command (already seeded) the emails are added once, nothing re-seeded");
+const before = JSON.stringify(DB.agent_prospects); await call("/api/v1/team/calls?limit=40");
+assert(JSON.stringify(DB.agent_prospects) === before, "...and only once");
 console.log("salon-calls-v246 OK");
