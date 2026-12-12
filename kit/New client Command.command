@@ -50,8 +50,10 @@ COLOUR="$(ask 'Main brand colour hex (optional, e.g. #1f7a8c)')"
 LOGO="$(ask 'Their logo (optional: drag the PNG or JPG file into this window, then Enter)')"; LOGO="${LOGO%\ }"; LOGO="${LOGO//\\ / }"; LOGO="${LOGO#\'}"; LOGO="${LOGO%\'}"
 TARGET="$(ask 'Monthly revenue goal in AUD (optional)')"
 STAFF="$(ask 'Staff to invite now, as Name:role, comma separated (optional, e.g. Jess:manager,Tom:staff)')"
-PLAN="$(ask 'Plan: core or growth [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
-case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=company ;; *) die "Plan must be core or growth." ;; esac
+PLAN="$(ask 'Plan: core, growth or multi (Multi-location) [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
+case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=growth ;; multi|multi-location) TIER=multi ;; *) die "Plan must be core, growth or multi." ;; esac
+# add-ons are set later in Clients › Client Commands (or ADDONS="phone,winback" before running the kit)
+ADDONS="$(printf '%s' "${ADDONS:-}" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"
 BRIEF="$(ask 'What the business does, in one or two sentences (services, prices, who they help)')"
 AEMAIL="$(ask "Owner's email for urgent alerts when Telegram is down (optional)")"
 fi
@@ -156,8 +158,8 @@ UP=""; for i in $(seq 1 60); do curl -sS ${DOH[@]+"${DOH[@]}"} -o /dev/null -w '
 
 say "4/5 Brand, industry template and invites"
 INV="$(printf '%s' "$STAFF" | jq -Rs 'split(",") | map(select(length>0) | split(":") | {name:(.[0]|gsub("^ +| +$";"")), role:((.[1] // "staff")|gsub(" ";""))})')"
-BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tz "$CTZ" --arg tier "$TIER" --argjson inv "$INV" '
-  {tier:$tier, instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, timezone:$tz, brief:$br,
+BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tz "$CTZ" --arg tier "$TIER" --arg addons "${ADDONS:-}" --argjson inv "$INV" '
+  {tier:$tier, addons:($addons|split(",")|map(select(length>0))), instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, timezone:$tz, brief:$br,
     colours:{primary:(if ($c|test("^#[0-9a-fA-F]{6}$")) then $c else null end)}, mission_target:(($tg|tonumber?) // 0), apply_template:true, learn_website:($w != ""),
     modules:{outreach:false, social_outreach:false, receptionist_product:false, offers_page:false, site_assistant:false}},
    owner:{name:$o}, invites:$inv}')"
@@ -222,7 +224,7 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo
   echo "Command:            https://$HOST/command-next"
   echo "Cloudflare Worker:  command-$SLUG (version ${LIVEV:-unknown})"
-  echo "Plan:               $( [ "$TIER" = company ] && echo Growth || echo Core )"
+  echo "Plan:               $( case "$TIER" in growth) echo Growth ;; multi) echo Multi-location ;; *) echo Core ;; esac )${ADDONS:+ + add-ons: $ADDONS}"
   echo "Supabase project:   command-$SLUG ($REF, Sydney)"
   echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
   echo "Time zone:          $CTZ (morning brief at 7am their time; change it in their Settings › Brand & features)"

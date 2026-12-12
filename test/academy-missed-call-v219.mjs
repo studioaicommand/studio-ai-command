@@ -3,6 +3,7 @@
 // The client owner is told once, calmly (never sent to console.anthropic.com, nothing about Ty), the customer's
 // message is kept and drafted once credit is back, the website receptionist stays polite, and Studio's hourly
 // client check tells Ty to top up. Studio's own Command keeps its Anthropic wording.
+import { setPlan } from "./lib/plan.mjs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DBS = { "sb-academy.test": { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] }, "sb-studio.test": { team_settings: [{ key: "telegram", value: { chat_id: 9 } }] } };
@@ -46,6 +47,7 @@ const drafts = () => (DB.team_actions || []).filter((a) => a.type === "ghl_reply
 const owner = () => tg.filter((t) => /^7:/.test(t)), ty = () => tg.filter((t) => /^9:/.test(t));
 
 await C("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", brief: "We run a 6-week Beginners Meditation course for $390.", booking_link: "https://academy.test/book", modules: {} });
+await setPlan(client, envC, "https://academy.test", "growth");
 const code = "SFC1." + Buffer.from(JSON.stringify({ h: "https://academy.test", t: FT, b: "Test Academy" })).toString("base64url");
 assert((await S("/api/v1/team/fleet/add", { code })).j.ok, "Studio is connected to Test Academy's Command");
 

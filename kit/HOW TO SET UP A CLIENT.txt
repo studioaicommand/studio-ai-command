@@ -10,7 +10,7 @@ What it makes, in about 5 minutes:
   - Their brand, industry template (charter, daily shifts) and features
   - Command reads their website so inbox replies know their services and FAQs
   - A Face ID sign-in link for the owner (and any staff you add)
-  - Their plan (Core or Growth) and a short brief of what their business does, so their AI team
+  - Their plan (Core, Growth or Multi-location; add-ons are set later in Clients › Client Commands) and a short brief of what their business does, so their AI team
     works on THEIR services and prices, never Studio Flow's
   - It copies the exact version your own Command is running right now (straight from Cloudflare),
     so you no longer need to put a file in "1 Deploy Now" first
@@ -31,7 +31,7 @@ Each new client:
   2. Double-click "New client Command.command". If macOS blocks it: right-click > Open > Open.
      (Or in Terminal: zsh ~/Desktop/"Studio Flow & Systems/05 Studio AI Command/Studio AI Intelligence/Client setup kit/New client Command.command")
   3. Answer the questions. Have ready: their business name, owner name, website, industry, and
-     their plan (core or growth), one or two sentences on what they do (services, prices, who they help),
+     their plan (core, growth or multi), one or two sentences on what they do (services, prices, who they help),
      the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
      and optionally their GHL sub-account token + location ID, Telegram bot token and Stripe read key.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:

@@ -1,5 +1,6 @@
 // v189 Test Academy: inbox replies and the phone receptionist work from the client's own brief and offers,
 // written for the client's business and handed to the client's owner, with no Studio wording.
+import { setPlan } from "./lib/plan.mjs";
 import crypto from "node:crypto";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
@@ -32,6 +33,7 @@ const envS = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "studio-key", SEAL_KEY: "b".
 const go = async (w, env, origin, key, path, b) => { waits.length = 0; const r = await w.fetch(new Request(origin + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx); await Promise.all(waits); return { s: r.status, j: await r.json().catch(() => ({})) }; };
 const BRIEF = "We run a 6-week Beginners Meditation course for $390, a Vedic meditation retreat in Bali each May, and corporate workshops.";
 await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", brief: BRIEF, modules: {} });
+await setPlan(client, envC, "https://academy.test", "growth");
 await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/inbox-sweep", { force: true });
 const sys = systems.find((x) => /THIS CHANNEL OVERRIDES/.test(x)) || "";
 assert(sys.includes("Beginners Meditation course for $390"), "The inbox reply is written from the owner's own brief and offers");

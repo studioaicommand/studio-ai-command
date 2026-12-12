@@ -7,6 +7,7 @@
 // - dated business updates ("closed until …") stop applying at the end of Sydney's day, and the AI's brief uses
 //   Sydney's day for "applies from".
 // Studio's own Command keeps Brisbane's day for business updates.
+import { setPlan } from "./lib/plan.mjs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 
@@ -44,6 +45,7 @@ const cron = async (w, env) => { waits.length = 0; await w.scheduled({ cron: "0 
 // Mon 14 Dec 13:30 UTC = Tue 15 Dec 00:30 Sydney (daylight saving), Mon 14 Dec 11:30pm Brisbane.
 NOW = Z("2026-12-14T13:30:00Z");
 assert((await callC("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", brief: "We run a 6-week Beginners Meditation course for $390.", colours: { primary: "#0f766e" }, modules: {} })).s === 200, "Test Academy (Sydney by default) is set up");
+await setPlan(client, envC, envC.PUBLIC_ORIGIN, "growth");
 
 // 1. Website receptionist: the daily chat cap's day is Sydney's.
 const wk = (await callC("/api/v1/team/site-widget")).j.key;

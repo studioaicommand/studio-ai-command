@@ -952,6 +952,7 @@ async function inboxHandle(env, body) {
   // v219 a missed call or voicemail on the business's own phone line becomes a call-back card (or a text back) in the
   // owner's approvals on a client copy, with the voicemail transcript when GoHighLevel has one. Never sent by itself.
   if (!channel && /CALL|VOICEMAIL|^call$|^voicemail$/i.test(String(inbound.messageType || payloadMsg.type || '')) && typeof phoneFollowup === 'function') {
+    if (!(await planHas(env, 'missed_calls'))) return { skipped: 'missed-call follow-up is part of the Growth plan' }; // v267
     const c = await getContact(env, contactId).then((x) => x.contact || x).catch(() => null);
     const meta = inbound.meta || {}, call = meta.call || {};
     const vm = inboxTxt(call.transcription || call.transcript || meta.transcription || (/voicemail/i.test(String(inbound.messageType)) ? inbound.body : ''), 2500);
@@ -1069,6 +1070,9 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 267, title: "Plans: Core, Growth, Multi-location and add-ons", rules: [
+    { rule: "On a client's Command, features follow the plan Studio Flow set: Core (replies, website receptionist, bookings, reviews, brief, value report), Growth (adds the phone receptionist, missed-call follow-up, win back past customers, where clients come from, business updates by text and the Team Leader review) and Multi-location (adds All locations), plus any single add-ons. If the owner asks for something their plan doesn't include, say plainly which plan it's part of and that Studio Flow can switch it on; never pretend to do it and never work around it. The owner can't change their own plan." }
+  ] },
   { v: 266, title: "Win back past customers", rules: [
     { rule: "On a client's Command, every Monday at 10am their time, Command looks through their own GoHighLevel calendars for customers whose last visit was 3 to 12 months ago and who have nothing booked, and puts ONE win-back card in front of the owner: one personal check-in in the owner's name with their booking link, and the list of people. Nothing is sent until the owner approves that card on its own (it never goes out in Approve all). Then it sends a few an hour, 9am to 6pm Monday to Saturday their time, skipping anyone who has booked, asked not to be contacted, or was asked in the last 4 months, and tags each person win-back-sent. When one books again the owner is told they were won back. When the owner asks how win-back is going, the numbers are in /team/winback (sent, won back). Studio's own Command doesn't run it." }
   ] },

@@ -1,6 +1,7 @@
 // v246 (SHOULD 47): All locations uses a read-only location code (SFL1), never Studio's admin key (FLEET_TOKEN).
 // Two real client Commands (Test Academy and its second campus, Test Academy Byron) run from the built worker with mocked Supabase/Telegram.
 // The location key reads status totals only; every other fleet action is refused (404) and changes nothing.
+import { setPlan } from "./lib/plan.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
@@ -31,6 +32,7 @@ const call = (w, env, origin, key) => async (path, b, method) => { const r = awa
 const N = call(academy, envN, "https://academy.test", "academy-key"), C = call(byron, envC, "https://byron.test", "byron-key");
 await N("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", template: "courses_coaching", apply_template: true, modules: {} });
 await C("/api/v1/team/instance", { business_name: "Test Academy Byron", owner_name: "Tess Tester", template: "courses_coaching", apply_template: true, modules: {} });
+await setPlan(academy, envN, "https://academy.test", "multi"); await setPlan(byron, envC, "https://byron.test", "multi");
 
 // 0. Found in v246: /locations (v240) and /biz-updates (v237) answered with a plain object, which Cloudflare refuses,
 // so the All locations card and Settings › What's changed failed live. Every team route now answers with a Response.

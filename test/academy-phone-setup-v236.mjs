@@ -5,6 +5,7 @@
 // call from GoHighLevel's test button, a key without the Voice AI scope or GoHighLevel being down never shows Done;
 // the manual "It's working" tick stays as a fallback. Data separation: each Command reads only its own GoHighLevel
 // location's call logs and its own records. All Supabase, GoHighLevel and Telegram calls are mocked.
+import { setPlan } from "./lib/plan.mjs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = () => new Date().toISOString();
@@ -57,6 +58,7 @@ const log = (id, extra = {}) => ({ id, contactId: "k-" + id, fromNumber: "+61400
 
 await A("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tutor", industry: "courses_coaching", colours: { primary: "#7c3aed" } });
 await B("/api/v1/team/instance", { business_name: "Other School", owner_name: "Olly Owner", colours: { primary: "#0f766e" } });
+await setPlan(w, envA, AO, "growth"); await setPlan(w, envO, OO, "growth");
 
 // 1. Before any call: the phone step is a guided list with this Command's own webhook address, and isn't Done.
 let x = await A("/api/v1/team/setup-guide");

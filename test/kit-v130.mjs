@@ -34,7 +34,7 @@ assert(seen.liveFetched === 1 && /abcdef1234/.test(out), "Kit copies Studio's LI
 const up = seen.uploads["command-harbour-physio"] || "";
 assert(up.includes('"v": "abcdef1234"') && !up.includes("0ld0ld0ld0"), "Client's own worker gets the live code");
 assert(/SETUP_TOKEN/.test(up) && /FLEET_TOKEN/.test(up) && /SUPABASE_URL/.test(up) && /ref1\.supabase\.co/.test(up), "Client's worker has its own database and its own keys");
-assert(seen.setup?.tier === "company" && /Initial consult \$110/.test(seen.setup?.instance?.brief || ""), "Plan (Growth) and the business brief are sent to the new copy");
+assert(seen.setup?.tier === "growth" && /Initial consult \$110/.test(seen.setup?.instance?.brief || ""), "Plan (Growth) and the business brief are sent to the new copy");
 assert(seen.setup?.instance?.timezone === "Australia/Brisbane", "The client's time zone answer (v253) is sent to the new copy");
 const m = seen.setup?.instance?.modules || {};
 assert(m.outreach === false && m.social_outreach === false && m.offers_page === false, "Studio-only features are off on the new copy");

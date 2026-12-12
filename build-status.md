@@ -1,6 +1,7 @@
 # Studio AI Intelligence: build status
 
 ## Needs Ty
+- Plans (v267): Command is now 3 plans (Core, Growth, Multi-location) plus add-ons. Decide the add-on prices (e.g. phone receptionist on Core, win-back on Core, All locations for 2 sites) and whether Founding stays as a discounted Growth for the first 3 businesses. Then update the price list and website.
 _(Only things Ty can do: deploy clicks, secrets, logins, payments. Exact steps. Remove a line once done.)_
 - So the kit can add new clients to the outside watch itself (v206, once, 3 minutes): on the Mac you run the kit from, open Terminal and run `brew install gh`, then `gh auth login` (GitHub.com > HTTPS > log in with a web browser), signed in as an account that can edit studioaicommand/studio-ai-command. Without it the kit just prints the line to add by hand.
 - Before the first paying client: Supabase is on the Free plan, which has no automatic database backups. Upgrade the organisation to Pro (Supabase › Organization › Billing, about US$25 a month plus about US$10 per client database) so every client database is backed up daily. (found 10 Dec)
@@ -132,6 +133,9 @@ R4. **BROKEN (red team 12 Dec 2026)** Rejecting one win-back card switches win-b
 54. **DONE 12 Dec v261** (review desk runs from 9am in the client's own zone once per local day, Brisbane on Studio's own; a GoHighLevel failure returns an error, leaves the day open and the next hour retries; test/academy-review-desk-v261.mjs, Sydney, Perth, Studio and GHL down, fails on the old code) Test gap (QA 12 Dec 11:20): the daily review desk on a client copy. `reviewDesk` (`src/044-team-hub.mjs:1496`) runs only when `brisbaneNow().hour === 9` and keys its day on Brisbane (`:1503-1504`), so a Perth client's review check and nudge drafts happen at 7am local and a Sydney client's at 10am in daylight saving (not covered by SHOULD 52a–g). It also swallows a GoHighLevel failure: `searchByTag(env, REVIEW_TAG, 100).catch(() => [])` (`:1508`) turns a GHL outage or expired key into an empty list, the job still sets `last_run = today` and returns ok, so that day's review nudges are silently skipped and the hourly run shows it healthy (no streak, no alert). Nudges still go through approval, so nothing is sent wrongly. Only test/reviews-v95.mjs (Studio) covers the desk. Use the client's zone (`localTz`) on client copies, return `{ error }` without marking the day done when the tag search fails, and add a Test Academy journey (Sydney and Perth; GHL down on the review desk).
 
 ### NICE
+13. **DONE 12 Dec v267** Plans and add-ons (Ty, 12 Dec: "3 offers and just add-ons", every client only gets what they picked): Core, Growth, Multi-location set by Studio (kit or Clients › Client Commands › plan picker), single-feature add-ons, enforced on routes, hourly jobs, approval cards and the AI's tools; the client can't change it; "company" from old kits means Growth. test/academy-plans-v267.mjs; feature tests set their plan with test/lib/plan.mjs.
+14. Plans in the app: on a client copy, hide or lock the screens their plan doesn't include (Today › Phone calls, Money › Where clients come from and All locations, Settings › What's changed, Get set up's phone step, Team Leader) with a calm "part of Growth, ask Studio Flow" card, reading /team/instance plan.features. `src/038-app-assets.mjs`.
+15. GoHighLevel care (Ty, 12 Dec: part of ALL plans): the owner asks in plain words ("change our Saturday hours", "tag everyone who booked last winter", "move Jess to Won"), Command shows exactly what it will change in their GoHighLevel, the owner approves, it's done, with Undo. Contacts, tags, custom fields, notes, tasks, pipelines, calendars, products. Workflows only where HighLevel's private-beta Workflows API is switched on for that sub-account; funnel and website pages stay with Studio's care package (no API). Split into steps; Test Academy journeys for each.
 11. **DONE 12 Dec v266** Win back past customers on client Commands (Ty, 12 Dec, "bring back old customers"): weekly scan of the client's own calendars for customers last seen 3 to 12 months ago with nothing booked, ONE owner approval card (never in Approve all), paced sends in business hours with skips for booked, do-not-contact and asked-recently, win-back-sent tag, won-back tracking and owner alert; Studio's own Command excluded. test/academy-winback-v266.mjs.
 12. Win-back follow-ons: a Settings › Win-back panel (on/off, how many months, how many per week), a Command chat tool ("run a win-back now", "how's win-back going"), won-back bookings counted in the monthly value report, and the home screen showing "won back this month". `src/075-winback.mjs`.
 1. **DONE v241** (health checks GoHighLevel live with the setup-step scopes and counts this Command's own calendars; a broken key reads as not working; test/academy-calendars-v184.mjs) Health endpoint: live GHL check, drop hardcoded calendar values. `src/041-team-api.mjs:803`.
@@ -516,23 +520,13 @@ _(Newest first. Written by the "Command QA run" scheduled task every 6 hours.)_
 - Concept video previews.
 - Cloudflare for SaaS.
 
-## Price book (AUD)
-- **Receptionists:**
-  - Chat: $497 pilot, then $297/mo.
-  - Front Desk: $697 pilot, then $497/mo.
-  - Phone AI: from about $697/mo.
-- **Websites** (founding / normal, paid 50/50):
-  - Launch: $3.5k / $4.9k.
-  - Growth: $6.9k / $9.5k.
-  - Signature: from $12k / $18k.
-- **Care:** $149 / $249.
-- **SEO:** from $690 / $990.
-- **Audit:** $350.
-- **Command:**
-  - Core Team: $997–$1,497/mo.
-  - Full Company: $2,497–$3,997+/mo.
-  - Setup: $4.9k / $9.5k / $18k.
-  - White-label: $7.5k.
+## Price book (AUD, no GST; Ty's list of 17 Nov 2026, plans simplified 12 Dec)
+- **Command plans:** Core $4,900 setup + $1,997/mo; Growth (most popular) $9,500 + $2,997/mo; Multi-location from $18,000 + from $4,997/mo.
+- **Founding offer (first 3 businesses):** $2,900 setup + $997/mo for 12 months (on Growth, to confirm).
+- **Add-ons:** White-label branding $7,500 + $997/mo; single features on a lower plan (prices to set); extra AI A$99 per US$50 pack.
+- **Receptionists:** AI Front Desk $1,500 setup + $697/mo; Phone AI Receptionist from $997/mo.
+- **Websites:** Launch $3,500; Growth $6,900; Signature from $12,000; every build comes with a monthly care package (Website Care $149/mo).
+- **Other:** Leak Report & Systems Audit $497; SEO & AI Visibility from $690/mo; CRM Setup $1,500; Automation Build $1,500; Custom Backend quoted.
 - No prices in cold emails or demos.
 
 ## Infrastructure

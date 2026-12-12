@@ -77,7 +77,7 @@ assert(fs.existsSync(WC), "The client build (worker-client.mjs) exists");
 r = await sweep(WC, ENV_ACADEMY, "https://academy.test", ALL);
 if (r.bad.length) console.error(r.bad.join("\n"));
 assert(r.bad.length === 0, `Test Academy (client build): all ${ALL.length * 2} route calls answer with a Response, none hang, none crash`);
-assert(r.st["GET /biz-updates"] === 200 && r.st["GET /locations"] === 200, "Test Academy: What's changed and All locations load");
+assert(r.st["GET /biz-updates"] === 403 && r.st["GET /locations"] === 403, "Test Academy on Core (no plan set): What's changed and All locations answer 403, part of Growth and Multi-location (v267)");
 // (autopilot stays reachable on a client copy by design since v182: off by default, only the owner can opt in)
 const studioOnly = ["/outreach", "/nosite", "/studio-builds", "/mac-link", "/leak-scan", "/growth-pack", "/outreach-chat", "/owner-find", "/afterhours"];
 assert(studioOnly.every((x) => r.st["GET " + x] === 404 && r.st["POST " + x] === 404), "Test Academy: Studio-only routes still answer not found");

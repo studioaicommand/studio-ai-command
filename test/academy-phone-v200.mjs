@@ -3,6 +3,7 @@
 // the owner's approvals: a text back written from the client's own brief and offers, or a "Call back" card for urgent
 // calls. Nothing is sent until the owner approves, nobody who opted out is contacted, nothing mentions Studio or Ty,
 // nothing goes to Ty's chat, and Studio's own Command behaves as before (no follow-up cards).
+import { setPlan } from "./lib/plan.mjs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const seed = (chat) => ({ team_settings: [{ key: "telegram", value: { chat_id: chat } }, { key: "phone_status", value: { ok: true, at: new Date().toISOString() } }] });
@@ -53,6 +54,7 @@ const cards = (db) => (db.team_actions || []).filter((a) => a.type === "ghl_repl
 
 credit = true;
 await C("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", brief: "We run a 6-week Beginners Meditation course, a Vedic meditation retreat in Bali each May, and corporate workshops.", booking_link: "https://academy.test/book", modules: {} });
+await setPlan(client, envC, "https://academy.test", "growth");
 await C("/api/v1/team/client-offers", { items: [{ name: "Beginners Meditation course", price: "$390", details: "6 weeks, Tuesday evenings" }] });
 
 // 1. GHL's post-call workflow pings the client's Inbox webhook

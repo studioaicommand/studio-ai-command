@@ -101,6 +101,7 @@ async function wbScan(env, { force = false } = {}) {
 }
 // Approving the card queues the people; the hourly run sends them.
 async function wbApprove(env, p) {
+  if (!(await planHas(env, "winback"))) throw new Error(planNeedMsg("winback"));
   const s = await wbState(env);
   const c = s.campaigns.find((x) => x.id === p.campaign_id);
   if (!c) throw new Error("That win-back list has expired. Run a new one from Command.");
@@ -175,6 +176,7 @@ async function wbSummary(env) {
   return { campaigns: s.campaigns.map((c) => ({ id: c.id, created: c.created, status: c.status, total: c.total || 0, sent: c.sent || 0, won: c.won || 0 })), won_total: s.campaigns.reduce((a, c) => a + (c.won || 0), 0), asked_total: Object.keys(s.sent).length };
 }
 async function wbHourly(env) {
+  if (!(await planHas(env, "winback"))) return CRON_NOT_DUE; // v267 Growth and up
   const a = await wbScan(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
   const b = await wbSendTick(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
   const c = await wbResults(env).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));

@@ -1,5 +1,6 @@
 // v196 Test Academy: the owner's own offers list (Settings › Offers and prices) reaches every answer: inbox replies,
 // the phone receptionist and the website receptionist. Staff can't see or change it.
+import { setPlan } from "./lib/plan.mjs";
 import crypto from "node:crypto";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
@@ -31,6 +32,7 @@ const envC = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "academy-key", FLEET_TOKEN: 
 const envS = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "studio-key", SEAL_KEY: "b".repeat(64), SUPABASE_URL: "https://sb-studio.test", SUPABASE_SECRET_KEY: "s", ANTHROPIC_API_KEY: "a", TELEGRAM_BOT_TOKEN: "t", GHL_TOKEN: "fake-ghl", GHL_LOCATION_ID: "loc-studio", PUBLIC_ORIGIN: "https://studioflowandsystems.app" };
 const go = async (w, env, origin, key, path, b) => { waits.length = 0; const r = await w.fetch(new Request(origin + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx); await Promise.all(waits); return { s: r.status, j: await r.json().catch(() => ({})) }; };
 await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", brief: "A meditation school.", modules: {} });
+await setPlan(client, envC, "https://academy.test", "growth");
 const save = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/client-offers", { items: [{ name: "Beginners Meditation course", price: "$390", who: "new meditators", details: "6 weeks, Tuesday evenings" }, { name: "Bali Vedic retreat", price: "$4,200", details: "every May" }, { name: "" }] });
 assert(save.s === 200 && save.j.items.length === 2, "The owner saves two offers (empty lines are dropped)");
 const got = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/client-offers");

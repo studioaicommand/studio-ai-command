@@ -99,6 +99,7 @@ async function execute(env, type, p) {
     case "owner_task":
       return { ok: true, note: "Marked done" };
     case "business_update":
+      if (!(await planHas(env, "biz_updates"))) throw new Error(planNeedMsg("biz_updates"));
       return bizUpdateApply(env, p);
     case "browser_step":
       return { ok: true, note: "Approved: Command does this step in the Command Chrome window now." };

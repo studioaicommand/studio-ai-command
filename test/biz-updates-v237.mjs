@@ -20,7 +20,7 @@ await t("The same update isn't saved twice, and it can be removed", async () => 
 });
 await t("Empty updates are refused; bad dates are ignored", async () => { await assert.rejects(() => B.bizUpdateApply({}, { fact: "  " })); const r = await B.bizRoute("/biz-updates", "POST", { fact: "" }, {}); assert.ok(r.error); await B.bizUpdateApply({}, { fact: "New price: consults $95", kind: "price", ends: "soon" }); assert.equal((await B.bizUpdates({})).find((u) => /consults/.test(u.fact)).ends, null); });
 await t("Wired in: the AI tool goes to approval, the brief reads it, owner-only route, Settings panel", async () => {
-  assert.ok(src.includes('propose_business_update: "business_update"') && src.includes('case "business_update":\n      return bizUpdateApply(env, p);'));
+  assert.ok(src.includes('propose_business_update: "business_update"') && /case "business_update":\n(?:      if \(!\(await planHas\(env, "biz_updates"\)\)\) throw new Error\(planNeedMsg\("biz_updates"\)\);\n)?      return bizUpdateApply\(env, p\);/.test(src));
   assert.ok(src.includes('"propose_owner_task",\n  "propose_business_update"') && src.includes('"propose_owner_task", "propose_business_update", '));
   assert.ok(src.includes("bizBriefBlock(await bizUpdates(env)") && /client-offers\|biz-updates\|(locations\|)?sources/.test(src) && src.includes('id="ib-upd"') && src.includes('if (seg[0] === "biz-updates")'));
 });

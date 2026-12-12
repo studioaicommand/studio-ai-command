@@ -47,6 +47,6 @@ DB.team_settings = [];
 const envS = { ...env, SETUP_TOKEN: "setup-tok" };
 let r = await w.fetch(new Request(O + "/api/v1/setup", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer setup-tok" }, body: JSON.stringify({ tier: "company", instance: { business_name: "Harbour Physio", owner_name: "Sam Lee", brief: "Physio clinic.", modules: { outreach: false } }, owner: { name: "Sam Lee" }, invites: [] }) }), envS, ctx);
 let j = await r.json();
-assert(j.ok && DB.team_settings.find((s) => s.key === "plan_tier")?.value?.tier === "company", "The setup kit's plan choice (Growth) is applied to the new copy");
+assert(j.ok && DB.team_settings.find((s) => s.key === "plan_tier")?.value?.tier === "growth", "The setup kit's plan choice (Growth, sent by older kits as company) is applied to the new copy as growth");
 assert(DB.team_settings.find((s) => s.key === "instance")?.value?.brief === "Physio clinic.", "The setup kit's business brief is saved on the new copy");
 console.log("\nseparate-v130 passed");

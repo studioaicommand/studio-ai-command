@@ -4,6 +4,7 @@
 // card never goes out in Approve all, sends happen a few an hour in business hours, anyone who books, opts out or has
 // no way to be reached is skipped, and a customer who books again is counted as won back and the owner is told.
 // Studio's own Command doesn't run it. Everything is mocked.
+import { setPlan } from "./lib/plan.mjs";
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { process.stderr.write("FAIL: " + m + "\n"); process.exit(1); } console.log("✓", m); };
 const RD = Date; let NOW = RD.now();
@@ -58,6 +59,7 @@ const cards = (DB) => (DB.team_actions || []).filter((a) => a.type === "winback_
 
 NOW = T0 - 3 * DAY;
 let r = await go(client, envC, "academy-key", "/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", template: "courses_coaching", booking_link: "https://academy.test/book", modules: {} });
+await setPlan(client, envC, envC.PUBLIC_ORIGIN, "growth");
 assert(r.s === 200, "Sydney Test Academy profile saved, with its booking link");
 
 // Sunday and Monday 9am: nothing yet.
