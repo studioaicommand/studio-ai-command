@@ -16,6 +16,8 @@ const BAD = [/\bTy\b/, /Brazel/i, /clinic enrol/i, /Growth Pack/i, /Leak Report/
   /\bundefined\b/, /\bNaN\b/, /\[object Object\]/, /Cannot (set|read) properties/i, /is not a function/i, /is not defined/i, /Unexpected token/i, /\bin Cloudflare\b/i, /\b[A-Z][A-Z0-9]+_(API_KEY|TOKEN|SECRET|KEY|LOGIN|PASSWORD)\b/, /Studio AI team/i, /prospect hunt/i, /industry we hunt/i, /sf-au-manual/i, /Replica method/i, /AI Front Desk demo/i];
 const S = await startClient(path.join(ROOT, "worker-client.mjs"), 20000 + Math.floor(Math.random() * 20000));
 const fails = [];
+// v277 the sign-in page as first served (before branding loads) never shows Studio wording
+{ const http = await import("node:http"); const h = await new Promise((ok, no) => http.get(S.origin + "/command-next", (r) => { let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => ok(d)); }).on("error", no)); for (const re of [/Studio key/i, /Studio access key/i, /Unlock your intelligence/i, /Unlock Studio AI/i]) if (re.test(h)) fails.push("sign-in page (first paint): " + re.source); }
 try {
   for (const vp of [{ name: "desktop", width: 1280, height: 900 }, { name: "phone", width: 390, height: 844 }]) {
     const p = await b.newPage({ viewport: { width: vp.width, height: vp.height } });
