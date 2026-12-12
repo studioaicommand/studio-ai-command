@@ -5,7 +5,8 @@
 import os, re, hashlib
 order = [l.strip() for l in open('src/ORDER') if l.strip()]
 # v279 each module is wrapped in markers so the client build can leave Studio-only modules out (scripts/client-build.mjs)
-out = ''.join('/*@mod:' + f[:-4] + '*/\n' + open(os.path.join('src', f)).read().rstrip('\n') + '\n/*@end:' + f[:-4] + '*/\n' for f in order)
+# (the last module gets no end marker, so the worker still ends with "};" for every completeness check)
+out = ''.join('/*@mod:' + f[:-4] + '*/\n' + open(os.path.join('src', f)).read().rstrip('\n') + '\n' + ('/*@end:' + f[:-4] + '*/\n' if i < len(order) - 1 else '') for i, f in enumerate(order))
 pat = re.compile(r'var APP = \{ "v": "[0-9a-f]+"')
 assert len(pat.findall(out)) == 1, 'APP version marker not found exactly once'
 v = hashlib.sha256(pat.sub('var APP = { "v": ""', out).encode()).hexdigest()[:10]
