@@ -4,7 +4,8 @@
 # version automatically (the deploy uses it to confirm the new code is live).
 import os, re, hashlib
 order = [l.strip() for l in open('src/ORDER') if l.strip()]
-out = ''.join(open(os.path.join('src', f)).read() for f in order)
+# v279 each module is wrapped in markers so the client build can leave Studio-only modules out (scripts/client-build.mjs)
+out = ''.join('/*@mod:' + f[:-4] + '*/\n' + open(os.path.join('src', f)).read().rstrip('\n') + '\n/*@end:' + f[:-4] + '*/\n' for f in order)
 pat = re.compile(r'var APP = \{ "v": "[0-9a-f]+"')
 assert len(pat.findall(out)) == 1, 'APP version marker not found exactly once'
 v = hashlib.sha256(pat.sub('var APP = { "v": ""', out).encode()).hexdigest()[:10]

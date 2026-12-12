@@ -7,10 +7,10 @@ import fs from "node:fs";
 function hiddenNames(text) {
   const L = text.split("\n");
   const exp = L.findIndex((l) => l.startsWith("return { meterInstall, meterSettle, TEAM_CRON"));
-  const head = L[1]; const inner = head.slice(head.indexOf("{") + 1, head.lastIndexOf("} = (() => {"));
+  const hi = L.findIndex((l) => l.includes("} = (() => {")); const head = L[hi]; const inner = head.slice(head.indexOf("{") + 1, head.lastIndexOf("} = (() => {"));
   const visible = new Set(inner.split(",").map((x) => x.trim().split(":").pop().trim()).filter(Boolean));
   const team = new Set();
-  for (const l of L.slice(2, exp)) { const m = l.match(/^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)|^(?:var|const|let)\s+([A-Za-z_$][\w$]*)/); if (m) team.add(m[1] || m[2]); }
+  for (const l of L.slice(hi + 1, exp)) { const m = l.match(/^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)|^(?:var|const|let)\s+([A-Za-z_$][\w$]*)/); if (m) team.add(m[1] || m[2]); }
   // JS lines of the outer code (multi-line template literals such as CSS, HTML and shader text are skipped)
   const js = []; let tpl = false;
   L.slice(exp + 2).forEach((l, i) => { const ticks = (l.replace(/\\`/g, "").match(/`/g) || []).length; if (!tpl) js.push([exp + 3 + i, l]); if (ticks % 2) tpl = !tpl; });
@@ -37,7 +37,7 @@ const w = fs.readFileSync(W, "utf8");
 let h = hiddenNames(w);
 assert(h.length === 0, "Studio's worker: every team-block name the outer code uses is exported" + (h.length ? ": " + h.join("; ") : ""));
 if (fs.existsSync(C)) { h = hiddenNames(fs.readFileSync(C, "utf8")); assert(h.length === 0, "Client build: same check" + (h.length ? ": " + h.join("; ") : "")); }
-const broken = w.split("\n").map((l, i) => (i === 1 || l.startsWith("return { meterInstall")) ? l.replace("bizBriefBlock, ", "") : l).join("\n");
+const broken = w.split("\n").map((l, i) => (l.includes("} = (() => {") || l.startsWith("return { meterInstall")) ? l.replace("bizBriefBlock, ", "") : l).join("\n");
 h = hiddenNames(broken);
 assert(h.length === 1 && /^bizBriefBlock .*typeof/.test(h[0]), "The check catches the v256 mistake (bizBriefBlock used by the outer code but not exported)");
 console.log("team-exports-v262 OK");

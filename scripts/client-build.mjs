@@ -19,8 +19,47 @@ const RULES = [
 // those routes answer "not found" on a client copy, and inbox replies on a client use the client's own booking link.)
 export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\"", "{ id: \"HIEyBHL0FJ5rzvGOpLA5\""];
 
+// v279 (58a) The agency / sub-account split, like GoHighLevel: Studio's own sales machine (outreach, prospect hunts, demos,
+// leak reports, rankings, the website builder, Studio's call lists) never ships to a client at all. build.py marks every
+// module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
+// none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
+export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases"];
+// Next (58b): 010 leak, 022/023 website demos, 026 demo, 029 hunt, 030 campaign and 032 acquisition still share helpers with
+// client features (money/esc, the receptionist prompt, the offers page, the finder); split those helpers out, then add them here.
+const NOPE = "Not part of this Command.";
+function stubModule(name, text) {
+  const out = ["// " + name + ": Studio Flow's own module, not part of a client's Command."], seen = new Set();
+  for (const m of text.matchAll(/^(async\s+)?function\s*(\*?)\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
+    const n = m[3]; if (seen.has(n)) continue; seen.add(n);
+    out.push(m[1] ? "async function " + n + "() { return { ok: false, error: " + JSON.stringify(NOPE) + " }; }" : "function " + n + "() { return \"\"; }");
+  }
+  for (const m of text.matchAll(/^(var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*([^\n]{0,40})/gm)) {
+    const [, kw, n, rhs] = m; if (seen.has(n)) continue; seen.add(n);
+    let v = "{}";
+    if (/^(async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(rhs) || /^(async\s+)?function\b/.test(rhs)) v = /^async/.test(rhs) ? "async () => ({ ok: false, error: " + JSON.stringify(NOPE) + " })" : "() => \"\"";
+    else if (/^\[/.test(rhs)) v = "[]";
+    else if (/^["'`]/.test(rhs)) v = "\"\"";
+    else if (/^new\s+Set\b/.test(rhs)) v = "new Set()";
+    else if (/^new\s+Map\b/.test(rhs)) v = "new Map()";
+    else if (/^\/[^/*]/.test(rhs)) v = "/(?!)/";
+    else if (/^-?\d/.test(rhs)) v = rhs.match(/^-?[\d._e]+/)[0];
+    else if (/^(true|false|null)\b/.test(rhs)) v = rhs.match(/^(true|false|null)/)[0];
+    out.push(kw + " " + n + " = " + v + ";");
+  }
+  for (const m of text.matchAll(/^class\s+([A-Za-z_$][\w$]*)/gm)) if (!seen.has(m[1])) { seen.add(m[1]); out.push("class " + m[1] + " {}"); }
+  return out.join("\n");
+}
 export function clientStrip(code) {
   let out = String(code), stripped = [];
+  for (const name of STUDIO_MODULES) {
+    const a = "/*@mod:" + name + "*/\n", b = "\n/*@end:" + name + "*/";
+    const i = out.indexOf(a), j = out.indexOf(b, i);
+    if (i < 0 || j < 0) continue;
+    const body = out.slice(i + a.length, j);
+    if (body.startsWith("// " + name + ": Studio Flow's own module")) continue; // already a client build
+    out = out.slice(0, i + a.length) + stubModule(name, body) + out.slice(j);
+    stripped.push(name);
+  }
   for (const r of RULES) {
     const m = out.match(r.re);
     if (!m) continue; // not in this build at all (the forbidden check below still guards what matters)
@@ -28,7 +67,7 @@ export function clientStrip(code) {
   }
   const left = CLIENT_FORBIDDEN.filter((s) => out.includes(s));
   if (left.length) throw new Error("Client build: Studio data is still inside (" + left.join(", ") + ").");
-  if (!out.trimEnd().endsWith("};")) throw new Error("Client build: the result looks incomplete.");
+  if (!out.replace(/\/\*@end:[\w-]+\*\/\s*$/, "").trimEnd().endsWith("};")) throw new Error("Client build: the result looks incomplete.");
   return { code: out, stripped };
 }
 

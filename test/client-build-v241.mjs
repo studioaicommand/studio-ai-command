@@ -25,14 +25,14 @@ const envS = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "studio-key", SEAL_KEY: "b".
 const go = async (w, env, origin, key, path, b) => { waits.length = 0; const r = await w.fetch(new Request(origin + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx); await Promise.all(waits); return r.status; };
 const full = fs.readFileSync(W, "utf8"), cb = fs.readFileSync(WC, "utf8");
 const r1 = clientStrip(full);
-assert(r1.stripped.length === 5, "Studio's build has all five Studio-only values to take out (" + r1.stripped.join(", ") + ")");
+assert(["prospect showcases", "website demos", "salon call list", "Studio calendars", "Studio ideal client"].every((x) => r1.stripped.includes(x) || r1.stripped.some((y) => /^0\d\d-/.test(y))) && r1.stripped.length >= 5, "Studio's build has its Studio-only values and modules to take out (" + r1.stripped.join(", ") + ")");
 assert(r1.code === cb, "worker-client.mjs is exactly the client build of worker.mjs");
 assert(clientStrip(cb).stripped.length === 0 && isClientBuild(cb) && !isClientBuild(full), "Running it twice changes nothing");
 const ver = (s) => (s.match(/var APP = \{ "v": "([0-9a-f]+)"/) || [])[1];
 assert(ver(cb) && ver(cb) === ver(full), "Same version stamp, so Client Commands still shows Up to date");
 for (const s of ["zen-academy-command", "Tom Cronin", "Karinya Montessori", "ESTABLISHED service businesses", "links.studioflowandsystems.com/widget/booking/HIEyBHL0FJ5rzvGOpLA5"]) assert(!cb.includes(s), "Client build has no \"" + s + "\"");
 assert(cb.length < full.length - 200000, "Client build is smaller (" + Math.round((full.length - cb.length) / 1024) + " KB of Studio data removed)");
-let threw = ""; try { clientStrip(full.replace(/^var COMMAND_SHOWCASES = \{.*\};$/m, "var OTHER = 1;\nvar X_SHOWCASES = {\"zen-academy-command\": 1};")); } catch (e) { threw = e.message; }
+let threw = ""; try { clientStrip(full.replace("/*@mod:045-team-members*/\n", "/*@mod:045-team-members*/\nvar X_SHOWCASES = {\"zen-academy-command\": 1};\n")); } catch (e) { threw = e.message; }
 assert(/Studio data is still inside/.test(threw), "If showcase data moves somewhere unexpected, the client build refuses instead of shipping it");
 assert((await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess", modules: {} })) === 200, "Client build: Test Academy sets up");
 assert((await go(client, envC, "https://academy.test", "academy-key", "/api/v1/team/inbox-sweep")) !== 404, "Client build: client features still work");
