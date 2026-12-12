@@ -281,6 +281,24 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   }
   let instQueued = false;
   const instSoon = () => { if (instQueued) return; instQueued = true; requestAnimationFrame(() => { instQueued = false; instWalk(document.body); if (/Studio/.test(document.title)) document.title = document.title.replace(/Studio AI/g, INST.product_name); }); };
+  // v271 plan-lock start (NICE 14) on a client copy, a screen its plan doesn't include shows one calm card saying which
+  // plan it's part of, instead of an error or a blank. The server still refuses the routes (v267); this is only the screen.
+  const PLAN_UI = { team_leader: ['Team Leader daily review', 'Growth'], phone: ['Phone receptionist', 'Growth'], missed_calls: ['Missed-call follow-up', 'Growth'], winback: ['Win back past customers', 'Growth'], sources: ['Where clients come from', 'Growth'], biz_updates: ['Business updates by text', 'Growth'], locations: ['All locations', 'Multi-location'] };
+  let PLAN_P = null, PLAN_AT = 0;
+  function planGet() {
+    if (!INST || !INST.custom) return Promise.resolve(null);
+    if (!PLAN_P || Date.now() - PLAN_AT > 120000) { PLAN_AT = Date.now(); PLAN_P = team('/instance').then((d) => (d && d.plan) || null).catch(() => { PLAN_P = null; return null; }); }
+    return PLAN_P;
+  }
+  // true only when the plan was read and says no: if it can't be read the screen loads as before (the server decides)
+  async function planOff(f) { const p = await planGet(); return !!(p && p.features && p.features[f] === false); }
+  function planLockHtml(f, p) {
+    const n = (p && p.needs && p.needs[f]) || {}, ui = PLAN_UI[f] || ['This', 'Growth'], label = n.label || ui[0], plan = n.plan || ui[1];
+    return '<div class="plan-lock" data-nobrand data-plan-lock="' + esc(f) + '"><span class="wf-eyebrow">PART OF ' + esc(plan.toUpperCase()) + '</span><h3 style="margin:4px 0">' + esc(label) + '</h3><p class="mu sm">' + esc(label) + ' is part of the ' + esc(plan) + ' plan' + (p && p.label ? ' (you’re on ' + esc(p.label) + ')' : '') + '. Ask Studio Flow and they can switch it on for you. Nothing else changes.</p></div>';
+  }
+  // fills box with the card and returns true when f is off for this client; otherwise leaves box alone and returns false
+  async function planLock(box, f) { if (!box || !(await planOff(f))) return false; box.innerHTML = planLockHtml(f, await planGet()); return true; }
+  // v271 plan-lock end
   function instApply(b) {
     if (!b || !b.ok) return;
     INST = b;
@@ -1739,7 +1757,9 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       : '<div class="sg-keys"><input class="in" data-k="token" type="password" autocomplete="off" placeholder="' + (x.key === 'stripe' ? 'Stripe restricted key (rk_live_...)' : 'Telegram bot token from @BotFather') + '"><button class="btn pri sm" data-sg-key="' + x.key + '">' + logos(x) + 'Connect</button></div>';
     // v157 the real logo of each service next to its step and its Connect button
     const logos = (x) => (x.logos || []).map((n) => '<img class="sg-logo" src="/app/brand/' + esc(n) + '.png" alt="" width="20" height="20" loading="lazy">').join('');
-    const card = (x, i) => '<article class="wf-glass sg-step' + (x.done ? ' done' : '') + '" data-id="' + esc(x.id) + '"><div class="sg-n">' + (x.done ? '&#10003;' : (i + 1)) + '</div><div class="grow"><h3>' + logos(x) + esc(x.title) + (x.done ? ' <span class="chip ok">Done</span>' : '') + '</h3><p class="sm">' + esc(x.why) + '</p>' +
+    // v271 a step the client's plan doesn't include (the phone receptionist on Core): shown, locked, not counted
+    const card = (x, i) => x.locked ? '<article class="wf-glass sg-step locked" data-id="' + esc(x.id) + '" data-nobrand><div class="sg-n">&middot;</div><div class="grow"><h3>' + logos(x) + esc(x.title) + ' <span class="chip">' + esc(x.plan_label || 'Growth') + ' plan</span></h3><p class="sm">' + esc(x.why) + '</p><p class="mu sm">' + esc(x.lock_text || 'Part of a higher plan. Ask Studio Flow to switch it on.') + '</p></div></article>' : card0(x, i);
+    const card0 = (x, i) => '<article class="wf-glass sg-step' + (x.done ? ' done' : '') + '" data-id="' + esc(x.id) + '"><div class="sg-n">' + (x.done ? '&#10003;' : (i + 1)) + '</div><div class="grow"><h3>' + logos(x) + esc(x.title) + (x.done ? ' <span class="chip ok">Done</span>' : '') + '</h3><p class="sm">' + esc(x.why) + '</p>' +
       (x.id === 'google' && x.detail ? '<p class="mu xs">' + esc(x.detail) + '</p>' : '') +
       (x.done ? (x.detail && x.checked === 'live' ? '<p class="mu xs">&#10003; Checked live: ' + esc(x.detail) + '</p>' : '') + (x.connected_by ? '<p class="mu xs">Connected by ' + esc(x.connected_by.by) + ' &middot; key ending ' + esc(x.connected_by.ends) + '. Paste a new key below any time to replace it.</p>' + (x.key ? keyForm(x) : '') : '')
         : '<p class="mu sm">' + esc(x.how) + '</p>' + (x.list && x.list.length ? '<ol class="sm" style="margin:6px 0 0 18px;padding:0">' + x.list.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + (x.hook ? '<input class="in" readonly data-sg-hook value="' + esc(x.hook) + '" style="margin-top:6px">' : '') + (x.key ? keyForm(x) : '') + '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' + (x.go ? '<button class="btn sm" data-sg-go="' + esc(x.go) + '">Open</button>' : '') + (x.open ? '<a class="btn sm" href="' + esc(x.open) + '" target="_blank" rel="noopener">' + logos(x) + 'Open GoHighLevel</a>' : '') + (x.hook ? '<button class="btn sm" data-sg-copy>Copy address</button>' : '') + (x.manual ? '<button class="btn sm" data-sg-tick="' + esc(x.id) + '">' + esc(x.manual) + '</button>' : '') + '</div>') +
@@ -2115,7 +2135,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         sv.disabled = true; try { const r = await team('/client-offers', { method: 'POST', body: { items } }); $('#ib-off-msg', el).textContent = 'Saved ' + (r.items || []).length + ' offers. Your AI team uses them from now on.'; } catch (e) { $('#ib-off-msg', el).textContent = 'Not saved: ' + e.message; } sv.disabled = false; };
     }).catch(() => { const box = $('#ib-offers', el); if (box) box.remove(); });
     // v237 changes by text: what's changed lately (holiday hours, new services, specials). Every answer uses them; dated ones expire.
-    if (!studio) team('/biz-updates').then((o) => { const box = $('#ib-upd', el); if (!box || !o || !o.ok) { if (box) box.remove(); return; }
+    if (!studio) planLock($('#ib-upd', el), 'biz_updates').then((locked) => locked ? null : team('/biz-updates')).then((o) => { if (o === null) return; const box = $('#ib-upd', el); if (!box || !o || !o.ok) { if (box) box.remove(); return; }
       const draw = (items) => { box.innerHTML = '<h3>What’s changed</h3><p class="mu sm">Holiday hours, closures, new services, specials. Your inbox replies, website receptionist and AI team tell customers these first. You can also just message Command, e.g. “we’re closed 24 Dec to 2 Jan”.</p>' +
         (items.length ? '<ul class="sm" style="margin:8px 0;padding-left:18px;display:grid;gap:6px">' + items.slice().reverse().map((u) => '<li>' + esc(u.fact) + (u.ends ? ' <span class="mu">(until ' + esc(u.ends) + ')</span>' : '') + ' <button class="btn sm" data-rm="' + esc(u.id) + '">Remove</button></li>').join('') + '</ul>' : '<p class="mu sm">Nothing yet.</p>') +
         '<div style="display:grid;gap:8px;margin-top:8px"><input class="in" id="ib-upd-f" placeholder="e.g. Closed 24 December to 2 January, back 3 January at 9am"><label class="mu sm">Until (optional) <input class="in" type="date" id="ib-upd-e" style="max-width:200px"></label><div class="acts" style="display:flex;gap:10px"><button class="btn pri" id="ib-upd-save">Add update</button><span class="mu sm" id="ib-upd-msg"></span></div></div>';
@@ -2291,6 +2311,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   function phWhen(v) { return v ? new Date(v).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''; }
   VIEWS.calls = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
+    { const lk = document.createElement('section'); lk.className = 'wf-glass'; if (await planLock(lk, 'phone')) { if (still('calls', el)) { el.innerHTML = ''; el.append(lk); } return; } }
     let d;
     try { d = await team('/phone/calls?days=14'); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
     if (!still('calls', el)) return;
@@ -2550,8 +2571,8 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     el.innerHTML = '<section class="v48-goal"></section>' +
       '<div class="wd-metrics">' + (INST && INST.custom ? '<div class="wf-glass"><span class="mu sm">AI usage</span><strong>Included in your plan</strong></div>' : '<div class="wf-glass"><span class="mu sm">AI cost this week</span><strong>' + money(f && f.cost_aud) + '</strong></div><div class="wf-glass"><span class="mu sm">Cost per booked call</span><strong>' + money(f && f.cost_per_booked) + '</strong></div>') + '<div class="wf-glass"><span class="mu sm">Plan</span><strong>' + (company ? 'Full Company' : 'Core Team') + '</strong></div></div>' +
       (f && !INST_OFF.has('growth') ? '<section class="wf-glass"><h3>This week’s funnel</h3>' + funnel + '</section>' : '') +
-      '<section class="wf-glass v49-review"><div class="row sp" style="gap:10px;flex-wrap:wrap"><div><span class="wf-eyebrow">TEAM LEADER</span><h3 style="margin:4px 0">' + (rv ? 'Review of ' + esc(workflowDate(rv.at)) : 'No review yet') + '</h3></div>' + (company ? '<button class="btn sm pri" id="pfRun">Run the review now</button>' : '<span class="chip">Full Company plan</span>') + '</div>' +
-      (rv ? '<p>' + esc(rv.summary) + '</p>' + (rv.experiments && rv.experiments.length ? '<p class="mu xs" style="margin-top:12px">Today’s experiments</p><ul class="v49-exp">' + rv.experiments.map((x) => '<li><b>' + esc((d.scorecards.find((s) => s.department === x.department) || {}).name || x.department) + ':</b> ' + esc(x.task) + '</li>').join('') + '</ul>' : '') : '<p class="mu sm">' + (company ? 'The Team Leader reviews every agent each morning, writes coach rules for whoever isn’t moving the number, and sets up to two experiments.' : 'On the Core Team plan each agent still works to its performance contract. The daily Team Leader review comes with Full Company.') + '</p>') + '</section>' +
+      '<section class="wf-glass v49-review"><div class="row sp" style="gap:10px;flex-wrap:wrap"><div><span class="wf-eyebrow">TEAM LEADER</span><h3 style="margin:4px 0">' + (rv ? 'Review of ' + esc(workflowDate(rv.at)) : 'No review yet') + '</h3></div>' + (company ? '<button class="btn sm pri" id="pfRun">Run the review now</button>' : '<span class="chip">' + (INST && INST.custom ? 'Growth plan' : 'Full Company plan') + '</span>') + '</div>' +
+      (rv ? '<p>' + esc(rv.summary) + '</p>' + (rv.experiments && rv.experiments.length ? '<p class="mu xs" style="margin-top:12px">Today’s experiments</p><ul class="v49-exp">' + rv.experiments.map((x) => '<li><b>' + esc((d.scorecards.find((s) => s.department === x.department) || {}).name || x.department) + ':</b> ' + esc(x.task) + '</li>').join('') + '</ul>' : '') : (company ? '<p class="mu sm">The Team Leader reviews every agent each morning, writes coach rules for whoever isn’t moving the number, and sets up to two experiments.</p>' : INST && INST.custom ? planLockHtml('team_leader', null) : '<p class="mu sm">On the Core Team plan each agent still works to its performance contract. The daily Team Leader review comes with Full Company.</p>')) + '</section>' +
       '<div class="v49-agents">' + list.map(card).join('') + '</div>' +
       (f && !INST_OFF.has('growth') && f.verticals && f.verticals.length ? '<section class="wf-glass"><h3>Industries (last 30 days)</h3><p class="mu sm">The outreach autopilot sends more of each day’s hunts to the industries at the top.</p><div class="v49-ind"><table><thead><tr><th>Industry</th><th>Contacted</th><th>Replied</th><th>Booked</th><th>Score</th></tr></thead><tbody>' + f.verticals.slice(0, 10).map((v) => '<tr><td>' + esc(v.name) + '</td><td>' + esc(v.contacted) + '</td><td>' + esc(v.replied) + '</td><td>' + esc(v.won) + '</td><td>' + esc(v.rate) + '</td></tr>').join('') + '</tbody></table></div></section>' : '');
     goalStrip($('.v48-goal', el));
@@ -3340,6 +3361,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     let box = $('#srcBox', el);
     if (!box) { box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'srcBox'; el.appendChild(box); }
     box.innerHTML = sk(90);
+    if (await planLock(box, 'sources')) return;
     let d; try { d = await team('/sources?days=' + (days || 30)); } catch (e) { box.innerHTML = '<span class="wf-eyebrow">WHERE CLIENTS COME FROM</span><p class="mu sm">' + esc(e.message) + '</p>'; return; }
     if (!still('money', el)) return;
     const money = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('en-AU');
@@ -3357,6 +3379,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     let box = $('#locBox', el);
     if (!box) { box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'locBox'; el.insertBefore(box, el.firstChild ? el.firstChild.nextSibling : null); }
     box.innerHTML = sk(90);
+    if (await planLock(box, 'locations')) return;
     let d; try { d = await team('/locations'); } catch (e) { box.remove(); return; }
     if (!d || d.ok === false) { box.remove(); return; }
     const money$ = (x) => '$' + Math.round(x || 0).toLocaleString('en-AU');
@@ -3708,7 +3731,7 @@ input.in[type=color]{padding:4px;height:44px}
 .v49-add{gap:8px;margin-top:8px}.v49-add .in{flex:1;min-width:0}
 .v49-tier{margin-left:8px;cursor:pointer;vertical-align:middle;font-size:11px}
 .in.need{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.18)}
-.v69-plan{margin-bottom:16px}.v69-sp{display:block;margin-top:8px;font-size:11.5px;line-height:1.5;color:var(--mu)}
+.plan-lock{padding:2px 0}.plan-lock h3{margin:4px 0}.sg-step.locked{opacity:.78}.sg-step.locked .sg-n{background:transparent}.v69-plan{margin-bottom:16px}.v69-sp{display:block;margin-top:8px;font-size:11.5px;line-height:1.5;color:var(--mu)}
 @media(max-width:760px){.v49-st{grid-template-columns:1fr;gap:6px}.v49-st small{display:none}}
 .v49-ind{overflow-x:auto;margin-top:10px}.v49-ind table{width:100%;border-collapse:collapse;font-size:14px}.v49-ind th{text-align:left;font-size:12px;color:#8aa3b8;font-weight:600;padding:8px 10px;border-bottom:1px solid rgba(125,190,255,.15)}.v49-ind td{padding:9px 10px;border-bottom:1px solid rgba(125,190,255,.08)}.v49-ind td:not(:first-child),.v49-ind th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 

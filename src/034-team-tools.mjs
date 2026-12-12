@@ -1654,7 +1654,7 @@ async function planRec(env) {
 async function planName(env) { return (await planRec(env)).plan; }
 async function planHas(env, feature) { const need = PLAN_FEATURES[feature]; if (!need) return true; const r = await planRec(env); return PLAN_RANK[r.plan] >= PLAN_RANK[need] || r.addons.includes(feature); }
 function planNeedMsg(feature) { const n = PLAN_LABEL[PLAN_FEATURES[feature]] || "a higher"; return (PLAN_FEATURE_LABEL[feature] || "This") + " is part of the " + n + " plan. Ask Studio Flow to move your Command up to " + n + " to switch it on."; }
-async function planInfo(env) { const { plan, addons } = await planRec(env); return { plan, label: PLAN_LABEL[plan], addons, features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((f) => [f, PLAN_RANK[plan] >= PLAN_RANK[PLAN_FEATURES[f]] || addons.includes(f)])) }; }
+async function planInfo(env) { const { plan, addons } = await planRec(env); return { plan, label: PLAN_LABEL[plan], addons, features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((f) => [f, PLAN_RANK[plan] >= PLAN_RANK[PLAN_FEATURES[f]] || addons.includes(f)])), needs: Object.fromEntries(Object.keys(PLAN_FEATURES).map((f) => [f, { label: PLAN_FEATURE_LABEL[f], plan: PLAN_LABEL[PLAN_FEATURES[f]] }])) }; }
 async function planTier(env) { return (await planHas(env, "team_leader")) ? "company" : "core"; }
 var PERF_CACHE = { at: 0, v: null };
 async function scorecards(env, { fresh = false } = {}) {

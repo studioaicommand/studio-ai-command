@@ -41,6 +41,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
   if (u.includes("api.anthropic.com")) return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
   return Response.json({}); };
 globalThis.caches = undefined;
+import { setPlan } from "./lib/plan.mjs";
 const w = (await import(W)).default;
 const AO = "https://command-test-academy.studioflowandsystems.app", OO = "https://command-other-school.studioflowandsystems.app";
 const base = { COMMAND_2FA: "off", SEAL_KEY: "s".repeat(64), SUPABASE_SECRET_KEY: "fake-sb-key", ANTHROPIC_API_KEY: "fake-anthropic" };
@@ -53,6 +54,8 @@ const age = (host) => { const r = DBS[host].team_settings.find((x) => x.key === 
 const ago = (h) => Date.now() - h * 36e5;
 
 await A("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tutor", industry: "courses_coaching", colours: { primary: "#7c3aed" } });
+// v271 the phone step only counts on a plan with the phone receptionist (Core shows it locked): Test Academy is on Growth
+await setPlan(w, envA, AO, "growth");
 await B("/api/v1/team/instance", { business_name: "Other School", owner_name: "Olly Owner", colours: { primary: "#0f766e" } });
 
 // 1. Only texts so far: webhook, email and DM steps are not done; the webhook step carries this Command's own address.

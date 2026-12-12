@@ -18,12 +18,15 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
   if (u.startsWith("https://api.telegram.org/bot")) { const ok = u.includes(TG_OK); if (/sendMessage/.test(u)) tgs.push(body?.text || ""); return Response.json(ok ? { ok: true, result: /getMe/.test(u) ? { username: "harbour_bot" } : true } : { ok: false }); }
   if (u.includes("api.anthropic.com")) return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
   return Response.json({}); };
+import { setPlan } from "./lib/plan.mjs";
 const w = (await import(W)).default;
 const O = "https://harbour-physio.studioflowandsystems.app", FT = "cd".repeat(24);
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "client-key", FLEET_TOKEN: FT, SEAL_KEY: "s".repeat(64), SUPABASE_URL: "https://sb.test", SUPABASE_SECRET_KEY: "s", ANTHROPIC_API_KEY: "a", PUBLIC_ORIGIN: O };
 const ctx = { waitUntil() {} };
 const call = async (path, b, key = "client-key") => { const r = await w.fetch(new Request(O + path, { method: b ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(key ? { Authorization: "Bearer " + key } : {}) }, body: b ? JSON.stringify(b) : undefined }), env, ctx); return { s: r.status, j: await r.json().catch(() => ({})) }; };
 let x = await call("/api/v1/team/instance", { business_name: "Harbour Physio", owner_name: "Sam Lee", colours: { primary: "#0f766e" } });
+// v271 the phone step only counts on a plan with the phone receptionist (Core shows it locked): this client is on Growth
+await setPlan(w, env, O, "growth");
 x = await call("/api/v1/team/setup-guide");
 assert(x.j.ok && x.j.total === 15 && x.j.steps.find((s) => s.id === "brand").done && !x.j.steps.find((s) => s.id === "stripe").done, "The guide lists 15 steps (v235: + webhook, Instagram) and checks each one (brand done, Stripe not yet)");
 assert(x.j.next === "What your business does", "It points to the next step");

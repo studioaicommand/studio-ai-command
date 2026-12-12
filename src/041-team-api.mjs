@@ -980,9 +980,13 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
     inbox: !!hookLast, instagram: !!ch.instagram || !!manual.instagram
   };
   let hook = null; if (origin) { try { hook = origin + "/api/v1/inbox/ghl/" + await inboxKey(env); } catch {} }
-  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
-  const done = steps.filter((x) => x.done).length;
-  return { ok: true, steps, done, total: steps.length, complete: done === steps.length, next: (steps.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
+  // v271 (NICE 14) a step for a feature the client's plan doesn't include (the phone receptionist on Core) is shown
+  // locked with the plan it needs, and doesn't count: a Core client can still finish Get set up. Unreadable plan: shown as normal.
+  const SG_PLAN = { phone: "phone" }, lockedIds = new Set();
+  for (const [id, f] of Object.entries(SG_PLAN)) { let on = true; try { on = await planHas(env, f); } catch {} if (!on) lockedIds.add(id); }
+  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => lockedIds.has(x.id) ? { id: x.id, title: x.title, why: x.why, logos: x.logos, done: false, locked: true, plan_needed: PLAN_FEATURES[SG_PLAN[x.id]], plan_label: PLAN_LABEL[PLAN_FEATURES[SG_PLAN[x.id]]], lock_text: planNeedMsg(SG_PLAN[x.id]) } : ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
+  const counted = steps.filter((x) => !x.locked), done = counted.filter((x) => x.done).length;
+  return { ok: true, steps, done, total: counted.length, complete: done === counted.length, next: (counted.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
 }
 async function setupGuideRoute(p, m, body, env, request, url) {
   const J = (o, s = 200) => json(o, s);
@@ -1037,7 +1041,7 @@ async function setupProgress(env) {
   const s = await setupGuideState(env, { live: false }).catch(() => null);
   // v239 (36d) yes/no per channel for Studio's console: never message content, names or counts
   const ch = s ? Object.fromEntries(["inbox", "email", "instagram", "phone"].map((k) => [k, !!(s.steps.find((x) => x.id === k) || {}).done])) : null;
-  return s ? { done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done).map((x) => x.id), channels: ch } : null;
+  return s ? { done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done && !x.locked).map((x) => x.id), channels: ch } : null;
 }
 // Daily: a gentle nudge to the client if set-up has stalled for 2 days, and a heads-up to Studio (via the console).
 async function setupNudge(env) {
