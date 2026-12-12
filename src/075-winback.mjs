@@ -27,6 +27,18 @@ async function wbSave(env, s) {
   for (const [k, v] of Object.entries(s.sent)) if (Date.parse(v) < cut) delete s.sent[k];
   await upsert(env, "team_settings", [{ key: WB_KEY, value: s, updated_at: new Date().toISOString() }], "key");
 }
+// v268 (red team R1) one check, used when the list is made AND right before each send: never anyone who opted out,
+// bounced, is on do-not-disturb (all channels or this channel) or is held from sending.
+var WB_STOP_TAGS = ["outreach-opted-out", "hold-do-not-send", "do-not-contact", "dnd", "email-bounced", "unsubscribed", "opted-out"];
+function wbCanContact(ct, channel) {
+  if (!ct || ct.dnd) return false;
+  const tags = (ct.tags || []).map((x) => String(x).toLowerCase());
+  if (tags.some((t) => WB_STOP_TAGS.includes(t) || /unsubscrib|do.?not.?contact|opt.?out|bounced/.test(t))) return false;
+  const d = ct.dndSettings || {};
+  const key = channel === "sms" ? "SMS" : "Email";
+  if (d[key] && String(d[key].status || "").toLowerCase() === "active") return false;
+  return true;
+}
 const wbLive = (e) => !/cancel|noshow|no_show|invalid/i.test(String(e.appointmentStatus || e.status || ""));
 // Every booking in the client's calendars from a year back to 3 months ahead, by contact.
 async function wbBookings(env, from, to) {
@@ -57,6 +69,14 @@ async function wbScan(env, { force = false } = {}) {
   const s = await wbState(env);
   const week = now.date.slice(0, 10);
   if (!force && (now.dow !== 1 || now.hour < 10 || s.last_scan_week === week)) return { skipped: "not time yet" };
+  // v268 (red team R4) a card the owner rejected, or left unanswered for 3 weeks, closes, so next week's run goes ahead
+  for (const c of s.campaigns.filter((x) => x.status === "waiting")) {
+    let a = null;
+    try { [a] = await select(env, "team_actions", "id=eq." + encodeURIComponent(c.action_id) + "&select=id,status&limit=1"); } catch (e) { return { error: "couldn't check last week's win-back card (" + String(e && e.message || e).slice(0, 100) + "); tried again next hour" }; }
+    const st = String((a && a.status) || "missing");
+    if (["rejected", "failed", "expired", "skipped", "cancelled", "missing"].includes(st)) { c.status = "closed"; c.closed = st; }
+    else if (st === "pending" && Date.now() - Date.parse(c.created) > 21 * 864e5) { c.status = "closed"; c.closed = "unanswered"; await update(env, "team_actions", "id=eq." + encodeURIComponent(c.action_id) + "&status=eq.pending", { status: "expired" }).catch(() => {}); }
+  }
   if (s.campaigns.some((c) => c.status === "waiting")) { if (!force) { s.last_scan_week = week; await wbSave(env, s); } return { skipped: "last week's win-back card is still waiting for approval" }; }
   const t = Date.now(), DAY = 864e5;
   let by;
@@ -76,8 +96,8 @@ async function wbScan(env, { force = false } = {}) {
     if (people.length >= cfg.max) break;
     let ct = {}; try { ct = (await getContact(env, c.id))?.contact || {}; } catch { continue; }
     const tags = (ct.tags || []).map((x) => String(x).toLowerCase());
-    if (ct.dnd || tags.includes(WB_TAG) && !s.sent[c.id] || tags.some((x) => /unsubscrib|do.?not.?contact/.test(x))) continue;
-    const channel = ct.email ? "email" : ct.phone && smsOk ? "sms" : null;
+    if (tags.includes(WB_TAG) && !s.sent[c.id]) continue;
+    const channel = ct.email && wbCanContact(ct, "email") ? "email" : ct.phone && smsOk && wbCanContact(ct, "sms") ? "sms" : null;
     if (!channel) continue;
     const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ") || ct.contactName || "";
     people.push({ id: c.id, name: name.slice(0, 80), first: String(ct.firstName || name.split(" ")[0] || "").slice(0, 40), channel, last: new Date(c.last).toISOString().slice(0, 10), visits: c.visits });
@@ -92,7 +112,7 @@ async function wbScan(env, { force = false } = {}) {
   const message = "Hi {first_name},\n\n" + (owner ? "It's " + owner + " from " + biz + ". " : "It's the team at " + biz + ". ") + "It's been a little while since we last saw you, so I wanted to check in and see how you're going.\n\n" + (link ? "If you'd like to book your next visit, you can grab a time that suits you here: " + link + "\n\n" : "If you'd like to book your next visit, just reply to this message and we'll find a time that suits you.\n\n") + "No pressure at all. And if there's anything we could do better, I'd genuinely love to hear it.\n\n" + (owner || biz);
   const counts = people.reduce((a, p) => (a[p.channel]++, a), { email: 0, sms: 0 });
   const id = "wb" + t.toString(36);
-  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "winback_campaign", title: ("Win back " + people.length + " past " + (tpl.customers || "customers") + " (last visit " + Math.round(cfg.days / 30) + "+ months ago)").slice(0, 200), reason: "They haven't been back in a while and have nothing booked. One personal check-in from " + (owner || biz) + (link ? ", with your booking link" : "") + ". Sent a few an hour in business hours; anyone who books, opts out or was asked recently is skipped.", status: "pending", params: { campaign_id: id, subject, message, booking_link: link, people, counts, preview: people.slice(0, 12).map((p) => p.name + " (last visit " + p.last + ")").join("\n") } }]);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "winback_campaign", title: ("Win back " + people.length + " past " + (tpl.customers || "customers") + " (last visit " + Math.round(cfg.days / 30) + "+ months ago)").slice(0, 200), reason: ("They haven't been back in a while and have nothing booked: " + people.slice(0, 15).map((p) => p.name || "someone").join(", ") + (people.length > 15 ? " and " + (people.length - 15) + " more" : "") + ". One personal check-in from " + (owner || biz) + (link ? ", with your booking link" : "") + ". Sent a few an hour in business hours; anyone who books, opts out or was asked recently is skipped.").slice(0, 1500), status: "pending", params: { campaign_id: id, subject, message, booking_link: link, people, counts, preview: people.slice(0, 12).map((p) => p.name + " (last visit " + p.last + ")").join("\n") } }]);
   if (!row) return { error: "couldn't save the win-back card" };
   s.campaigns.push({ id, action_id: row.id, created: new Date().toISOString(), status: "waiting", total: people.length, sent: 0, won: 0, people: people.map((p) => ({ id: p.id, name: p.name })) });
   await wbSave(env, s);
@@ -134,16 +154,22 @@ async function wbSendTick(env) {
     if (q.done) continue;
     if (booked[q.id]) { q.done = "booked"; continue; }
     if (s.sent[q.id] && T - Date.parse(s.sent[q.id]) < cfg.cooldown_days * DAY) { q.done = "asked recently"; continue; }
+    // v268 (red team R2) a person whose send was claimed but never confirmed may already have it: never again
+    if (q.claim) { q.done = "maybe sent (not confirmed)"; continue; }
     let ct = {}; try { ct = (await getContact(env, q.id))?.contact || {}; } catch { q.tries++; if (q.tries >= 3) q.done = "contact unreadable"; failed++; continue; }
-    if (ct.dnd) { q.done = "do not contact"; continue; }
+    if (!wbCanContact(ct, q.channel)) { q.done = "do not contact"; continue; }
+    // claim this send in the database first; if that can't be saved, send nothing this hour
+    q.claim = new Date().toISOString();
+    try { await wbSave(env, s); } catch (e) { delete q.claim; return { error: "couldn't save before sending win-back messages (" + String(e && e.message || e).slice(0, 100) + "); nothing sent, tried again next hour", sent }; }
     try {
       const body = wbFill(c.message, ct.firstName || q.first);
       if (q.channel === "email" && ct.email) await sendEmail(env, q.id, wbFill(c.subject, ct.firstName || q.first).slice(0, 150), brandedEmail({ body, origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message", ...(c.link ? { cta: { url: c.link, btn: "Book your next visit" } } : {}) }));
       else if (q.channel === "sms" && ct.phone) await sendSms(env, q.id, body.slice(0, 600));
       else { q.done = "no way to reach them"; continue; }
-      q.done = "sent"; q.at = new Date().toISOString(); s.sent[q.id] = q.at; sent++; c.sent = (c.sent || 0) + 1;
+      q.done = "sent"; q.at = new Date().toISOString(); s.sent[q.id] = q.at; sent++; c.sent = (c.sent || 0) + 1; delete q.claim;
       await addTags(env, q.id, [WB_TAG]).catch(() => {});
-    } catch (e) { q.tries++; failed++; if (q.tries >= 3) q.done = "send failed"; }
+      try { await wbSave(env, s); } catch (e) { return { error: "a win-back message went out but couldn't be recorded (" + String(e && e.message || e).slice(0, 100) + "); stopped for this hour, nobody gets it twice", sent }; }
+    } catch (e) { delete q.claim; q.tries++; failed++; if (q.tries >= 3) q.done = "send failed"; }
   }
   if (c.queue.every((q) => q.done)) { c.status = "sent"; c.finished = new Date().toISOString(); }
   await wbSave(env, s);

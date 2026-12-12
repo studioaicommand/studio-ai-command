@@ -115,7 +115,12 @@ async function apApproveList(env) {
   const l = (await secGet(env, "ap_list").catch(() => null)) || { ids: [] };
   let ok = 0, held = 0;
   const client = (await apCfg(env).catch(() => ({}))).client;
-  const rows = client && (l.ids || []).length ? await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40").catch(() => []) : [];
+  let rows = [];
+  if (client && (l.ids || []).length) {
+    // v268 (red team R3) on a client copy, if we can't see every card's type, approve nothing: never a customer message in bulk
+    try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40"); } catch { rows = null; }
+    if (!Array.isArray(rows) || l.ids.some((id) => !rows.some((r) => r.id === id))) return "⚠️ Nothing approved: I couldn't check which of these are messages to your customers. Approve them one at a time in Approvals, or try again in a minute.";
+  }
   const skip = new Set((rows || []).filter(apCustomerMsg).map((a) => a.id));
   for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch { held++; } }
   await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
