@@ -239,7 +239,10 @@ async function route2(request, env, url, ctx) {
     return json({ ok: true });
   }
   if (p === "/settings" && m === "GET") {
-    return json({ ok: true, settings: await getSettings(env), autopilot_types: AUTOPILOT_TYPES, always_ask: ALWAYS_ASK, now: brisbaneNow(), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")), inbox_key: await inboxKey(env) });
+    // v276 a client's Command only lists the shifts made for client businesses, never Studio's own (prospect hunts, imports, industry research)
+    const st276 = await getSettings(env); const ic276 = await instGet(env).catch(() => null);
+    if (ic276?.custom) st276.shifts = st276.shifts.filter((s) => INST_SHIFTS_ON.includes(s.id));
+    return json({ ok: true, settings: st276, autopilot_types: AUTOPILOT_TYPES, always_ask: ALWAYS_ASK, now: brisbaneNow(), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")), inbox_key: await inboxKey(env) });
   }
   if (p === "/settings" && m === "POST") {
     const cur = await getSettings(env);
@@ -800,7 +803,8 @@ async function runDueShifts(env, when = /* @__PURE__ */ new Date()) {
   // v258 a client's shifts run at their hour in the client's own time zone (Studio's own stay on Brisbane)
   const t = await localNow(env, when);
   const ls102 = await leanState(env).catch(() => ({ lean: false }));
-  const due = settings.shifts.filter((s) => s.enabled && s.hour === t.hour && s.days.includes(t.dow) && s.last_run !== t.slot && !leanShiftSkip(s.id, ls102.lean, t.date) && !(s.monthly && Number(String(t.date).slice(8, 10)) > 7));
+  const ic276r = await instGet(env).catch(() => null); // v276 Studio-only shifts never run on a client copy
+  const due = settings.shifts.filter((s) => (!ic276r?.custom || INST_SHIFTS_ON.includes(s.id)) && s.enabled && s.hour === t.hour && s.days.includes(t.dow) && s.last_run !== t.slot && !leanShiftSkip(s.id, ls102.lean, t.date) && !(s.monthly && Number(String(t.date).slice(8, 10)) > 7));
   const results = {};
   for (const s of due) {
     try {

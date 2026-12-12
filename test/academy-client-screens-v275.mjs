@@ -10,11 +10,11 @@ execFileSync("node", [path.join(ROOT, "scripts/client-build.mjs"), path.join(ROO
 const { startClient } = await import(path.join(ROOT, "test/lib/client-ui-server.mjs"));
 let chromium; try { ({ chromium } = createRequire(import.meta.url)("playwright")); } catch (e) {}
 let b; try { b = await chromium.launch(); } catch (e) { console.log("SKIP: no Playwright Chromium here (runs in the cloud workspace)"); process.exit(0); }
-const VIEWS = ["home","today","approvals","calls","value","goals","reports","records","outreach","finder","copilot","dms","growth","business","demos","clients","rankings","fleet","money","studio","chrome","team","jobs","knowledge","performance","setup","connections","autopilot","offers","brand","security","history","calendar","inbox","sources","locations","winback","updates"];
+const VIEWS = ["home","today","approvals","calls","value","goals","reports","records","outreach","finder","copilot","dms","growth","business","demos","clients","rankings","fleet","money","studio","chrome","team","jobs","knowledge","performance","setup","connections","autopilot","offers","brand","security","history","calendar","inbox","sources","locations","winback","updates","trust","brain","memory","systems"];
 const BAD = [/\bTy\b/, /Brazel/i, /clinic enrol/i, /Growth Pack/i, /Leak Report/i, /Lost Revenue Report/i, /buy\.stripe\.com/i, /\$1,500\b/, /\$697\b/, /\$2,?197\b/, /\$2,?997\b/, /\$4,?997\b/,
   /Moonmane|LeakStop|Karinya|Playball|Pure Life Force|Lady in Red|Tom Cronin/i, /studioflowandsystems\.app/i, /Website demos/i, /Client Commands/i, /Receptionist plans/i, /outreach waiting/i,
-  /\bundefined\b/, /\bNaN\b/, /\[object Object\]/, /Cannot (set|read) properties/i, /is not a function/i, /is not defined/i, /Unexpected token/i];
-const S = await startClient(path.join(ROOT, "worker-client.mjs"), 8791);
+  /\bundefined\b/, /\bNaN\b/, /\[object Object\]/, /Cannot (set|read) properties/i, /is not a function/i, /is not defined/i, /Unexpected token/i, /\bin Cloudflare\b/i, /\b[A-Z][A-Z0-9]+_(API_KEY|TOKEN|SECRET|KEY|LOGIN|PASSWORD)\b/, /Studio AI team/i, /prospect hunt/i, /industry we hunt/i, /sf-au-manual/i, /Replica method/i, /AI Front Desk demo/i];
+const S = await startClient(path.join(ROOT, "worker-client.mjs"), 20000 + Math.floor(Math.random() * 20000));
 const fails = [];
 try {
   for (const vp of [{ name: "desktop", width: 1280, height: 900 }, { name: "phone", width: 390, height: 844 }]) {
