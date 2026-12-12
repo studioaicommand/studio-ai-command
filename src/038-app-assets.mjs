@@ -2097,6 +2097,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       (studio ? '' : '<section class="wf-glass" id="ib-ai"><h3>AI allowance</h3><p class="mu sm">Loading…</p></section>') +
       (studio ? '' : '<section class="wf-glass" id="ib-offers"><h3>Offers and prices</h3><p class="mu sm">Loading…</p></section>') +
       (studio ? '' : '<section class="wf-glass" id="ib-upd"><h3>What’s changed</h3><p class="mu sm">Loading…</p></section>') +
+      (studio ? '' : '<section class="wf-glass" id="ib-gc"><h3>GoHighLevel changes</h3><p class="mu sm">Loading…</p></section>') +
       (studio ? '' : '<section class="wf-glass" id="ib-site"><h3>Website receptionist</h3><p class="mu sm">Loading…</p></section>') +
       (studio ? '' : '<section class="wf-glass"><h3>Web address</h3>' + (c.custom_domain ? '<p class="sm">Their own address: <b>https://' + esc(c.custom_domain) + '/command-next</b>. The old address keeps working.</p><p class="mu xs">Face ID is tied to each web address, so each person sets it up once on the new address.</p><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px"><button class="btn pri sm" id="ib-addr-me">Set up Face ID on your new address</button><button class="btn sm" id="ib-addr-team">Links for the team</button></div><div id="ib-addr-out" class="sm" style="margin-top:10px"></div>' : '<p class="mu sm">This Command uses a Studio Flow web address. To give it the client\u2019s own (for example command.theirbusiness.com.au), Studio Flow runs Client setup kit › Connect client domain.</p>') + '</section>') +
       '<section class="wf-glass"><h3>Logo and app icon</h3><p class="mu sm">PNG, WebP or JPEG under 400 KB. The icon is what shows on their phone’s home screen (square, at least 512×512).</p><div class="ib-grid">' + ['logo', 'mark', 'icon'].map((k) => '<label class="lab">' + ({ logo: 'Wide logo', mark: 'Small square mark', icon: 'App icon' })[k] + (d.assets[k] ? ' <span class="chip">uploaded · ' + d.assets[k].kb + ' KB</span>' : '') + '<input class="in" type="file" accept="image/png,image/webp,image/jpeg" data-asset="' + k + '"></label>').join('') + '</div></section>' +
@@ -2145,6 +2146,17 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       };
       draw(o.items || []);
     }).catch(() => { const box = $('#ib-upd', el); if (box) box.remove(); });
+    // v273 GoHighLevel care: every change Command made in their GoHighLevel, with Undo
+    if (!studio) team('/ghl-care').then((o) => { const box = $('#ib-gc', el); if (!box || !o || !o.ok) { if (box) box.remove(); return; }
+      const when = (t) => { try { return new Date(t).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+      const draw = (items) => { box.innerHTML = '<h3>GoHighLevel changes</h3><p class="mu sm">Ask Command to change things in your GoHighLevel (a contact, tags, opening hours). You approve each change, and you can undo it here. Undo leaves alone anything someone has changed since. Pages and funnels are looked after by Studio Flow.</p>' +
+        (items.length ? '<ul class="sm" style="margin:8px 0;padding-left:18px;display:grid;gap:8px">' + items.map((c) => '<li>' + esc(c.summary || 'GoHighLevel change') + ' <span class="mu">(' + esc(when(c.at)) + ', ' + esc(c.steps) + ' step' + (c.steps === 1 ? '' : 's') + ')</span> ' + (c.undone ? '<span class="mu">Undone' + (c.skipped && c.skipped.length ? ', left ' + esc(c.skipped.length) + ' that changed since' : '') + '</span>' : '<button class="btn sm" data-gc-undo="' + esc(c.id) + '">Undo</button>') + '</li>').join('') + '</ul>' : '<p class="mu sm">No changes yet.</p>') +
+        '<span class="mu sm" id="ib-gc-msg"></span>';
+        $$('[data-gc-undo]', box).forEach((b) => b.onclick = async () => { const ok = await modal({ title: 'Undo this change?', text: 'Command puts back what it changed in your GoHighLevel. Anything someone has changed since stays as it is.', ok: 'Undo' }); if (!ok) return; b.disabled = true;
+          try { const r = await team('/ghl-care/' + b.dataset.gcUndo + '/undo', { method: 'POST', body: {} }); const fresh = await team('/ghl-care'); draw(fresh.changes || []); const m = $('#ib-gc-msg', box); if (m) m.textContent = r && r.ok ? 'Undone.' + (r.skipped && r.skipped.length ? ' Left as they are (changed since): ' + r.skipped.join(', ') + '.' : '') : 'Not undone: ' + ((r && r.error) || 'try again'); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
+      };
+      draw(o.changes || []);
+    }).catch(() => { const box = $('#ib-gc', el); if (box) box.remove(); });
     // v190 the client's own website receptionist: one line of code, tinted to their brand, knows their offers
     if (!studio) team('/site-widget').then((w) => { const box = $('#ib-site', el); if (!box || !w || !w.ok) { if (box) box.remove(); return; }
       box.innerHTML = '<h3>Website receptionist</h3><p class="mu sm">Answers visitors on your website day and night from what your business does and your offers, and passes every enquiry to you. It uses your brand colour.</p>' +
