@@ -44,6 +44,9 @@ var METER_STAGES = [
   [/\b(sbStart|packConceptBuild)\b/, "studio_research", "head_of_sales"],
   [/\bbuildDemo\b/, "demo_research", "head_of_sales"],
   [/\b(leakScan|leakFor\w*|scanV2|siteScan)\b/i, "leak_report", "head_of_sales"],
+  // v262 these use the quick structured ask (wsdAsk) too, so they must come before the template_demo rule
+  [/\b(spokenBrief|voiceBriefing|awayTick)\b/, "voice", "chief_of_staff"],
+  [/\b(mailPitchCheck)\b/, "replies", "head_of_sales"],
   [/\b(wsd\w+|demoDirector\w*)\b/, "template_demo", "head_of_sales"],
   [/\b(finder\w*|idealClient\w*|hunt\w*|prospectHunt\w*|nosite\w*|noSite\w*|findBusinesses\w*)\b/i, "lead_finding", "head_of_sales"],
   [/\b(ah[A-Z]\w*)\b/, "after_hours", "head_of_sales"],
