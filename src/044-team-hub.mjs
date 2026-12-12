@@ -1068,6 +1068,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 258, title: "Shifts and follow-ups run on the owner's own clock", rules: [
+    { rule: "Scheduled shifts run at their hour in the business's own time zone (the owner's, set in Settings › Brand & features; Brisbane for Studio's own Command), and customer follow-ups only go 9am to 6pm Monday to Saturday in that same time zone. When the owner moves a shift with team_control, give the hour in their local time and read it back with their place (e.g. '09:00 Sydney time on Sun'); a Sunday shift now really runs on Sunday.", applies_to: ["all"] }] },
   { v: 256, title: "The owner's business updates reach every answer, on the owner's own day", rules: [
     { rule: "Business updates the owner approved (Settings › What's changed, e.g. 'closed 24 Dec to 2 Jan', 'Pilates on Saturdays') are now in the brief for the AI team, the inbox and the website receptionist, and they win over anything else. A dated update starts and stops on the owner's own day (their time zone), so on its end date it still applies until midnight their time. Trial, support-access and website chat limits also use the owner's time zone. If the owner asks why customers were told something old, check What's changed for an update that should be removed or given an end date.", applies_to: ["all"] }] },
   { v: 246, title: "All locations connects with location codes", rules: [
@@ -1407,8 +1409,9 @@ async function inboxFollowups(env, now = new Date()) {
   const settings = await getSettings(env).catch(() => ({}));
   const cfg = inboxSettings(settings);
   if (cfg.followup === 'off') return { skipped: 'off' };
-  const t = inboxBrisbaneHour(now);
-  if (t.day === 'Sun' || t.hour < 9 || t.hour >= 18) return { skipped: 'outside 9am-6pm Mon-Sat' };
+  // v258 9am to 6pm Monday to Saturday in the business's own time zone (Brisbane on Studio's own Command)
+  const t = await localNow(env, now);
+  if (t.dow === 7 || t.hour < 9 || t.hour >= 18) return { skipped: 'outside 9am-6pm Mon-Sat' };
   const since = new Date(now.getTime() - 9 * 864e5).toISOString();
   // v244 a failed read stops the run (the hourly run counts the error and retries next hour). Read as "none sent",
   // a lost follow-up history would draft, and on auto send, the same follow-up to a customer twice.

@@ -550,7 +550,7 @@ async function route2(request, env, url, ctx) {
     const settings = await getSettings(env);
     const shift = settings.shifts.find((s) => s.id === seg[1]);
     if (!shift) return json({ ok: false, error: "Unknown shift" }, 404);
-    const report = await runShift(env, shift, settings);
+    const report = await runShift(env, shift, settings, (await localNow(env)).slot);
     return json({ ok: true, report });
   }
   if (p === "/run/briefing" && m === "POST") {
@@ -664,7 +664,7 @@ async function runShiftLegacy(env, shift, settings, slot = brisbaneNow().slot) {
   try {
     return await runShiftInner(env, shift, settings, slot);
   } catch (e) {
-    const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short" });
+    const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: (await localNow(env)).tz, weekday: "short", day: "numeric", month: "short" });
     const [row] = await insert(env, "team_reports", [{ department: shift.department, kind: "shift", subkind: shift.id, title: `${shift.label} FAILED (${date})`, body: `**This shift stopped with an error.**
 
 - Error: ${String(e.message || e).slice(0, 600)}
@@ -694,7 +694,7 @@ async function runShiftInner(env, shift, settings, slot) {
     if (shift.id === "import_review") {
       const imp = await manualImports(env, settings, 15).catch((e) => ({ error: e.message }));
       if (!imp.error && !imp.waiting) {
-        const date2 = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short" });
+        const date2 = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: (await localNow(env)).tz, weekday: "short", day: "numeric", month: "short" });
         return { id: null, title: `${shift.label}: nothing waiting (${date2})`, skipped: true };
       }
       if (imp.pending) extra = `
@@ -705,7 +705,7 @@ Waiting now (from manual_imports): ${JSON.stringify(imp.pending)}`;
     const ic = await instGet(env).catch(() => null);
     if (ic && ic.custom) sp = String(sp).replace(/www\.studioflowandsystems\.com|studioflowandsystems\.com/g, ic.website || "our website").replace(/ and our public Studio AI page/g, "").replace(/the \$20k\/month mission/g, "this month's target").replace(/Studio AI Command \(our own software\)/g, "our business").replace(/\bTy's\b/g, (ic.owner_first || "the owner") + "'s").replace(/\bTy\b/g, ic.owner_first || "the owner");
     const { reply, stopped } = await runAgent(env, shift.department, { source: shift.id, messages: [{ role: "user", content: `[Scheduled shift: ${shift.label}] ${sp}${extra}` }] });
-    const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short" });
+    const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: (await localNow(env)).tz, weekday: "short", day: "numeric", month: "short" });
     [report] = await insert(env, "team_reports", [{ department: d.id, kind: "shift", subkind: shift.id, title: `${shift.label}${stopped ? " (stopped early)" : ""} \u2014 ${date}`, body: reply }]);
     if(stopped)return {id:report.id,title:report.title,failed:true,error:stopped};
   }
@@ -789,7 +789,8 @@ function leanShiftSkip(id, lean, dateStr) {
 
 async function runDueShifts(env, when = /* @__PURE__ */ new Date()) {
   const settings = await getSettings(env);
-  const t = brisbaneNow(when);
+  // v258 a client's shifts run at their hour in the client's own time zone (Studio's own stay on Brisbane)
+  const t = await localNow(env, when);
   const ls102 = await leanState(env).catch(() => ({ lean: false }));
   const due = settings.shifts.filter((s) => s.enabled && s.hour === t.hour && s.days.includes(t.dow) && s.last_run !== t.slot && !leanShiftSkip(s.id, ls102.lean, t.date) && !(s.monthly && Number(String(t.date).slice(8, 10)) > 7));
   const results = {};

@@ -245,6 +245,12 @@ async function localTz(env) {
   if (i) return i.custom ? (tzValid(i.timezone) ? i.timezone : CLIENT_TZ_DEFAULT) : "Australia/Brisbane";
   return env && env.FLEET_TOKEN && !(typeof sfStudioHost === "function" && sfStudioHost(env)) ? CLIENT_TZ_DEFAULT : "Australia/Brisbane";
 }
+// v258 "now" in the Command's own time zone, same shape as brisbaneNow(): Brisbane exactly as before on Studio's own
+// Command, the client's zone on a client copy (shifts, follow-up hours, shift report dates).
+async function localNow(env, d = /* @__PURE__ */ new Date()) {
+  const tz = await localTz(env).catch(() => "Australia/Brisbane");
+  return tz === "Australia/Brisbane" ? { ...brisbaneNow(d), tz } : { ...zoneNow(tz, d), tz };
+}
 // "Australia/Sydney" -> "Sydney"
 function tzPlace(tz) { return String(tz || "Australia/Brisbane").split("/").pop().replace(/_/g, " "); }
 
