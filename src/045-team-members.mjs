@@ -131,9 +131,11 @@ async function memIssue(env, request, M, u, how) {
 }
 function memAllowed(role, p, m) {
   if (role === "owner") return true;
+  // v280 (red team R8) "/team//value" must be read as "/team/value", the way the router reads it.
+  p = String(p || "").replace(/\/{2,}/g, "/");
   if (p.startsWith("/api/v1/members/admin")) return false;
   if (p.startsWith("/api/v1/auth/")) return p === "/api/v1/auth/status";
-  const team = p.startsWith("/api/v1/team") ? p.replace(/^\/api\/v1\/team/, "") : null;
+  const team = p.startsWith("/api/v1/team") ? p.replace(/^\/api\/v1\/team\/?/, "/") : null;
   const write = !["GET", "HEAD", "OPTIONS"].includes(m);
   if (team != null && /^\/(fleet|fleet-info)(\/|$)/.test(team)) return false;
   // v156 the plan and free trial are the owner's alone
@@ -646,8 +648,11 @@ var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice
 var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
-  const tm278 = p.match(/^\/api\/v1\/team\/([a-z0-9-]+)/);
-  if (!STUDIO_ONLY_RE.test(p) && !(tm278 && !CLIENT_TEAM_ROUTES.has(tm278[1]))) return null;
+  // v280 gate on the same first segment the router uses (route2 splits on "/" and drops empty parts), so extra or
+  // doubled slashes, capitals or odd characters can't name a route the allow-list never saw.
+  p = p.replace(/\/{2,}/g, "/");
+  const seg280 = p.startsWith("/api/v1/team") ? p.replace(/^\/api\/v1\/team/, "").split("/").filter(Boolean)[0] : null;
+  if (!STUDIO_ONLY_RE.test(p) && !(seg280 && !CLIENT_TEAM_ROUTES.has(seg280))) return null;
   const client = (env.FLEET_TOKEN && !sfStudioHost(env)) || !!(await instGet(env).catch(() => ({ custom: !!env.FLEET_TOKEN }))).custom;
   return client ? new Response(JSON.stringify({ ok: false, error: "This feature isn't part of this Command.", module: "studio_only" }), { status: 404, headers: { "content-type": "application/json" } }) : null;
 }
@@ -1357,6 +1362,10 @@ export default {
     globalThis.__SF_TRANSCRIBE = env.TRANSCRIBE_MODEL || "";
     if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
     if (await sfRateLimited(request).catch(() => false)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "Too many requests. Please wait a few minutes and try again." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "600" } }), request);
+    // v280 (red team R8) one path, one meaning: "/api/v1/team//growth-pack" used to walk past the client boundary and the
+    // staff roles, because those gates matched the raw path while the router splits on "/". An API path with a doubled
+    // slash is refused before any gate runs; a page is sent to its tidy address (same site), where every gate applies.
+    { const pp = new URL(request.url).pathname; if (/^\/api\/v1\/team[^/]/.test(pp)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "That address isn't valid." }), { status: 400, headers: { "Content-Type": "application/json" } }), request); if (pp.includes("//")) { const tidy = pp.replace(/\/{2,}/g, "/"); if (/^\/api\//.test(tidy)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "That address isn't valid." }), { status: 400, headers: { "Content-Type": "application/json" } }), request); const tu = new URL(request.url); tu.pathname = tidy; return Response.redirect(tu.toString(), 308); } }
     return await tyRemember(request, env, ctx, sfHarden(await SF_APP.fetch(request, env, ctx), request));
   }
 };
