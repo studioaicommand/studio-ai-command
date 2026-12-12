@@ -209,6 +209,7 @@ async function agTick(env) {
   if (!due.length) return resent ? { resent } : CRON_NOT_DUE;
   const snap = await commandSnapshot(env).catch(() => ({}));
   const tz = await localTz(env).catch(() => "Australia/Brisbane");
+  const ownerFirst = await instOwnerFirst(env);
   let ran = 0;
   for (const it of due) {
     // Mark it first, so a crash mid-job can't make it run twice in a row.
@@ -218,7 +219,7 @@ async function agTick(env) {
     await agSaveList(env, l);
     let reply;
     try {
-      const out = await commandChat(env, { message: "[" + (it.background ? "Background job" : "Scheduled job") + " " + it.id + ". Ty isn't watching: don't ask questions, take the most sensible reading, do the work fully and report the result. Never send anything to a client or spend money; put those in Approvals instead.]\n\n" + it.task, snapshot: snap, allTools: COMMAND_TOOLS, runAny: (n, a) => commandTool(env, n, a), learn: false, agent: true, scheduled: true });
+      const out = await commandChat(env, { message: "[" + (it.background ? "Background job" : "Scheduled job") + " " + it.id + ". " + ownerFirst + " isn't watching: don't ask questions, take the most sensible reading, do the work fully and report the result. Never send anything to a client or spend money; put those in Approvals instead.]\n\n" + it.task, snapshot: snap, allTools: COMMAND_TOOLS, runAny: (n, a) => commandTool(env, n, a), learn: false, agent: true, scheduled: true });
       reply = out.reply;
     } catch (e) { reply = "This job failed: " + String(e.message || e).slice(0, 200); }
     it.last_result = String(reply || "").slice(0, 1500);

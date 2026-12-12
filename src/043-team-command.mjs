@@ -659,7 +659,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   if (fnTools.length) fnTools[fnTools.length - 1] = { ...fnTools[fnTools.length - 1], cache_control: cmdCacheCtl(true) };
   const agPlace = agent ? tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) : "Brisbane";
   if (agent) for (const t of agToolDefs(agPlace)) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
-  const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
+  const tools = [...await instTools(env, fnTools), { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
   const messages = [];
   for (const m of history.slice(-20)) {
     if (!["user", "assistant"].includes(m.role) || typeof m.content !== "string" || !m.content.trim()) continue;

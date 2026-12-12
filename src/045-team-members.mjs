@@ -604,6 +604,24 @@ async function instPrompt(env, body) {
   else out.system = instBanner(i).trim();
   return out;
 }
+// v269 tool descriptions on a client copy name the client's owner, never Ty (work_in_background, publish_report,
+// save_playbook and the rest). Only "description" strings are rewritten; names and schemas are untouched. Studio unchanged.
+function instToolsRw(x, i) {
+  if (Array.isArray(x)) return x.map((y) => instToolsRw(y, i));
+  if (!x || typeof x !== "object") return x;
+  const o = {};
+  for (const [k, v] of Object.entries(x)) o[k] = k === "description" && typeof v === "string" ? instRewrite(v, i) : instToolsRw(v, i);
+  return o;
+}
+async function instTools(env, tools) {
+  const i = await instGet(env).catch(() => null);
+  return i && i.custom && Array.isArray(tools) ? instToolsRw(tools, i) : tools;
+}
+// v269 the owner's first name for "Ty" in Studio-written messages on a client copy ("Ty isn't watching").
+async function instOwnerFirst(env) {
+  const i = await instGet(env).catch(() => null);
+  return i && i.custom ? String(i.owner_first || i.owner_name || "the owner").trim() || "the owner" : "Ty";
+}
 async function instText(env, text) {
   const i = await instGet(env).catch(() => null);
   return i && i.custom ? instBanner(i) + instRewrite(instSwapBrief(text, await instBrief(env, i)), i) : text;

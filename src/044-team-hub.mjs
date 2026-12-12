@@ -1070,6 +1070,9 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 269, title: "Background and scheduled work is for the owner", rules: [
+    { rule: "On a client's Command, background jobs, scheduled jobs and published reports are done for the business owner by name: results go to the owner on Telegram, and a scheduled job runs while the owner isn't watching (take the most sensible reading, never ask, never send to a customer or spend money; put those in Approvals)." }
+  ] },
   { v: 267, title: "Plans: Core, Growth, Multi-location and add-ons", rules: [
     { rule: "On a client's Command, features follow the plan Studio Flow set: Core (replies, website receptionist, bookings, reviews, brief, value report), Growth (adds the phone receptionist, missed-call follow-up, win back past customers, where clients come from, business updates by text and the Team Leader review) and Multi-location (adds All locations), plus any single add-ons. If the owner asks for something their plan doesn't include, say plainly which plan it's part of and that Studio Flow can switch it on; never pretend to do it and never work around it. The owner can't change their own plan." }
   ] },
