@@ -1068,6 +1068,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 263, title: "Scheduled jobs and research use the owner's own clock", rules: [
+    { rule: "schedule_task takes first_run in the business's own local time (the owner's time zone, set in Settings › Brand & features; Brisbane for Studio's own Command): '8am' means 8am where the owner is, daylight saving included, and a weekday job skips their own weekend. When you confirm or list a job, say the time with their place as the tool gives it (e.g. '2026-12-15 08:00 Sydney'). Researchers and report pages use the same local date and place.", applies_to: ["all"] }] },
   { v: 258, title: "Shifts and follow-ups run on the owner's own clock", rules: [
     { rule: "Scheduled shifts run at their hour in the business's own time zone (the owner's, set in Settings › Brand & features; Brisbane for Studio's own Command), and customer follow-ups only go 9am to 6pm Monday to Saturday in that same time zone. When the owner moves a shift with team_control, give the hour in their local time and read it back with their place (e.g. '09:00 Sydney time on Sun'); a Sunday shift now really runs on Sunday.", applies_to: ["all"] }] },
   { v: 256, title: "The owner's business updates reach every answer, on the owner's own day", rules: [

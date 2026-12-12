@@ -657,7 +657,8 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   const learnP = !learn ? Promise.resolve(null) : learnFromTy(env, message, { source: "studio_ai", asked: lastQ && /\?\s*$/.test(lastQ.content.trim()) ? "The assistant had just asked: " + lastQ.content.slice(-300) : "" }).catch(() => null);
   const fnTools = allTools.map(toClaude);
   if (fnTools.length) fnTools[fnTools.length - 1] = { ...fnTools[fnTools.length - 1], cache_control: cmdCacheCtl(true) };
-  if (agent) for (const t of agToolDefs()) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
+  const agPlace = agent ? tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) : "Brisbane";
+  if (agent) for (const t of agToolDefs(agPlace)) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
   const tools = [...fnTools, { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
   const messages = [];
   for (const m of history.slice(-20)) {

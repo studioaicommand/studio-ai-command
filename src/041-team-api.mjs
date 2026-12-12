@@ -769,9 +769,10 @@ async function leanState(env, { refresh = false } = {}) {
   const cap = Number(st.bg_cap_usd) > 0 ? Number(st.bg_cap_usd) : lean ? 3 : 12;
   return { mode, lean, revenue_30d: st.revenue_30d ?? null, note: st.note || "", bg_cap_usd: cap, checked: st.checked || null };
 }
+// v263 the background AI daily cap's day starts at midnight in the Command's own time zone (Brisbane on Studio's own)
 async function aiSpendToday(env) {
-  const b = brisbaneNow();
-  const start = new Date(Date.parse(b.date + "T00:00:00+10:00")).toISOString();
+  const b = await localNow(env).catch(() => ({ ...brisbaneNow(), tz: "Australia/Brisbane" }));
+  const start = new Date(b.tz === "Australia/Brisbane" ? Date.parse(b.date + "T00:00:00+10:00") : zoneDayStart(b.tz, b.date)).toISOString();
   const rows = await select(env, "team_usage", "created_at=gte." + encodeURIComponent(start) + "&select=cost_usd,source&limit=5000").catch(() => []);
   return Math.round(rows.reduce((a, x) => a + (Number(x.cost_usd) || 0), 0) * 100) / 100;
 }

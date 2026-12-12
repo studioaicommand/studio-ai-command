@@ -11,10 +11,10 @@ var AG_SEED_BOOKS = [
   { name: "GHL fix-it", when: "A client says something in their GoHighLevel isn't working.", steps: "1. Restate the problem in one line.\n2. Check the sub-account: phone numbers, workflows published, calendars with free slots, failed messages in the last 48 hours, enquiries waiting.\n3. Find the most likely cause, with the evidence.\n4. Give the fix as numbered clicks in GHL, and say whether it's safe for the client to do or needs Ty.\n5. Draft a short, friendly reply to the client for Ty to approve." },
   { name: "Client onboarding", when: "A new client has paid and needs setting up.", steps: "1. Confirm business name, owner, website, booking link, brand colour and two sentences on what they do.\n2. Make their Command copy and connect it.\n3. Walk the Get set up steps: brand, Telegram, GoHighLevel, website, team.\n4. Ideal clients and How you write.\n5. Test SMS round trip.\n6. Book the day 7 check-in and send the client guide." }
 ];
-function agToolDefs() {
+function agToolDefs(place = "Brisbane") {
   return [
     fn("work_in_background", "Hand a long job (deep research, a big audit, a list of many businesses) to the background. It starts within the hour and the finished result goes to Ty on Telegram. Use when a job would take more than a few minutes, or Ty says 'do it in the background'.", { goal: { type: "string", description: "The full job, written so it can be done with no other context." } }, ["goal"]),
-    fn("schedule_task", "Schedule a job for later, once or repeating, e.g. 'every weekday at 8am check for new enquiries'. Runs on the hourly run (Brisbane time) and reports to Telegram.", { task: { type: "string", description: "The job, written so it can be done with no other context." }, first_run: { type: "string", description: "Brisbane local date and hour, e.g. 2026-12-09T08:00" }, repeat: { type: "string", enum: AG_REPEAT } }, ["task", "first_run"]),
+    fn("schedule_task", "Schedule a job for later, once or repeating, e.g. 'every weekday at 8am check for new enquiries'. Runs on the hourly run (" + place + " time) and reports to Telegram.", { task: { type: "string", description: "The job, written so it can be done with no other context." }, first_run: { type: "string", description: place + " local date and hour, e.g. 2026-12-09T08:00" }, repeat: { type: "string", enum: AG_REPEAT } }, ["task", "first_run"]),
     fn("list_scheduled_tasks", "List scheduled and background jobs with their next run and last result."),
     fn("cancel_scheduled_task", "Cancel a scheduled or background job by id.", { id: { type: "string" } }, ["id"]),
     fn("research_in_parallel", "Research up to 5 separate questions at the same time on the web, each by its own researcher, and get a sourced answer for each. Faster than one by one.", { questions: { type: "array", items: { type: "string" }, maxItems: 5 } }, ["questions"]),
@@ -29,22 +29,43 @@ function agToolDefs() {
   ];
 }
 var AG_NAMES = new Set(["cancel_draft_upgrades", "upgrade_draft_demos", "build_studio_website", "use_my_mac", "mac_status", "stop_my_mac", "work_in_background", "schedule_task", "list_scheduled_tasks", "cancel_scheduled_task", "research_in_parallel", "list_playbooks", "use_playbook", "save_playbook", "publish_report"]);
-// Brisbane has no daylight saving, so local = UTC+10 always.
-function agParseLocal(s) {
+// Brisbane has no daylight saving, so local = UTC+10 always. v263 a client copy schedules in the client's own time
+// zone (daylight saving included): tz is passed only when it isn't Brisbane, so Studio's own Command is unchanged.
+function agBris(tz) { return !tz || tz === "Australia/Brisbane"; }
+// A local wall-clock time (date YYYY-MM-DD, hour, minute) in a time zone, as ms since 1970.
+function agZoneAt(tz, date, hh, mm) {
+  const g = Date.parse(date + "T" + String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0") + ":00Z");
+  if (!Number.isFinite(g)) return null;
+  let t = g - zoneNow(tz, new Date(g)).offset_min * 6e4;
+  t = g - zoneNow(tz, new Date(t)).offset_min * 6e4; // the day daylight saving changes
+  return t;
+}
+function agParseLocal(s, tz) {
   const m = String(s || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2})(?::(\d{2}))?)?/);
   if (!m) return null;
+  if (!agBris(tz)) { const h = Number(m[2] || 8), mi = Number(m[3] || 0); return h <= 23 && mi <= 59 ? agZoneAt(tz, m[1], h, mi) : null; }
   const t = Date.parse(m[1] + "T" + String(m[2] || "8").padStart(2, "0") + ":" + (m[3] || "00") + ":00+10:00");
   return Number.isFinite(t) ? t : null;
 }
-function agNext(at, repeat) {
+function agNext(at, repeat, tz) {
   const h = 36e5, d = 24 * h;
   if (repeat === "hourly") return at + h;
+  if (!agBris(tz) && ["daily", "weekly", "weekdays"].includes(repeat)) {
+    // Same wall-clock time on the next local day, so 8am stays 8am when daylight saving starts or ends.
+    const z = zoneNow(tz, new Date(at)), mi = new Date(at + z.offset_min * 6e4).getUTCMinutes();
+    let date = zoneAddDays(z.date, repeat === "weekly" ? 7 : 1);
+    if (repeat === "weekdays") while ([0, 6].includes(new Date(Date.parse(date + "T00:00:00Z")).getUTCDay())) date = zoneAddDays(date, 1);
+    return agZoneAt(tz, date, z.hour, mi);
+  }
   if (repeat === "daily") return at + d;
   if (repeat === "weekly") return at + 7 * d;
   if (repeat === "weekdays") { let n = at + d; while ([0, 6].includes(new Date(n + 10 * h).getUTCDay())) n += d; return n; }
   return null;
 }
-function agLocal(t) { return new Date(t + 10 * 36e5).toISOString().slice(0, 16).replace("T", " "); }
+function agLocal(t, tz) {
+  if (!agBris(tz)) { const z = zoneNow(tz, new Date(t)); return z.date + " " + new Date(t + z.offset_min * 6e4).toISOString().slice(11, 16); }
+  return new Date(t + 10 * 36e5).toISOString().slice(0, 16).replace("T", " ");
+}
 async function agList(env) { const v = await secGet(env, AG_SCHED).catch(() => null); return Array.isArray(v) ? v : []; }
 async function agSaveList(env, l) { await secPut(env, AG_SCHED, l.slice(-60)); }
 async function agBooks(env) { const v = await secGet(env, AG_BOOKS).catch(() => null); return Array.isArray(v) && v.length ? v : AG_SEED_BOOKS; }
@@ -56,10 +77,11 @@ async function agFindBook(env, name) {
 function agToken() { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map((x) => x.toString(36).padStart(2, "0")).join("").slice(0, 24); }
 // One web researcher: a short Claude call with web search and fetch, answering one question with sources.
 async function agResearchOne(env, q) {
+  const tz = await localTz(env).catch(() => "Australia/Brisbane");
   const body = {
     model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 1500,
-    system: "You are a careful researcher. Answer the one question using the web. Lead with the answer, keep it under 200 words, give real figures where they exist, say what you couldn't confirm, and end with 'Sources:' and the URLs you actually used. Today is " + brisbaneNow().date + " (Brisbane).",
-    tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 4, user_location: { type: "approximate", country: "AU", city: "Brisbane", timezone: "Australia/Brisbane" } }],
+    system: "You are a careful researcher. Answer the one question using the web. Lead with the answer, keep it under 200 words, give real figures where they exist, say what you couldn't confirm, and end with 'Sources:' and the URLs you actually used. Today is " + (agBris(tz) ? brisbaneNow().date : zoneNow(tz).date) + " (" + tzPlace(tz) + ").",
+    tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 4, user_location: await cmdSearchLoc(env).catch(() => ({ type: "approximate", country: "AU", city: "Brisbane", timezone: "Australia/Brisbane" })) }],
     messages: [{ role: "user", content: String(q).slice(0, 1500) }]
   };
   const msgs = [...body.messages];
@@ -84,19 +106,21 @@ async function agentTool(env, name, a = {}, opts = {}) {
     const task = String(a.goal || a.task || "").trim().slice(0, 4000);
     if (!task) return { ok: false, error: "Say what the job is." };
     const bg = name === "work_in_background";
-    const at = bg ? Date.now() : agParseLocal(a.first_run);
-    if (!at) return { ok: false, error: "first_run must look like 2026-12-09T08:00 (Brisbane time)." };
+    const tz = await localTz(env).catch(() => "Australia/Brisbane");
+    const at = bg ? Date.now() : agParseLocal(a.first_run, tz);
+    if (!at) return { ok: false, error: "first_run must look like 2026-12-09T08:00 (" + tzPlace(tz) + " time)." };
     const repeat = bg ? "none" : AG_REPEAT.includes(a.repeat) ? a.repeat : "none";
     const l = await agList(env);
     if (l.filter((x) => x.on).length >= 25) return { ok: false, error: "There are already 25 jobs scheduled. Cancel one first." };
     const it = { id: agToken().slice(0, 8), task, repeat, next_at: Math.max(at, Date.now() - 6e4), on: true, background: bg, created_at: new Date().toISOString(), runs: 0 };
     l.push(it); await agSaveList(env, l);
     await audit(env, { actor: "Studio AI Command", action: bg ? "background_job" : "schedule_task", target_type: "schedule", target_id: it.id, summary: task.slice(0, 200) }).catch(() => {});
-    return { ok: true, id: it.id, starts: bg ? "within the hour" : agLocal(it.next_at) + " Brisbane", repeat, note: "The result goes to Telegram." };
+    return { ok: true, id: it.id, starts: bg ? "within the hour" : agLocal(it.next_at, tz) + " " + tzPlace(tz), repeat, note: "The result goes to Telegram." };
   }
   if (name === "list_scheduled_tasks") {
     const l = await agList(env);
-    return { ok: true, jobs: l.filter((x) => x.on || x.last_at).slice(-20).map((x) => ({ id: x.id, task: x.task.slice(0, 200), on: x.on, repeat: x.repeat, next: x.on ? agLocal(x.next_at) + " Brisbane" : null, last_run: x.last_at || null, last_result: (x.last_result || "").slice(0, 300) })) };
+    const tz = await localTz(env).catch(() => "Australia/Brisbane");
+    return { ok: true, jobs: l.filter((x) => x.on || x.last_at).slice(-20).map((x) => ({ id: x.id, task: x.task.slice(0, 200), on: x.on, repeat: x.repeat, next: x.on ? agLocal(x.next_at, tz) + " " + tzPlace(tz) : null, last_run: x.last_at || null, last_result: (x.last_result || "").slice(0, 300) })) };
   }
   if (name === "cancel_scheduled_task") {
     const l = await agList(env); const it = l.find((x) => x.id === String(a.id || ""));
@@ -158,6 +182,10 @@ async function agReportPage(env, url) {
   const r = tok.length >= 16 && l.find((x) => x.tok === tok);
   const head = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:" };
   if (!r) return new Response("<!doctype html><meta charset=utf-8><title>Not found</title><p style='font:16px system-ui;padding:40px'>This report isn't available.", { status: 404, headers: head });
+  // v263 a client's report page carries the client's own product name and local time (Studio's own is unchanged)
+  const ri = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
+  const rtz = await localTz(env).catch(() => "Australia/Brisbane");
+  const rby = ri && ri.custom ? ri.product_name : "Studio AI Command";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(r.title)}</title><style>
 :root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#6b6a66;--line:#e6e3dc;--acc:#2f5d50}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--mut:#a3a19a;--line:#2c2b28;--acc:#8fc1b1}}
@@ -165,7 +193,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,B
 main{max-width:760px;margin:0 auto;padding:40px 16px 80px}h1{font-size:30px;line-height:1.2;margin:0 0 6px}h2{margin-top:36px;font-size:22px}h3,h4{margin-top:24px}
 .meta{color:var(--mut);font-size:14px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:12px}a{color:var(--acc)}
 table{border-collapse:collapse;width:100%;font-size:15px;display:block;overflow-x:auto}th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
-</style></head><body><main><h1>${esc(r.title)}</h1><div class="meta">Prepared by Studio AI Command · ${esc(agLocal(Date.parse(r.at)))}</div>${agMd(String(r.md).replace(/^\s*#{1,2}\s+([^\n]*)\n/, (all, h) => (h.trim().toLowerCase().startsWith(r.title.trim().toLowerCase().slice(0, 30)) ? "" : all)))}</main></body></html>`;
+</style></head><body><main><h1>${esc(r.title)}</h1><div class="meta">Prepared by ${esc(rby)} · ${esc(agLocal(Date.parse(r.at), rtz) + (agBris(rtz) ? "" : " " + tzPlace(rtz) + " time"))}</div>${agMd(String(r.md).replace(/^\s*#{1,2}\s+([^\n]*)\n/, (all, h) => (h.trim().toLowerCase().startsWith(r.title.trim().toLowerCase().slice(0, 30)) ? "" : all)))}</main></body></html>`;
   return new Response(html, { headers: head });
 }
 function agMsg(it, reply) { return (it.background ? "🧠 <b>Background job done</b>" : "⏰ <b>Scheduled: </b>" + esc(it.task.slice(0, 80))) + "\n\n" + esc(String(reply || "").slice(0, 3400)); }
@@ -180,11 +208,12 @@ async function agTick(env) {
   const due = l.filter((x) => x.on && x.next_at <= Date.now() + 5 * 6e4).sort((a, b) => a.next_at - b.next_at).slice(0, 2);
   if (!due.length) return resent ? { resent } : CRON_NOT_DUE;
   const snap = await commandSnapshot(env).catch(() => ({}));
+  const tz = await localTz(env).catch(() => "Australia/Brisbane");
   let ran = 0;
   for (const it of due) {
     // Mark it first, so a crash mid-job can't make it run twice in a row.
-    const nx = agNext(it.next_at, it.repeat);
-    let n2 = nx; while (n2 && n2 <= Date.now()) n2 = agNext(n2, it.repeat);
+    const nx = agNext(it.next_at, it.repeat, tz);
+    let n2 = nx; while (n2 && n2 <= Date.now()) n2 = agNext(n2, it.repeat, tz);
     it.on = !!n2; it.next_at = n2 || it.next_at; it.last_at = new Date().toISOString(); it.runs = (it.runs || 0) + 1;
     await agSaveList(env, l);
     let reply;
