@@ -738,7 +738,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         $("#hBrief", el).innerHTML = "<h3>" + esc(b.title) + '</h3><div class="md sm brief-prev">' + md(b.preview.split("\\n").slice(0, 14).join("\\n")) + "</div>";
         $("#hBriefC", el).onclick = () => go("reports/" + b.id);
       } else {
-        $("#hBrief", el).innerHTML = '<p class="mu">No briefing yet. Your Chief of Staff writes one every morning at 7am Brisbane time.</p><button class="btn sm" style="margin-top:12px" data-run-brief>Run one now</button>';
+        $("#hBrief", el).innerHTML = '<p class="mu">No briefing yet. Your Chief of Staff writes one every morning at 7am ' + esc(S.place || "Brisbane") + ' time.</p><button class="btn sm" style="margin-top:12px" data-run-brief>Run one now</button>';
         $("[data-run-brief]", el).onclick = (e) => { e.stopPropagation(); go("reports"); setTimeout(() => runBriefing(), 200); };
       }
       $("#hTeam", el).innerHTML = (S.departments || DEPTS).map((d) => '<a class="mini" href="#/team/' + d.id + '" style="--hc:' + d.color + '" title="' + esc(d.last_report ? "Last report " + ago(d.last_report.at) : "Ready") + '"><span class="dot ' + (d.pending_approvals ? "warn" : "ok") + '"></span><i>' + d.icon + "</i>" + esc(d.short) + (d.pending_approvals ? ' <span class="chip warn">' + d.pending_approvals + "</span>" : "") + "</a>").join("");
@@ -1640,9 +1640,9 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       if (REP.kind) p.set("kind", REP.kind);
       const box = $("#rList", el);
       try {
-        const { reports } = await team("/reports?" + p);
+        const { reports, place } = await team("/reports?" + p);
         if (!still("reports", el)) return;
-        box.innerHTML = reports.length ? reports.map((r, i) => { const d = BY[r.department] || {}; return '<div class="item card tap" style="--d:' + Math.min(i, 10) * 30 + "ms;border-left:3px solid " + (d.color || "var(--c)") + '" data-id="' + esc(r.id) + '"><div class="meta"><span>' + (d.icon || "") + " " + esc(d.short || r.department) + "</span><span>\xB7</span><span>" + esc(r.subkind || r.kind) + '</span><span class="grow"></span><span>' + ago(r.created_at) + "</span></div><h4>" + esc(r.title) + '</h4><div class="rb"></div></div>'; }).join("") : '<div class="empty">No reports yet. Your Chief of Staff writes a briefing every morning at 7am Brisbane time, and every head reports on Monday mornings.</div>';
+        box.innerHTML = reports.length ? reports.map((r, i) => { const d = BY[r.department] || {}; return '<div class="item card tap" style="--d:' + Math.min(i, 10) * 30 + "ms;border-left:3px solid " + (d.color || "var(--c)") + '" data-id="' + esc(r.id) + '"><div class="meta"><span>' + (d.icon || "") + " " + esc(d.short || r.department) + "</span><span>\xB7</span><span>" + esc(r.subkind || r.kind) + '</span><span class="grow"></span><span>' + ago(r.created_at) + "</span></div><h4>" + esc(r.title) + '</h4><div class="rb"></div></div>'; }).join("") : '<div class="empty">No reports yet. Your Chief of Staff writes a briefing every morning at 7am ' + esc(place || "Brisbane") + ' time, and every head reports on Monday mornings.</div>';
         $$("[data-id]", box).forEach((c) => (c.onclick = (e) => { if (!e.target.closest("a,button,.rb")) expand(c.dataset.id); }));
         if (ROUTE.arg) expand(ROUTE.arg);
       } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
@@ -1829,7 +1829,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
       '<div class="rule"><div class="grow"><b>Telegram</b><span class="mu xs" id="tgSt">Checking\u2026</span></div><div class="row"><button class="btn sm" id="tgGo">' + ic("send") + 'Connect</button><button class="btn sm ghost" id="tgTest">Send test</button></div></div>' +
       '<div class="rule" style="align-items:flex-start"><div class="grow"><b>Charter</b><span class="mu xs">The rulebook every agent and Command follows. Edit in plain English.</span><textarea class="in" id="chTx" rows="12" style="margin-top:10px;width:100%;font:13px/1.5 var(--fb,inherit)"></textarea><div class="row" style="margin-top:8px"><button class="btn sm pri" id="chSave">Save charter</button><span class="mu xs" id="chSt"></span></div></div></div></section>' +
       '<div class="sec"><div><h2>Autopilot rules</h2><p>Choose what the team can just do. Everything is logged in the Activity log.</p></div></div><section class="card">' + rules + "</section>" +
-      '<div class="sec"><div><h2>Scheduled shifts</h2><p>Brisbane time. Results land in Reports; actions in Approvals.</p></div></div><div id="shifts">' + shifts + '</div><p class="mu sm" id="shP" style="margin-top:10px"></p>' +
+      '<div class="sec"><div><h2>Scheduled shifts</h2><p>' + esc(S.place || "Brisbane") + ' time. Results land in Reports; actions in Approvals.</p></div></div><div id="shifts">' + shifts + '</div><p class="mu sm" id="shP" style="margin-top:10px"></p>' +
       '<div class="sec"><div><h2>Website</h2><p>Upgrades go live only when you switch them on.</p></div></div><section class="card">' +
       [["public_v2", "Public page: AI Front Desk demo (visitors try it as their customer), booking built in", "/experience-next", "Original", "Upgraded", !!site.public_v2], ["command_classic", "Command centre: this new app, or the classic page", "/command-classic", "New app", "Classic", !!site.command_classic]].map(([k, label, href, a, b, on]) =>
         '<div class="rule"><div class="grow"><b>' + label + '</b><a class="xs" href="' + href + '" target="_blank" rel="noopener">Preview ' + (k === "command_classic" ? "classic" : "upgrade") + ' \u2197</a></div><div class="seg" data-site="' + k + '"><button data-v="off" class="' + (on ? "" : "on") + '">' + a + '</button><button data-v="on" class="' + (on ? "on" : "") + '">' + b + "</button></div></div>").join("") + "</section>";

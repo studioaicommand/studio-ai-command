@@ -766,8 +766,8 @@ var HUB_PANEL = `
     if (q("#stFD", body).value) p.set("department", q("#stFD", body).value);
     if (q("#stFK", body).value) p.set("kind", q("#stFK", body).value);
     try {
-      const { reports } = await api("/reports?" + p);
-      el.innerHTML = reports.length ? reports.map((r) => { const d = BY[r.department] || {}; return '<div class="st-item st-rep" style="--hc:' + (d.color || "var(--c)") + '" data-id="' + r.id + '"><div class="st-k">' + esc(d.short || r.department) + " \xB7 " + esc(r.subkind || r.kind) + '<span class="st-mu" style="float:right;letter-spacing:0;text-transform:none">' + ago(r.created_at) + "</span></div><h4>" + esc(r.title) + '</h4><div class="st-rb"></div></div>'; }).join("") : '<div class="st-empty">No reports yet. Your Chief of Staff writes a briefing every morning at 7am (Brisbane), and every head reports on Monday mornings.</div>';
+      const { reports, place } = await api("/reports?" + p);
+      el.innerHTML = reports.length ? reports.map((r) => { const d = BY[r.department] || {}; return '<div class="st-item st-rep" style="--hc:' + (d.color || "var(--c)") + '" data-id="' + r.id + '"><div class="st-k">' + esc(d.short || r.department) + " \xB7 " + esc(r.subkind || r.kind) + '<span class="st-mu" style="float:right;letter-spacing:0;text-transform:none">' + ago(r.created_at) + "</span></div><h4>" + esc(r.title) + '</h4><div class="st-rb"></div></div>'; }).join("") : '<div class="st-empty">No reports yet. Your Chief of Staff writes a briefing every morning at 7am (' + esc(place || "Brisbane") + '), and every head reports on Monday mornings.</div>';
       el.querySelectorAll(".st-rep").forEach((c) => (c.onclick = (e) => { if (!e.target.closest("a,button")) expand(c.dataset.id); }));
     } catch (e) { el.innerHTML = '<div class="st-empty">' + esc(e.message) + "</div>"; }
   }
@@ -845,7 +845,7 @@ var HUB_PANEL = `
         : '<div class="st-mu">Revenue tracking needs Stripe connected.</div>') +
       '<form class="st-ask" id="stTgtF" style="margin:14px 0 0"><input id="stTgt" type="number" min="1000" step="500" value="' + s.mission.target_monthly_aud + '" aria-label="Monthly target in AUD"><button class="b">Set monthly target</button></form></div>' +
       '<div class="st-sec" style="margin-top:22px"><h3>AUTOPILOT RULES</h3><span class="st-mu">Choose what your team can just do. Everything is logged in Activity.</span></div><div class="st-item">' + rules + "</div>" +
-      '<div class="st-sec" style="margin-top:22px"><h3>SCHEDULED SHIFTS</h3><span class="st-mu">Brisbane time. Results land in Reports; actions in Approvals.</span></div><div id="stShifts">' + shifts + "</div>" +
+      '<div class="st-sec" style="margin-top:22px"><h3>SCHEDULED SHIFTS</h3><span class="st-mu">' + esc(S.place || "Brisbane") + ' time. Results land in Reports; actions in Approvals.</span></div><div id="stShifts">' + shifts + "</div>" +
       '<div class="st-prog" id="stShProg"></div>' +
       '<div class="st-sec" style="margin-top:22px"><h3>WEBSITE</h3><span class="st-mu">Upgrades go live only when you switch them on.</span></div>' +
       '<div class="st-item">' +

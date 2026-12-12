@@ -217,7 +217,7 @@ async function route2(request, env, url, ctx) {
   if (p === "/reports" && m === "GET") {
     const q2 = ["order=created_at.desc", `limit=${Math.min(+url.searchParams.get("limit") || 30, 100)}`, "select=id,department,kind,subkind,title,created_at"];
     for (const k of ["department", "kind"]) if (url.searchParams.get(k)) q2.push(`${k}=eq.${enc3(url.searchParams.get(k))}`);
-    return json({ ok: true, reports: await select(env, "team_reports", q2.join("&")) });
+    return json({ ok: true, reports: await select(env, "team_reports", q2.join("&")), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) });
   }
   if (seg[0] === "reports" && seg[1] && m === "GET") {
     const [r] = await select(env, "team_reports", `id=eq.${enc3(seg[1])}&limit=1`);
@@ -234,7 +234,7 @@ async function route2(request, env, url, ctx) {
     return json({ ok: true });
   }
   if (p === "/settings" && m === "GET") {
-    return json({ ok: true, settings: await getSettings(env), autopilot_types: AUTOPILOT_TYPES, always_ask: ALWAYS_ASK, now: brisbaneNow(), inbox_key: await inboxKey(env) });
+    return json({ ok: true, settings: await getSettings(env), autopilot_types: AUTOPILOT_TYPES, always_ask: ALWAYS_ASK, now: brisbaneNow(), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")), inbox_key: await inboxKey(env) });
   }
   if (p === "/settings" && m === "POST") {
     const cur = await getSettings(env);
@@ -823,6 +823,8 @@ async function summary(env) {
     pending_approvals: pending.length,
     autopilot_24h: autoToday.length,
     latest_briefing: b ? { id: b.id, title: b.title, at: b.created_at, preview: b.body.slice(0, 600) } : null,
+    // v265 the place whose clock the brief and shifts run on (the client's own; Brisbane on Studio's own)
+    place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")),
     departments
   };
 }

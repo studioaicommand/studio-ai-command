@@ -305,7 +305,7 @@ async function systemCheck(env, page) {
   if (page === "arena") {
     const st = (await secGet(env, "arena").catch(() => null)) || { runs: [] };
     const r = (st.runs || [])[0];
-    return { ok: true, latest: r || null, history: (st.runs || []).slice(0, 10).map((x) => ({ day: x.day, score: x.score })), note: r ? void 0 : "The Arena hasn't run yet. It runs at 2am Brisbane." };
+    return { ok: true, latest: r || null, history: (st.runs || []).slice(0, 10).map((x) => ({ day: x.day, score: x.score })), note: r ? void 0 : "The Arena hasn't run yet. It runs at 2am " + ((pl) => pl === "Brisbane" ? "Brisbane." : pl + " time.")(tzPlace(await localTz(env).catch(() => "Australia/Brisbane"))) };
   }
   if (page === "tab_usage") { const r = await select(env, "team_settings", "key=eq.ui_usage&select=value&limit=1").catch(() => []); const st = r?.[0]?.value || {}; return { ok: true, since: st.since || null, views: Object.entries(st.views || {}).map(([view, x]) => ({ view, opens: x.n, last: x.last })).sort((a, b) => b.opens - a.opens), note: "Counts of which Command pages Ty opens (since v139). Pages never opened are candidates to hide." }; }
   if (page === "ai_costs") { const b = await bgHeld(env).catch((e) => ({ error: e.message })); return { ok: true, ...b, rules: { haiku_for: "internal reports and reviews", skipped_while_lean: [...LEAN_SKIP_SHIFTS], fortnightly_while_lean: [...LEAN_FORTNIGHTLY] } }; }
