@@ -619,7 +619,7 @@ async function selfWidgetPath(env, p) {
   const st = (await secGet(env, "site_widget").catch(() => null)) || {};
   return !!st.key && st.key === (m[1] || m[3]);
 }
-var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/site\/|^\/api\/v1\/public\/(trial|voice|chat|end|stop)$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
+var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|outreach-repair|outreach-scoreboard|nosite|studio-builds|afterhours|mac-link|browser|owner-find|growth-pack|leak-scan|leak-tidy|scout|subcare|website-demos|clients|book)(\/|$)|^\/api\/v1\/(link|bridge)\/|^\/link\/install\/|^\/api\/v1\/onboard$|^\/api\/v1\/site\/|^\/api\/v1\/public\/(trial|voice|chat|end|stop)$|^\/api\/v1\/topup\/|^\/api\/v1\/leak(\/|$)|^\/leak\//;
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
   if (!STUDIO_ONLY_RE.test(p)) return null;

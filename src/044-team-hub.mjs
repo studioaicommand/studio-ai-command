@@ -1503,12 +1503,18 @@ async function reviewDesk(env, { force = false } = {}) {
   if (cfg.reviews === "off") return { skipped: "reviews off" };
   const d = (await linkGet(env, "review_desk").catch(() => null)) || {};
   d.asked = d.asked || {}; d.seen = d.seen || {};
-  const today = brisbaneNow().date;
-  if (!force && (brisbaneNow().hour !== 9 || d.last_run === today)) return { skipped: "not time yet" };
-  d.last_run = today;
+  // v261 from 9am in the Command's own time zone (the client's on a client copy, Brisbane on Studio's own), once per
+  // that local day; a run that failed (GoHighLevel down) leaves the day open, so the next hour tries again
+  const now261 = await localNow(env);
+  const today = now261.date;
+  if (!force && (now261.hour < 9 || d.last_run === today)) return { skipped: "not time yet" };
   const out = { asked: 0, new_reviews: [], matched: [], chased: [] };
   // 1. who has been asked (tag added by Ty, Command or a GHL "job done" event)
-  const asked = await searchByTag(env, REVIEW_TAG, 100).catch(() => []);
+  // v261 a GoHighLevel failure (outage, expired key) is an error: the day isn't marked done, so the next hour tries again
+  let asked;
+  try { asked = await searchByTag(env, REVIEW_TAG, 100); } catch (e) { return { error: "couldn't read who was asked for a review from GoHighLevel (" + String(e && e.message || e).slice(0, 120) + "); tried again next hour" }; }
+  if (!Array.isArray(asked)) return { error: "GoHighLevel gave no list of who was asked for a review; tried again next hour" };
+  d.last_run = today;
   for (const c of asked) {
     const tags = (c.tags || []).map((t) => String(t).toLowerCase());
     const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || c.contactName || "";
