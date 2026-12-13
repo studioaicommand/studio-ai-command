@@ -8,6 +8,35 @@ Effort: small / medium / large. Value: low / medium / high. Ideas that made the 
 - Podium: 13 Dec 2026
 - Birdeye: 13 Dec 2026
 - Goodcall: 13 Dec 2026
+- Weave: 14 Dec 2026
+- Jobber: 14 Dec 2026
+- Smith.ai: 14 Dec 2026
+
+## 14 Dec 2026
+
+### New this week
+- **Google Business Profile Reviews API (v1alpha, 8 Dec).** New API to list, search, summarise and reply to Google reviews. https://developers.google.com/my-business/content/latest-updates . For clients: the review replies Command drafts (build list item 1) could later post straight to Google. Still alpha and still needs Google to approve API access. Effort medium, Value high. Needs Ty line updated.
+- **HighLevel: IVR trigger routes number-pool calls (11 Dec).** https://highlevel.canny.io/changelog/ivr-trigger-now-route-number-pool-calls-to-an-ivr . For clients: tracking numbers can go through a phone menu first. Setting in GHL. Effort small, Value low.
+- **HighLevel: easier WhatsApp template picker (11 Dec).** https://highlevel.canny.io/changelog/a-faster-clearer-way-to-pick-and-send-whatsapp-templates . Only matters once WhatsApp is added (already in Needs Ty). Value low.
+- **ElevenLabs (7 Dec): conversation debugger in agent preview; live speech-to-text can change key words without reconnecting.** https://elevenlabs.io/docs/changelog . For Studio: easier to see why a voice call went wrong; key words could hold each client's service and staff names. Effort small, Value low.
+- **Cloudflare (8-11 Dec):** cf CLI 1.0, AI Gateway spend alerts (noted yesterday), Agents SDK 0.35.1. https://developers.cloudflare.com/changelog/post/2026-12-08-general-availability/ , https://developers.cloudflare.com/changelog/post/2026-12-10-policy-spend-alerts/ . Nothing new for clients. Value low.
+- **ACMA SMS Sender ID Register: fee consultation closed 4 Dec.** An annual fee per branded sender ID is proposed from 2027-28. Nothing to do now. https://www.acma.gov.au/articles/2026-11/acma-consults-cost-recovery-options-sms-sender-id-register . Value low.
+- Nothing found this week for OpenAI realtime, Telegram Bot API, Stripe, Supabase or Meta messaging. Claude release notes page couldn't be read again.
+
+### Competitors
+**Weave** (dental/medical/vet; Capterra 4.4, 745 reviews). Loved: texting from one place, call recording and transcripts ("a game changer"). Complaints: support closes problems without fixing them, glitchy phones. Pricing: from US$199/month plus US$149 bundles; top tiers taken off the public price page 7 Dec. Premium: AI receptionist that moves a caller from voice to text without repeating themselves; Call Intelligence (each call sorted by type, mood scored, tasks made, missed money flagged); Text to Pay. Sources: https://www.capterra.com/p/141842/Weave/reviews/ , https://www.getweave.com/plans/ , https://www.getweave.com/press-releases/weaves-latest-platform-enhancements-power-smarter-growth-for-healthcare-practices/
+**Jobber** (trades; Capterra 4.6, 1,514 reviews). Loved: built for service trades, calendar sync, easy billing. Complaints: price jumps on higher tiers; its AI receptionist follows a form instead of asking about the problem, and struggled with repeat callers. Pricing: US$29-149/month annual, AI Receptionist add-on about US$99/month. Premium: AI receptionist with urgent words ("burst pipe") that transfer or alert; greets returning clients by name; Teammate morning briefings; automatic quote follow-ups. Sources: https://www.capterra.com/p/127994/Jobber/reviews/ , https://getjobber.com/features/ai-receptionist/ , https://www.getjobber.com/en-au/pricing/
+**Smith.ai** (AI plus human answering; G2 4.8-4.9). Loved: service quality, lead volume up. Complaints: pushed into bigger call bundles, mostly message-taking, billing after cancelling. Pricing: AI from US$50/month for 25 calls (US$3 per extra call). Premium: AI hands a call to a real person with notes; summary, transcript and action items for every call. Sources: https://smith.ai/pricing/ai-receptionist , https://smith.ai/hybrid-ai-human-receptionists , https://uk.trustpilot.com/review/smith.ai?page=9
+
+Lessons for Command: per-call charges and call bundles annoy owners (keep flat plans); a receptionist must ask about the problem, not just fill a form.
+
+### Ideas from this run
+1. **Call sorter and "money on the table" list** (Weave Call Intelligence). Every phone call gets a type (new booking, new enquiry, existing customer, complaint, price check, spam), a mood and a "could have been money" flag when a caller asked about a service and didn't book. Owner sees a weekly list of those calls with a one-tap call-back or text. Effort medium, Value high. → build list.
+2. **Urgent words** (Jobber AI Receptionist). Owner lists words that mean "now" for their business (burst pipe, no power, bleeding, locked out). Any call, text, DM or website chat with one pings the owner straight away with the caller's number and a call-back button, day or night. Effort small, Value high. → build list.
+3. Send a payment or deposit link in the conversation (Weave Text to Pay). Through the client's GoHighLevel payments. Effort medium, Value high. → Needs Ty (client's Stripe must be connected in GHL).
+4. Greet returning callers by name on the phone (Jobber). GHL Voice AI can look up the contact; Command's phone script builder could add the instruction. Effort small, Value medium. Later.
+5. Quote follow-ups (Jobber). Command already follows up enquiries that go quiet; a quote-specific chase on GHL opportunities could come later. Effort medium, Value medium.
+6. Hand a live call to the owner with notes (Smith.ai). GHL Voice AI call transfer exists; Command could write the handover note. Effort medium, Value medium. Later.
 
 ## 13 Dec 2026
 
