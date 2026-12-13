@@ -19,6 +19,7 @@ function isTeamPath(pathname) {
   if (pathname.startsWith("/api/v1/team")) return true;
   if (pathname.startsWith("/leak-report/")) return true;
   if (pathname.startsWith("/r/")) return true;
+  if (pathname.startsWith("/mcp/")) return true; // v280 Claude link (read-only MCP)
   if (pathname.startsWith("/api/v1/bridge/")) return true;
   if (pathname === "/api/v1/topup/done") return true;
   if (pathname.startsWith("/demo/") || pathname.startsWith("/demo-assets/") || pathname.startsWith("/api/v1/demo/")) return true;
@@ -34,6 +35,7 @@ function teamFetch(request, env, ctx) {
   if (url.pathname === "/offers" || url.pathname === "/offers/") return offersPublic(request,teamEnv(env));
   if (isAppAsset(url.pathname)) return appAsset(request);
   if (url.pathname === "/command-demo") return commandDemoShell(request, teamEnv(env));
+  if (url.pathname.startsWith("/mcp/")) return claudeLink(request, teamEnv(env), url);
   if (url.pathname.startsWith("/leak-report/")) return leakReport(request, teamEnv(env), url);
   if (url.pathname.startsWith("/r/") && request.method === "GET") return agReportPage(teamEnv(env), url);
   if (url.pathname.startsWith("/api/v1/bridge/")) return brPublic(request, teamEnv(env), url);

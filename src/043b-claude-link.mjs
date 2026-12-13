@@ -1,0 +1,119 @@
+// v280 Claude link: a read-only connection so Claude (claude.ai, the Claude apps, Claude Code) can ask this Command what
+// has happened, who replied, what's waiting and who to call, and see how the system itself is running. It is an MCP
+// server at /mcp/<secret>, added in Claude as a custom connector. It can only READ: no tool sends, approves, changes or
+// deletes anything. The owner creates or turns off the link in Settings › Security; only a hash of the secret is stored.
+// On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
+var CL_NOPE = "Not available on this Command.";
+async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+async function clGet(env) { return (await secGet(env, "claude_link").catch(() => null)) || null; }
+async function clCreate(env, origin) {
+  const raw = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  await secPut(env, "claude_link", { hash: await clHash(raw), created_at: new Date().toISOString(), last_used: null, calls: 0 });
+  return { ok: true, url: String(origin).replace(/\/$/, "") + "/mcp/" + raw, note: "Copy this now. It is shown once. Add it in Claude: Settings › Connectors › Add custom connector." };
+}
+async function clRoute(p, m, body, env, url) {
+  if (p !== "/claude-link") return null;
+  if (m === "GET") { const c = await clGet(env); return new Response(JSON.stringify({ ok: true, on: Boolean(c?.hash), created_at: c?.created_at || null, last_used: c?.last_used || null, calls: c?.calls || 0 }), { headers: { "content-type": "application/json" } }); }
+  if (m === "POST") return new Response(JSON.stringify(await clCreate(env, url.origin)), { headers: { "content-type": "application/json" } });
+  if (m === "DELETE") { await secPut(env, "claude_link", { hash: null, off_at: new Date().toISOString() }); return new Response(JSON.stringify({ ok: true, on: false }), { headers: { "content-type": "application/json" } }); }
+  return null;
+}
+var clIso = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+var clPlain = (s) => String(s == null ? "" : s).replace(/<br\s*\/?>/gi, "\n").replace(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/gi, "$2 ($1)").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+var CL_TOOLS = [
+  { name: "command_today", description: "Today at a glance in this Command: approvals waiting, what the team did, the latest morning brief, the mission and goal, and the time zone it runs on. Start here.", inputSchema: { type: "object", properties: {} } },
+  { name: "waiting_for_approval", description: "Everything waiting for the owner's yes: replies, messages, invoices, changes. Newest first.", inputSchema: { type: "object", properties: { limit: { type: "number", description: "Max items, default 25" } } } },
+  { name: "recent_replies", description: "People who replied recently (prospects or customers), with what they said and the drafted response, newest first.", inputSchema: { type: "object", properties: { days: { type: "number", description: "How many days back, default 3" } } } },
+  { name: "todays_calls", description: "Today's call list, warmest first, with what to say and links to their concept, pack or report.", inputSchema: { type: "object", properties: {} } },
+  { name: "recent_reports", description: "The team's latest reports (briefings, shifts, reviews). Titles and short previews; use read_report for one in full.", inputSchema: { type: "object", properties: { limit: { type: "number" }, department: { type: "string" } } } },
+  { name: "read_report", description: "One report in full, by id from recent_reports.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "system_health", description: "How Command itself is running: the hourly jobs, which are failing and why, how long the run took, and the health checks. Use this to find what to fix or improve.", inputSchema: { type: "object", properties: {} } },
+  { name: "value_this_month", description: "The value Command has produced this month (bookings, replies handled, hours saved, revenue) and what it cost.", inputSchema: { type: "object", properties: {} } },
+  { name: "client_commands", description: "Studio only: each client Command's health and usage numbers (version, plan, health, approvals waiting, channels connected). Never their customers or messages.", inputSchema: { type: "object", properties: {} } }
+];
+async function clTool(env, name, a) {
+  const custom = Boolean((await instGet(env).catch(() => null))?.custom);
+  switch (name) {
+    case "command_today": {
+      const s = await summary(env).catch((e) => ({ error: String(e?.message || e) }));
+      const settings = await getSettings(env).catch(() => ({}));
+      const mission = await computeMission(env, settings).catch(() => null);
+      const goal = await goalStatus(env).catch(() => null);
+      return { now: new Date().toISOString(), summary: s, mission, goal };
+    }
+    case "waiting_for_approval": {
+      const n = Math.max(1, Math.min(100, Number(a.limit) || 25));
+      const rows = await select(env, "team_actions", "status=eq.pending&select=id,department,type,title,reason,created_at&order=created_at.desc&limit=" + n).catch(() => []);
+      return { count: rows.length, items: rows.map((r) => ({ ...r, reason: String(r.reason || "").slice(0, 600) })) };
+    }
+    case "recent_replies": {
+      const d = Math.max(1, Math.min(30, Number(a.days) || 3));
+      const rows = await select(env, "team_reports", "subkind=eq.reply_watch&created_at=gte." + encodeURIComponent(clIso(24 * d)) + "&select=id,title,body,created_at&order=created_at.desc&limit=20").catch(() => []);
+      const inbox = await select(env, "team_actions", "type=in.(support_reply,inbox_reply,reply_email,send_sms)&created_at=gte." + encodeURIComponent(clIso(24 * d)) + "&select=id,type,title,status,reason,created_at&order=created_at.desc&limit=30").catch(() => []);
+      return { prospect_replies: rows.map((r) => ({ id: r.id, title: r.title, at: r.created_at, detail: String(r.body || "").slice(0, 2500) })), inbox_drafts: inbox.map((r) => ({ ...r, reason: String(r.reason || "").slice(0, 600) })) };
+    }
+    case "todays_calls": {
+      if (custom || typeof callSheetText !== "function") return { note: CL_NOPE };
+      const t = await callSheetText(env).catch(() => null);
+      return { calls: t && typeof t === "string" ? clPlain(t) : "No calls on the list right now." };
+    }
+    case "recent_reports": {
+      const n = Math.max(1, Math.min(50, Number(a.limit) || 15));
+      const dep = /^[a-z_]{2,40}$/.test(String(a.department || "")) ? "&department=eq." + a.department : "";
+      const rows = await select(env, "team_reports", "select=id,department,kind,subkind,title,body,created_at&order=created_at.desc&limit=" + n + dep).catch(() => []);
+      return { items: rows.map((r) => ({ id: r.id, department: r.department, kind: r.subkind || r.kind, title: r.title, at: r.created_at, preview: String(r.body || "").slice(0, 400) })) };
+    }
+    case "read_report": {
+      if (!/^[0-9a-f-]{8,40}$/i.test(String(a.id || ""))) return { error: "Give the id from recent_reports." };
+      const [r] = await select(env, "team_reports", "id=eq." + a.id + "&select=id,department,kind,subkind,title,body,created_at&limit=1").catch(() => []);
+      return r ? { ...r, body: String(r.body || "").slice(0, 20000) } : { error: "No report with that id." };
+    }
+    case "system_health": {
+      const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
+      const h = await health(env).catch((e) => ({ error: String(e?.message || e) }));
+      return { last_run: ch.at || null, took_seconds: ch.took_ms ? Math.round(ch.took_ms / 1000) : null, failing: Object.entries(ch.streaks || {}).map(([job, runs]) => ({ job, runs_in_a_row: runs, last_error: ch.steps?.[job]?.err || "" })), skipped: ch.skipped || [], steps: ch.steps || {}, history: (ch.history || []).slice(0, 12), health: h };
+    }
+    case "value_this_month": return typeof valueSummary === "function" ? await valueSummary(env).catch((e) => ({ error: String(e?.message || e) })) : { note: CL_NOPE };
+    case "client_commands": {
+      if (custom) return { note: CL_NOPE };
+      const items = await fleetList(env).catch(() => []);
+      return { clients: items.map((c) => ({ name: c.name || c.business || c.id, plan: c.tier || null, version: c.version || c.v || null, health: c.health || c.status?.health || null, last_seen: c.last_seen || c.status?.at || null, approvals_waiting: c.status?.approvals_waiting ?? null, channels: c.status?.channels || null })) };
+    }
+  }
+  return { error: "Unknown tool." };
+}
+async function claudeLink(request, env, url) {
+  const raw = url.pathname.split("/")[2] || "";
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "POST, GET, OPTIONS" };
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  const c = await clGet(env);
+  if (!c?.hash || !/^[0-9a-f]{48}$/.test(raw) || (await clHash(raw)) !== c.hash) return new Response("Not found", { status: 404, headers: cors });
+  if (request.method === "GET") return new Response("Method not allowed", { status: 405, headers: { ...cors, allow: "POST" } });
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: cors });
+  let msg; try { msg = await request.json(); } catch { return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }), { status: 400, headers: { ...cors, "content-type": "application/json" } }); }
+  const one = async (q) => {
+    const id = q?.id ?? null, method = q?.method;
+    if (id === null || id === undefined) return null; // notifications get no reply
+    if (method === "initialize") {
+      const inst = await instGet(env).catch(() => null);
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+    }
+    if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
+    if (method === "tools/list") {
+      const custom = Boolean((await instGet(env).catch(() => null))?.custom);
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls"))) } };
+    }
+    if (method === "tools/call") {
+      const name = String(q.params?.name || ""), args = q.params?.arguments || {};
+      const custom280 = Boolean((await instGet(env).catch(() => null))?.custom);
+      if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+      let out; try { out = await clTool(env, name, args); } catch (e) { out = { error: String(e?.message || e).slice(0, 300) }; }
+      return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out, null, 1).slice(0, 60000) }], isError: Boolean(out?.error) } };
+    }
+    return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
+  };
+  const res = Array.isArray(msg) ? (await Promise.all(msg.map(one))).filter(Boolean) : await one(msg);
+  secPut(env, "claude_link", { ...c, last_used: new Date().toISOString(), calls: (c.calls || 0) + 1 }).catch(() => {});
+  if (!res || (Array.isArray(res) && !res.length)) return new Response(null, { status: 202, headers: cors });
+  return new Response(JSON.stringify(res), { headers: { ...cors, "content-type": "application/json" } });
+}
