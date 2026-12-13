@@ -77,6 +77,15 @@ R4. **FIXED 12 Dec v268** (each Monday run closes a rejected, failed or missing 
      Lost Revenue Report, Moonmane, Karinya, Playball, LeakStop, Pure Life Force, sf-au-manual, studioflowandsystems.com.au,
      and route-sweep + academy-client-screens + the full suite must stay green on the client build.
 
+59. **BLOCKER (Ty 14 Dec: "fix things on the go without my Mac")** Run Command from the phone, Mac off.
+   - 59a. Claude link actions: add safe ACTION tools to the v280 MCP connector (src/043b-claude-link.mjs), each creating a normal
+     approval card (team_actions + askTy) so nothing happens until Ty taps Approve on Telegram or in Command. Start with: approve or
+     reject a waiting card, pause or resume an outreach stream, change daily caps, rerun a failed job, draft a reply, log a call.
+     Never: send directly, delete, move money, change secrets. A separate "actions" switch on the link (off by default).
+   - 59b. Cloud browser for Command: the GoHighLevel steps that today need Ty's Mac Chrome (workflows, domains, settings) run in a
+     cloud browser instead (Cloudflare Browser Rendering, already used for screenshots). Ty signs in once in a live view; the session
+     is kept; every click that changes something goes through an approval card first. Show the live view in Command on the phone.
+
 ### SHOULD
 1. **DONE v193** brandedEmail falls back to Ty's signature and links on a cold worker; load the client profile itself. `src/015-team-email-brand.mjs:34-39,87,119-122`.
 2. Alerts that don't depend on Telegram (split 9 Dec):
