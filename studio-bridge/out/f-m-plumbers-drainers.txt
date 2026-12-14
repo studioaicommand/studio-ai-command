@@ -1,2 +1,0 @@
-Concept: "Family-run plumbers who turn up" - navy/teal/aqua from their brand, yellow 24/7 emergency strip, services bento, "the person you speak to is the person who visits" story with Jared, illustrated Noosa-Maleny-North Brisbane service map, their 5 real reviews, quote form that pre-fills an email to reception.
-Checks: rendered at 390px and 1440px (no sideways scroll, one h1, 44px+ tap targets, call + free quote above the fold and in sticky mobile bar); every fact, hour, phone and review re-checked against the brief; only their one photo used.
