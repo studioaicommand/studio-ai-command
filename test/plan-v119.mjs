@@ -39,6 +39,8 @@ let x = await call("/growth-pack/run", {});
 assert(!setting("wsd:" + T1) && DB.team_actions.some((a) => a.params?.source === "growth_pack" && a.params.business_name === "Cold Plumbing"), "Cold business: no homepage concept built up front, but they still get their Growth Pack email");
 assert(/designed for them the moment they open the link/.test(writes[0]), "The email can honestly mention the homepage concept (it's designed when they open it)");
 // They open it: concept requested in the background
+// (v283: an open in the first 10 minutes after sending is treated as a mail scanner, so this open comes 2 hours later)
+for (const r of DB.agent_prospects) { if (r.enrolled_at) r.enrolled_at = new Date(Date.now() - 2 * 36e5).toISOString(); if (r.leak_report?.pack_reengage?.at) r.leak_report.pack_reengage.at = new Date(Date.now() - 2 * 36e5).toISOString(); }
 let { t } = await run(new Request(O + "/demo/" + T1 + "/pack", { headers: { "user-agent": "Mozilla/5.0 (iPhone)" } }));
 assert(/Being designed for you right now/.test(t) && /Designing now/.test(t), "Opening the pack shows the homepage concept being designed");
 assert(setting("packbuild:" + T1)?.status === "requested" && qsent.some((b) => b.kind === "pack_concept" && b.token === T1), "The open starts the homepage concept build in the background (job queue)");

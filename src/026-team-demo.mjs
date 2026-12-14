@@ -350,7 +350,7 @@ async function packBuildPress(request, env, url, ctx, token) {
   const ty = await tyView(request, env, url);
   if (!ty && pd.canBuild && !pd.requested && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "")) {
     const work = (async () => {
-      await packConceptRequest(env, token);
+      await packConceptRequest(env, token, "pressed");
       await notify(env, "\u{1F525} <b>" + esc6(pd.name) + " pressed \u201CDesign my new homepage\u201D</b> on their " + (lrIsLost(pd) ? "Lost Revenue Report" : "Growth Pack") + ". They want to see it: it's being built now." + (pd.p && pd.p.phone ? "\nCall them: " + esc6(pd.p.phone) : ""), { urgent: true }).catch(() => {});
       await audit(env, { actor: "Prospect", action: "concept_requested", target_type: "prospect", target_id: (pd.p && pd.p.id) || "", summary: pd.name + " asked for their homepage concept" }).catch(() => {});
     })().catch(() => {});
@@ -358,13 +358,20 @@ async function packBuildPress(request, env, url, ctx, token) {
   }
   return Response.redirect(url.origin + "/demo/" + token + "/pack?asked=1", 303);
 }
+// v283 an open within 10 minutes of the email going out is almost always Ty checking it or the business's mail filter
+// scanning the link, not the person: it doesn't start a homepage build (the same rule the hot alerts use).
+function packJustSent(pd) {
+  const p = pd && pd.p, lr = (p && p.leak_report) || {};
+  const at = Math.max(Date.parse(p && p.enrolled_at || 0) || 0, Date.parse(lr.pack_reengage && lr.pack_reengage.at || 0) || 0);
+  return at > 0 && Date.now() - at < 10 * 60e3;
+}
 async function packPublic(request, env, url, ctx, token) {
   if (request.method !== "GET" && request.method !== "HEAD") return notFound();
   const pd = await packData(env, token);
   if (!pd) return notFound();
   const ty = await tyView(request, env, url);
   const human = !ty && url.searchParams.get("preview") !== "1" && !SITE_DEMO_BOTS.test(request.headers.get("user-agent") || "");
-  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && !pd.askFirst && pd.canBuild && !lrIsLost(pd) ? packConceptRequest(env, token).catch(() => {}) : null]);
+  const work = ty ? Promise.resolve() : Promise.all([packSeen(env, token, pd, request, url).catch(() => {}), human && !pd.askFirst && pd.canBuild && !lrIsLost(pd) && !packJustSent(pd) ? packConceptRequest(env, token, "opened").catch(() => {}) : null]);
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
   // v225 the lost-leads offer lands on its own Lost Revenue Report (Ty can preview it on any pack with ?view=lost)
   const lost = lrIsLost(pd) || (ty && url.searchParams.get("view") === "lost");
@@ -374,10 +381,10 @@ async function packPublic(request, env, url, ctx, token) {
 // ── v119 Homepage concept on open: cold packs start with the leak report and front desk; the homepage concept is
 // designed the moment the business opens its pack (built in the background, ready in about 10 minutes), so we only
 // pay for concepts people actually look at. Warm or top-scoring businesses still get theirs built up front. ──
-async function packConceptRequest(env, token) {
+async function packConceptRequest(env, token, why = "") { // v283 why: pressed (the button), opened (the pack), interest
   const k = "packbuild:" + token, st = await secGet(env, k).catch(() => null);
   if (st && ((st.status === "done" && (st.studio || !(await sbBudget(env).catch(() => ({}))).on_interest)) || st.status === "skipped_budget" || st.status === "waiting_claude" || (["requested", "building"].includes(st.status) && Date.now() - Date.parse(st.at || 0) < 2 * 36e5))) return st;
-  const next = { status: "requested", at: new Date().toISOString() };
+  const next = { status: "requested", at: new Date().toISOString(), why: why || "" };
   await secPut(env, k, next);
   const q = (await secGet(env, "pack_build_queue").catch(() => null)) || { tokens: [] };
   if (!q.tokens.includes(token)) { q.tokens.push(token); await secPut(env, "pack_build_queue", { tokens: q.tokens.slice(-50) }); }
@@ -417,7 +424,7 @@ async function packConceptBuild(env, token, { manual = false, send = false } = {
         await brEnqueue(env, { slug: s0.slug, token, name: nm, manual, send: manual && send, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status, finding: lead ? String(lead.finding).slice(0, 220) : "" } : null });
         await secPut(env, k, { status: "waiting_claude", at: new Date().toISOString(), slug: s0.slug });
         await dropQ();
-        if (!manual) await notify(env, "\u{1F440} <b>" + esc6(nm) + " wants their homepage.</b> It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+        if (!manual) await notify(env, (st.why === "pressed" ? "\u{1F525} <b>" + esc6(nm) + " asked for their homepage</b> (they pressed the button)." : st.why === "opened" ? "\u{1F440} <b>" + esc6(nm) + " opened their pack</b>, so their homepage is being built. They didn't ask for it themselves." : "\u{1F440} <b>" + esc6(nm) + " is warm</b>, so Command is building their homepage. They didn't ask for it themselves.") + " It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
         return { queued_for_claude: true, slug: s0.slug };
       } catch (e) {
         await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
