@@ -128,7 +128,8 @@ async function execute(env, type, p) {
       const created = await upsertFields(env, { email, firstName: p.contact_name || void 0, companyName: p.business_name || void 0, source: "Studio AI outreach" });
       const contactId2 = created?.id || existing?.id;
       if (!contactId2) throw new Error("Couldn't create the contact in GHL.");
-      await addTags(env, contactId2, ["cold-outreach", "studio-ai-prospect"]);
+      // v282 not the campaign tag: in GHL that starts the campaign workflow, so a direct email also triggered campaign Email 01 the same day
+      await addTags(env, contactId2, ["direct-outreach", "studio-ai-prospect"]);
       const res = await sendEmail(env, contactId2, p.subject, brandedEmail({ body: p.body, cold: true, kind: "intro", businessName: p.business_name, origin: env.STUDIO_PUBLIC_ORIGIN }));
       if (p.prospect_id) await update(env, "agent_prospects", `id=eq.${p.prospect_id}`, { status: "sent", email, ghl_contact_id: contactId2, campaign: "direct-email", enrolled_at: now(), updated_at: now() }).catch(() => {
       });

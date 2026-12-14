@@ -75,6 +75,6 @@ assert(c && c.currency === "AUD" && c.per_pack.research_and_leak_report === 0.06
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 assert(/PACK-FIRST \(when the business has pack_url\)/.test(src) && !/(DEMO|SITE)-FIRST \(when/.test(src) && /pack_url: plink \|\| void 0/.test(src), "New leads: the email writer leads with their Growth Pack, the old demo-first and site-first scripts are gone");
 assert(/aim for a 15-minute call or permission to send their Growth Pack/.test(src) && /"\\npack_url: " \+ \(packUrl/.test(src), "DM replies send their Growth Pack when they say yes");
-assert(/subject: "What I put together for "/.test(src) && !/Your AI receptionist demo for/.test(src) && /I put a few things together for \$\{r\.business_name\}/.test(src), "Call follow-up email and phone opener use the Growth Pack");
+assert(/(subject: |: )"What I put together for "/.test(src) && !/Your AI receptionist demo for/.test(src) && /I put a few things together for \$\{r\.business_name\}/.test(src), "Call follow-up email and phone opener use the Growth Pack");
 assert(/\["Growth Pack re-approach", out\(ai\(\(\) => packReengage\(e\)\)\)/.test(src) && /fn\("growth_pack"/.test(src) && /v: 118, studio_only: true, title: "Growth Pack outreach", retire:/.test(src), "Runs every weekday on its own, Command can run or report it, and the team is taught the new way (old receptionist-first rules retired)");
 console.log("growthpack-v118 OK");

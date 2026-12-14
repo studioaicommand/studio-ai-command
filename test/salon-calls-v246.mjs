@@ -48,4 +48,11 @@ await call("/api/v1/team/calls?limit=40");
 assert(DB.agent_prospects.filter((r) => r.leak_report.public_email).length === 5 && DB.agent_prospects.every((r) => !r.email) && posts === 1, "On the live Command (already seeded) the emails are added once, nothing re-seeded");
 const before = JSON.stringify(DB.agent_prospects); await call("/api/v1/team/calls?limit=40");
 assert(JSON.stringify(DB.agent_prospects) === before, "...and only once");
+// v282 the "send while you talk" email box works for salons too: their demo website link, their public email, salon wording
+{
+  const gd = DB.agent_prospects.find((r) => r.business_name === "GD Hair Studio");
+  const r = await w.fetch(new Request("https://studioflowandsystems.app/api/v1/team/prospects/" + gd.id + "/demo-email", { method: "POST", headers: { Authorization: "Bearer k", "Content-Type": "application/json" }, body: JSON.stringify({ mode: "draft", email: "georgedoumitranine@gmail.com", contact_name: "George", contact_role: "owner", consent: true }) }), { ...base, GHL_TOKEN: "g", GHL_LOCATION_ID: "l" }, { waitUntil() {} });
+  const d = await r.json();
+  assert(d.ok && d.body.includes("https://studioflowandsystems.app/demo/gd-hair-studio") && !d.body.includes("/pack") && /homepage/i.test(d.body) && /^Your new homepage/.test(d.subject) && !/front desk/i.test(d.body), "Salon cards can draft the email with their demo website link (" + (d.error || d.subject) + ")");
+}
 console.log("salon-calls-v246 OK");
