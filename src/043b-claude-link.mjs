@@ -24,6 +24,7 @@ var CL_TOOLS = [
   { name: "command_today", description: "Today at a glance in this Command: approvals waiting, what the team did, the latest morning brief, the mission and goal, and the time zone it runs on. Start here.", inputSchema: { type: "object", properties: {} } },
   { name: "waiting_for_approval", description: "Everything waiting for the owner's yes: replies, messages, invoices, changes. Newest first.", inputSchema: { type: "object", properties: { limit: { type: "number", description: "Max items, default 25" } } } },
   { name: "recent_replies", description: "People who replied recently (prospects or customers), with what they said and the drafted response, newest first.", inputSchema: { type: "object", properties: { days: { type: "number", description: "How many days back, default 3" } } } },
+  { name: "outreach_numbers", description: "Studio only: is outreach actually going out? Cold emails, concept-ready emails and follow-ups sent this week, replies and booked calls, daily send limits for each address, and which offer and email style gets more replies.", inputSchema: { type: "object", properties: {} } },
   { name: "todays_calls", description: "Today's call list, warmest first, with what to say and links to their concept, pack or report.", inputSchema: { type: "object", properties: {} } },
   { name: "recent_reports", description: "The team's latest reports (briefings, shifts, reviews). Titles and short previews; use read_report for one in full.", inputSchema: { type: "object", properties: { limit: { type: "number" }, department: { type: "string" } } } },
   { name: "read_report", description: "One report in full, by id from recent_reports.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
@@ -51,6 +52,14 @@ async function clTool(env, name, a) {
       const rows = await select(env, "team_reports", "subkind=eq.reply_watch&created_at=gte." + encodeURIComponent(clIso(24 * d)) + "&select=id,title,body,created_at&order=created_at.desc&limit=20").catch(() => []);
       const inbox = await select(env, "team_actions", "type=in.(support_reply,inbox_reply,reply_email,send_sms)&created_at=gte." + encodeURIComponent(clIso(24 * d)) + "&select=id,type,title,status,reason,created_at&order=created_at.desc&limit=30").catch(() => []);
       return { prospect_replies: rows.map((r) => ({ id: r.id, title: r.title, at: r.created_at, detail: String(r.body || "").slice(0, 2500) })), inbox_drafts: inbox.map((r) => ({ ...r, reason: String(r.reason || "").slice(0, 600) })) };
+    }
+    case "outreach_numbers": {
+      if (custom || typeof outScoreboard !== "function") return { note: CL_NOPE };
+      const sb = await outScoreboard(env).catch((e) => ({ error: String(e?.message || e) }));
+      const lim = typeof outLimits179 === "function" ? await outLimits179(env).catch(() => null) : null;
+      const today = new Date(Date.now() - 864e5).toISOString();
+      const sent24 = await select(env, "team_actions", "type=in.(campaign_enrol,ghl_email,outreach_email)&status=eq.done&decided_at=gte." + encodeURIComponent(today) + "&select=type,params->>source&limit=1000").catch(() => []);
+      return { last_24h_sent: sent24.length, by_type_24h: sent24.reduce((o, r) => { const k = r.type + (r.source ? ":" + r.source : ""); o[k] = (o[k] || 0) + 1; return o; }, {}), limits: lim, week: sb.week, offers: sb.pitches, styles: sb.styles, replies: sb.replies, top_calls: (sb.calls || []).slice(0, 5) };
     }
     case "todays_calls": {
       if (custom || typeof callSheetText !== "function") return { note: CL_NOPE };
@@ -101,12 +110,12 @@ async function claudeLink(request, env, url) {
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
       const custom = Boolean((await instGet(env).catch(() => null))?.custom);
-      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls"))) } };
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))) } };
     }
     if (method === "tools/call") {
       const name = String(q.params?.name || ""), args = q.params?.arguments || {};
       const custom280 = Boolean((await instGet(env).catch(() => null))?.custom);
-      if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+      if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
       let out; try { out = await clTool(env, name, args); } catch (e) { out = { error: String(e?.message || e).slice(0, 300) }; }
       return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out, null, 1).slice(0, 60000) }], isError: Boolean(out?.error) } };
     }

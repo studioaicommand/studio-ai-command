@@ -628,6 +628,7 @@ async function packReengage(env, { force = false } = {}) {
   if (inst.custom && !(inst.modules && inst.modules.outreach)) return { skipped: "client copy" };
   const st = (await secGet(env, "pack_reengage").catch(() => null)) || {};
   const bn = brisbaneNow();
+  const t0 = Date.now(); // v281 stay inside the hourly slot: stop at ~3.5 minutes and carry on next hour
   await packConceptSweep(env).catch(() => null);
   const dow = new Date(Date.now() + 10 * 36e5).getUTCDay();
   if (!force && (st.last_date === bn.date || bn.hour < 9 || bn.hour > 16 || dow === 0 || dow === 6)) return { skipped: "not due" };
@@ -635,10 +636,13 @@ async function packReengage(env, { force = false } = {}) {
   const cands = await packCandidates(env);
   const out = { built: [], drafted: [], call_list: [], skipped: [], waiting: 0 };
   let buildLeft = Math.min(ls.lean ? PACK_RE.build_lean : PACK_RE.build_per_day, await outSiteLeft(env).catch(() => 1));
-  let draftLeft = PACK_RE.drafts_per_day;
+  const part = st.partial && st.partial.date === bn.date ? st.partial : { drafted: 0, built: 0 };
+  buildLeft = Math.max(0, buildLeft - (part.built || 0));
+  let draftLeft = Math.max(0, PACK_RE.drafts_per_day - (part.drafted || 0));
   const origin = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
   for (const { d, p } of cands) {
     if (draftLeft <= 0 && buildLeft <= 0) break;
+    if (Date.now() - t0 > 210000) { out.more = true; break; }
     const lr = p.leak_report && typeof p.leak_report === "object" ? p.leak_report : {};
     const lastTouch = Date.parse(p.enrolled_at || lr.no_answer_email?.at || 0) || 0;
     if (Date.now() - lastTouch < PACK_RE.quiet_days * 864e5) { out.skipped.push(p.business_name + " (contacted in the last " + PACK_RE.quiet_days + " days)"); continue; }
@@ -647,6 +651,7 @@ async function packReengage(env, { force = false } = {}) {
     const warm = (d.views || 0) > 0 || (d.chats || 0) > 0 || (+p.score || 0) >= 8;
     if (!(w && w.spec) && p.website && warm) {
       if (buildLeft <= 0) { out.waiting++; continue; }
+      if (Date.now() - t0 > 100000) { out.more = true; break; } // a concept build can take minutes: only start one early in the slot
       try { await wsdBuild(env, { website: p.website, name: p.business_name, vertical: p.vertical || d.vertical, area: p.location, reuse: { demo: { token: d.token, kb: d.kb, quality: d.quality } } }); buildLeft--; out.built.push(p.business_name); w = await wsdGet(env, d.token).catch(() => null); }
       catch (e) { out.skipped.push(p.business_name + " (homepage concept failed: " + String(e.message).slice(0, 80) + ")"); continue; }
     }
@@ -683,7 +688,7 @@ async function packReengage(env, { force = false } = {}) {
     draftLeft--;
     await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { leak_report: { ...lr, pack_reengage: mark }, updated_at: new Date().toISOString() }).catch(() => {});
   }
-  await secPut(env, "pack_reengage", { last_date: bn.date, last: out, at: new Date().toISOString() }).catch(() => {});
+  await secPut(env, "pack_reengage", { last_date: out.more ? (st.last_date || null) : bn.date, partial: { date: bn.date, drafted: (part.drafted || 0) + out.drafted.length + out.call_list.length, built: (part.built || 0) + out.built.length }, last: out, at: new Date().toISOString() }).catch(() => {});
   if (out.built.length || out.drafted.length || out.call_list.length) await notify(env, "\u{1F4E6} <b>Today's Growth Pack emails</b>" + (out.drafted.length ? " (" + out.drafted.length + ")" : "") + "\n" + [(out.emails || []).map((e, i) => (i + 1) + ". <b>" + vcEsc(e.name) + "</b>: " + vcEsc(e.subject) + (e.first ? "\n   <i>" + vcEsc(String(e.first).slice(0, 120)) + "</i>" : "")).join("\n"), out.built.length ? "\nHomepage concepts added: " + out.built.join(", ") : "", out.call_list.length ? "Back on your call list with a Growth Pack opener: " + out.call_list.join(", ") : "", out.waiting ? out.waiting + " more queued for the coming days" : "", out.drafted.length ? "\nTap Approve all to send them now (your daily email limit still applies). To change one first, open Approvals in Command." : ""].filter(Boolean).join("\n"), out.drafted.length ? { buttons: [[{ text: "\u2705 Approve all " + out.drafted.length, callback_data: "pa:1" }]] } : {}).catch(() => {});
   return { ok: true, candidates: cands.length, ...out };
 }
