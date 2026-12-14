@@ -19,7 +19,8 @@ async function execute(env, type, p) {
       // v192 never send an empty message or one with no one to send it to
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.body || "").trim()) throw new Error("This email is empty, so nothing was sent. Add the words with Change it, then approve.");
-      return sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN }));
+      { const hold = await prospectMailHold(env, { contactId: p.contact_id, prospectId: p.prospect_id }); if (hold) throw new Error("Not sent: " + hold); }
+      { const r = await sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN })); await prospectMailSent(env, { contactId: p.contact_id, prospectId: p.prospect_id }); return r; }
     case "ghl_sms":
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.message || "").trim()) throw new Error("This text is empty, so nothing was sent. Add the words with Change it, then approve.");
@@ -33,6 +34,7 @@ async function execute(env, type, p) {
         if (!inv || inv.status !== "open") throw new Error("That invoice has been paid or closed, so nothing was sent.");
         return sendEmail(env, p.contact_id, p.subject || "About your invoice", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message", cta: { ...(p.cta || {}), url: inv.hosted_invoice_url || p.cta?.url } }));
       }
+      if (p.send_type === "Email") { const hold = await prospectMailHold(env, { contactId: p.contact_id }); if (hold) throw new Error("Not sent: " + hold); }
       if (p.send_type === "Email") return sendEmail(env, p.contact_id, p.subject || "Following up from Studio Flow & Systems", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "followup" }));
       return req(env, "POST", "/conversations/messages", { type: p.send_type || "SMS", contactId: p.contact_id, message: String(p.message).slice(0, 1600) }, "2021-04-15");
     }
@@ -111,8 +113,11 @@ async function execute(env, type, p) {
       const [row] = await insert(env, "team_memory", [{ fact: String(p.rule).slice(0, 1e3), category: "rule", department: "owner" }]);
       return { ok: true, memory_id: row?.id, note: "Every agent now follows this rule." };
     }
-    case "campaign_enrol":
+    case "campaign_enrol": {
+      const hold = await prospectMailHold(env, { email: p.email, prospectId: p.prospect_id, contactId: p.contact_id }); // v284 one email a day
+      if (hold) throw new Error("Not enrolled: " + hold);
       return enrolInCampaign(env, await getSettings(env), p);
+    }
     case "outreach_email": {
       const email = String(p.email || "").trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Invalid email address.");
@@ -125,6 +130,7 @@ async function execute(env, type, p) {
         const blocked = ["hold-do-not-send", "outreach-replied", "outreach-booked", "outreach-opted-out"].filter((t) => tags.includes(t));
         if (blocked.length || existing.dnd || existing.dndSettings?.Email?.status === "active") throw new Error("Not sent: this contact is suppressed (" + (blocked.join(", ") || "Email DND") + ").");
       }
+      { const hold = await prospectMailHold(env, { email, prospectId: p.prospect_id }); if (hold) throw new Error("Not sent: " + hold); }
       const created = await upsertFields(env, { email, firstName: p.contact_name || void 0, companyName: p.business_name || void 0, source: "Studio AI outreach" });
       const contactId2 = created?.id || existing?.id;
       if (!contactId2) throw new Error("Couldn't create the contact in GHL.");
@@ -787,4 +793,22 @@ function trim(r) {
     return {};
   }
 }
-
+// v284 One email a day to a prospect, across EVERY outreach stream (campaign Email 01, the re-approach,
+// "concept ready", its follow-up, demo-watcher follow-ups, call follow-ups). Returns "" when it's fine to send, or the
+// reason it isn't. Replies to someone who wrote back, and a demo they asked for on a call, are never held back.
+async function prospectMailHold(env, { contactId, email, prospectId } = {}) {
+  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(String(email).toLowerCase()) : "";
+  if (!q) return "";
+  const [p] = await select(env, "agent_prospects", q + "&select=id,business_name,status,enrolled_at,leak_report&limit=1").catch(() => []);
+  if (!p || ["replied", "won"].includes(p.status)) return "";
+  const lr = p.leak_report || {};
+  const last = Math.max(Date.parse(lr.last_mail_at || 0) || 0, Date.parse(p.enrolled_at || 0) || 0);
+  if (last && Date.now() - last < 20 * 36e5) return (p.business_name || "This business") + " already got an email from us in the last 20 hours. One email a day, so this waits until tomorrow.";
+  return "";
+}
+async function prospectMailSent(env, { contactId, email, prospectId } = {}) {
+  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(String(email).toLowerCase()) : "";
+  if (!q) return;
+  const [p] = await select(env, "agent_prospects", q + "&select=id,leak_report&limit=1").catch(() => []);
+  if (p) await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { leak_report: { ...(p.leak_report || {}), last_mail_at: new Date().toISOString() } }).catch(() => {});
+}

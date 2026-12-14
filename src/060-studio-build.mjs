@@ -251,8 +251,10 @@ async function sbSendFollowup(env, row) {
   const st = (await secGet(env, k).catch(() => null)) || {};
   if (st.day === day && (st.n || 0) >= 15) return { ...row, status: "pending", held: true };
   const p = row.params || {};
+  if (await prospectMailHold(env, { contactId: p.contact_id, prospectId: p.prospect_id, email: p.email })) return { ...row, status: "pending", held: true, mailed_today: true }; // v284 one email a day
   await sendEmailFrom(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN, cold: true }), SB_FROM);
   await secPut(env, k, { day, n: (st.day === day ? st.n || 0 : 0) + 1 });
+  await prospectMailSent(env, { contactId: p.contact_id, prospectId: p.prospect_id, email: p.email });
   await update(env, "team_actions", "id=eq." + encodeURIComponent(row.id), { status: "done", result: { sent_at: new Date().toISOString(), auto: true, from: SB_FROM } }).catch(() => {});
   await audit(env, { actor: "Studio AI Command", action: "concept_email_auto", target_type: "prospect", target_id: p.prospect_id || "", summary: "Sent \u201Cyour concept is ready\u201D to " + (p.email || "") }).catch(() => {});
   return { ...row, status: "done" };
@@ -264,7 +266,7 @@ async function sbSendHeld(env) {
     if (!r.params || !["studio_followup", "studio_cold", "studio_fup"].includes(r.params.source) || !r.params.auto) continue;
     if (Date.now() - Date.parse(r.created_at || 0) > 3 * 864e5) { await update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { status: "rejected", result: { reason: "Too old to send automatically." } }).catch(() => {}); continue; }
     const out = await sbSendFollowup(env, r).catch(() => null);
-    if (out && out.status === "done") n++; else break;
+    if (out && out.status === "done") n++; else if (out && out.mailed_today) continue; else break;
   }
   return n;
 }
