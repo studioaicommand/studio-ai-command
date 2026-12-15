@@ -11,6 +11,32 @@ Effort: small / medium / large. Value: low / medium / high. Ideas that made the 
 - Weave: 14 Dec 2026
 - Jobber: 14 Dec 2026
 - Smith.ai: 14 Dec 2026
+- Housecall Pro: 16 Dec 2026
+- Fresha: 16 Dec 2026
+- Cliniko: 16 Dec 2026
+
+## 16 Dec 2026
+
+### New this week
+- **HighLevel Managed Agents (15 Dec): Ask AI integration, document search, better testing.** https://highlevel.canny.io/changelog/introducing-managed-agents-integration-with-ask-ai , https://highlevel.canny.io/changelog/managed-agents-smarter-document-understanding-with-vector-search . For clients: GHL's own AI agents can now read uploaded documents. Worth watching in case clients compare it with Command; nothing to build. Effort small, Value low.
+- **HighLevel Meeting Room auto record and transcribe (14 Dec).** https://highlevel.canny.io/changelog/meeting-room-auto-record-transcribe-more . For clients who meet customers online, notes could later feed Command. Value low.
+- **HighLevel Company field for contacts (14 Dec).** https://highlevel.canny.io/changelog/company-field-for-contacts-dropdown-with-search . Value low.
+- **Cloudflare Workers AI: DeepSeek V4.1 Flash (14 Dec); Search for Agents by API (11 Dec).** https://developers.cloudflare.com/changelog/post/2026-12-14-deepseek-v4.1-flash-1214-workers-ai/ , https://developers.cloudflare.com/changelog/post/2026-12-11-search-for-agents-api/ . For Studio: another cheap model to try for short jobs (inbox screening) before Claude. Effort small, Value low.
+- Nothing new found for ElevenLabs (last 7 Dec), Telegram Bot API, OpenAI realtime, Stripe, Supabase, Meta messaging, Google review APIs or Australian rules (the 10 Dec AI privacy rule is already covered). Claude release notes page couldn't be read again.
+
+### Competitors
+**Housecall Pro** (trades; Capterra 4.7, 2,752 reviews; Trustpilot 2.9, 700). Loved: easy scheduling, quick invoicing and payment, cheaper than rivals. Complaints: "way too much AI" in support, layout changes break workflows, most features cost extra, glitchy phones. Pricing: US$59-299/month annual; AI call answering (CSR AI) is a quote-only add-on. Premium: CSR AI answers calls and books jobs day and night; Analyst AI answers "how's revenue this month?"; AI drafts review responses. Sources: https://www.capterra.com/p/140363/Housecall-Pro/reviews/ , https://help.housecallpro.com/en/articles/9311875-ai-team-overview , https://www.housecallpro.com/features/ai-team/
+**Fresha** (salons/spas; Capterra 4.8, 1,464). Loved: easy and good-looking, cheap. Complaints: surprise fees and charges, no phone support, weak reports. Pricing: US$19.95/month solo or US$14.95 per staff; 20% fee on marketplace new clients; AI calls add-on US$99.95/location. Premium: AI scheduling that moves "any staff" bookings to free a requested stylist; off-peak and last-minute pricing to fill gaps. Sources: https://www.capterra.com/p/142138/Shedul-com/reviews/ , https://glossgenius.com/blog/fresha-pricing , https://www.fresha.com/blog/fresha-ai-powered-intelligent-scheduling-beauty-wellness
+**Cliniko** (Australian allied health; Capterra AU 4.7, 24). Loved: very easy, great human support, flat price per practitioner. Complaints: thin reports, no task list, SMS costs extra, an occasional reminder not sent. Pricing: US$45-395/month by practitioners, SMS about 10c each. Premium: several reminders before and follow-up messages after an appointment for no-shows and people who haven't rebooked; forms that update the patient record. Says no to AI ("rarely lives up to what it promises"). Sources: https://www.capterra.com.au/software/180878/cliniko , https://www.cliniko.com/blog/news/2025-in-review/ , https://pabau.com/blog/cliniko-pricing/
+
+Lessons for Command: no surprise fees or hidden add-on prices; owners still want a human (Ty) behind the AI; don't keep moving screens around.
+
+### Ideas from this run
+1. **Rebook a client's missed and cancelled appointments** (Cliniko follow-ups). Command's no-show rebooker only runs for Studio's own sales calls; clients' customers who no-show or cancel get nothing. Command drafts a kind rebook text with two real free times for approval. Effort small, Value high. → build list.
+2. **Fill a freed spot** (Fresha gap-filling). A cancellation in the next 72 hours triggers a "spot just opened" text to up to 5 likely takers (waitlist tag, asked for an earlier time, regulars), for approval. Effort medium, Value high. → build list.
+3. **"Due for your next visit" nudges** (Cliniko). Per-service normal gap; customers past it with nothing booked get one friendly nudge. Covers the weeks before win-back's 3 months. Effort medium, Value high. → build list.
+4. Off-peak or last-minute price for empty slots (Fresha). Needs the owner's pricing decision per client. Effort medium, Value medium. Later.
+5. "Ask your numbers" (Housecall Pro Analyst AI). Command chat already answers this from GHL and Stripe; nothing new.
 
 ## 14 Dec 2026
 
