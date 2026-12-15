@@ -6,8 +6,12 @@ const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }] };
 let seq = 0;
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict", "or"].includes(k)).every(([k, v]) => { const m = v.match(/^(eq|gte|lte|lt|gt|like|neq|in|is)\.(.*)$/); if (!m) return true; const val = String(r[k] ?? ""); if (m[1] === "like") return new RegExp("^" + m[2].replace(/\*/g, ".*") + "$").test(val); if (m[1] === "neq") return val !== m[2]; if (m[1] === "in") return m[2].replace(/^\(|\)$/g, "").split(",").includes(val); if (m[1] === "is") return m[2] === "null" ? r[k] == null : true; if (m[1] === "eq") return val === m[2]; if (m[1] === "gte") return val >= m[2]; if (m[1] === "lte") return val <= m[2]; if (m[1] === "lt") return val < m[2]; return val > m[2]; });
 const realFetch = globalThis.fetch;
+// v286 a test can slow or fail one call (return a Response to answer it, or nothing to carry on) without re-wrapping
+// fetch, which loops under schema/strict.mjs.
+export const hooks = { before: null };
 export function installMocks() {
   globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = (init.method || "GET").toUpperCase(); let body; try { body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch {}
+    if (hooks.before) { const hr = await hooks.before(u, m, init); if (hr) return hr; }
     if (u.startsWith("http://127.0.0.1") || u.startsWith("http://localhost")) return realFetch(u, init);
     if (u.includes("sb-academy.test")) { const [path, qs = ""] = u.split("/rest/v1/")[1].split("?"); const t = DB[path] || (DB[path] = []); const qq = decodeURIComponent(qs);
       if (m === "GET" || m === "HEAD") return Response.json(t.filter((r) => match(r, qq)));

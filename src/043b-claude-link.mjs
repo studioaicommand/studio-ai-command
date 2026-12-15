@@ -5,17 +5,36 @@
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+var CL_SAVE_FAIL = "Couldn't save that just now (the database didn't answer). Nothing changed. Try again in a minute.";
+// v286 (R19) secPut swallows a failed write; turning the link off or replacing it must know whether it stuck.
+async function clPut(env, value) {
+  const s = secSb(env);
+  if (!s.url || !s.key) return false;
+  const r = await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key: "claude_link", value }]) })).catch(() => null);
+  return Boolean(r && r.ok);
+}
 async function clGet(env) { return (await secGet(env, "claude_link").catch(() => null)) || null; }
 async function clCreate(env, origin) {
   const raw = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
-  await secPut(env, "claude_link", { hash: await clHash(raw), created_at: new Date().toISOString(), last_used: null, calls: 0 });
+  // v286 (R19) a checked write: if the new link wasn't saved, say so and show no URL (the old link is still the live one)
+  if (!(await clPut(env, { hash: await clHash(raw), created_at: new Date().toISOString() }))) return { ok: false, error: CL_SAVE_FAIL + " The old link (if any) still works." };
   return { ok: true, url: String(origin).replace(/\/$/, "") + "/mcp/" + raw, note: "Copy this now. It is shown once. Add it in Claude: Settings › Connectors › Add custom connector." };
 }
 async function clRoute(p, m, body, env, url) {
   if (p !== "/claude-link") return null;
-  if (m === "GET") { const c = await clGet(env); return new Response(JSON.stringify({ ok: true, on: Boolean(c?.hash), created_at: c?.created_at || null, last_used: c?.last_used || null, calls: c?.calls || 0 }), { headers: { "content-type": "application/json" } }); }
-  if (m === "POST") return new Response(JSON.stringify(await clCreate(env, url.origin)), { headers: { "content-type": "application/json" } });
-  if (m === "DELETE") { await secPut(env, "claude_link", { hash: null, off_at: new Date().toISOString() }); return new Response(JSON.stringify({ ok: true, on: false }), { headers: { "content-type": "application/json" } }); }
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (m === "GET") {
+    const c = await clGet(env);
+    // v286 (Q1) use counts live in their own record, and only count for the link that is on now
+    const u = c?.hash ? (await secGet(env, "claude_link_use").catch(() => null)) : null;
+    const mine = u && u.hash === c.hash;
+    return J({ ok: true, on: Boolean(c?.hash), created_at: c?.created_at || null, last_used: (mine && u.last_used) || c?.last_used || null, calls: (mine && u.calls) || c?.calls || 0 });
+  }
+  if (m === "POST") { const r = await clCreate(env, url.origin); return J(r, r.ok ? 200 : 503); }
+  if (m === "DELETE") {
+    if (!(await clPut(env, { hash: null, off_at: new Date().toISOString() }))) { const c = await clGet(env); return J({ ok: false, on: Boolean(c?.hash), error: CL_SAVE_FAIL + " The link is still on." }, 503); }
+    return J({ ok: true, on: false });
+  }
   return null;
 }
 var clIso = (h) => new Date(Date.now() - h * 3600e3).toISOString();
@@ -123,7 +142,10 @@ async function claudeLink(request, env, url) {
     return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
   };
   const res = Array.isArray(msg) ? (await Promise.all(msg.map(one))).filter(Boolean) : await one(msg);
-  secPut(env, "claude_link", { ...c, last_used: new Date().toISOString(), calls: (c.calls || 0) + 1 }).catch(() => {});
+  // v286 (Q1) never write claude_link back from a call: a call in flight when the owner turns the link off (or makes a new
+  // one) used to restore the old hash. Use counts go in their own record, tagged with the hash they belong to.
+  const u = (await secGet(env, "claude_link_use").catch(() => null)) || {};
+  secPut(env, "claude_link_use", { hash: c.hash, last_used: new Date().toISOString(), calls: (u.hash === c.hash ? +u.calls || 0 : 0) + 1 }).catch(() => {});
   if (!res || (Array.isArray(res) && !res.length)) return new Response(null, { status: 202, headers: cors });
   return new Response(JSON.stringify(res), { headers: { ...cors, "content-type": "application/json" } });
 }
