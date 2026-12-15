@@ -56,7 +56,8 @@ async function clTool(env, name, a) {
     case "outreach_numbers": {
       if (custom || typeof outScoreboard !== "function") return { note: CL_NOPE };
       const sb = await outScoreboard(env).catch((e) => ({ error: String(e?.message || e) }));
-      const lim = typeof outLimits179 === "function" ? await outLimits179(env).catch(() => null) : null;
+      // v285 the real daily limits (outLimits179 is a one-time setter, so this used to come back empty)
+      const lim = await clOutLimits(env).catch(() => null);
       const today = new Date(Date.now() - 864e5).toISOString();
       const sent24 = await select(env, "team_actions", "type=in.(campaign_enrol,ghl_email,outreach_email)&status=eq.done&decided_at=gte." + encodeURIComponent(today) + "&select=type,params->>source&limit=1000").catch(() => []);
       return { last_24h_sent: sent24.length, by_type_24h: sent24.reduce((o, r) => { const k = r.type + (r.source ? ":" + r.source : ""); o[k] = (o[k] || 0) + 1; return o; }, {}), limits: lim, week: sb.week, offers: sb.pitches, styles: sb.styles, replies: sb.replies, top_calls: (sb.calls || []).slice(0, 5) };
@@ -125,4 +126,13 @@ async function claudeLink(request, env, url) {
   secPut(env, "claude_link", { ...c, last_used: new Date().toISOString(), calls: (c.calls || 0) + 1 }).catch(() => {});
   if (!res || (Array.isArray(res) && !res.length)) return new Response(null, { status: 202, headers: cors });
   return new Response(JSON.stringify(res), { headers: { ...cors, "content-type": "application/json" } });
+}
+
+// v285 outreach_numbers shows each sending address and how many it may send a day, plus the cap on new cold emails.
+async function clOutLimits(env) {
+  if (typeof sendingPlan !== "function") return null;
+  const st = (await getSettings(env).catch(() => null)) || {};
+  const plan = sendingPlan(st.campaign || {});
+  const cap = typeof enrolCap === "function" ? await enrolCap(env, st.campaign || {}).catch(() => null) : null;
+  return { new_cold_emails_per_day: cap, per_address: plan.domains.map((d) => ({ address: d, per_day: plan.per })), total_per_day: plan.total };
 }

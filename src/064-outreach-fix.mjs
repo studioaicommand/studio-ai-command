@@ -129,7 +129,9 @@ async function outFixRoute(p, m, body, env) {
 async function outFixTick(env) {
   const lim = await outLimits179(env).catch(() => null);
   await outPitch221(env).catch(() => null);
-  const rr = await outRecheckReplies(env).catch(() => null);
+  let rr = await outRecheckReplies(env).catch(() => null);
+  // v285 once more with the wider auto-reply check (bulk "we have received a number of enquiries" notices)
+  if (rr === CRON_NOT_DUE) rr = await outRecheckReplies(env, { key: "reply_recheck_v285" }).catch(() => null);
   const a = await outRepair(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   const b = await sbFollowTick(env).catch(() => 0);
   if (a === CRON_NOT_DUE && !b && lim === CRON_NOT_DUE && rr === CRON_NOT_DUE) return CRON_NOT_DUE;
@@ -137,8 +139,8 @@ async function outFixTick(env) {
 }
 // v179 Past "replies" are re-checked once: if everything a business sent back was automatic (out of office, a bounce,
 // "we got your message", a holiday closure), they go back to "sent", lose the replied tag and land on the call list.
-async function outRecheckReplies(env, { max = 20 } = {}) {
-  const k = "reply_recheck_v179";
+async function outRecheckReplies(env, { max = 20, key = "reply_recheck_v179" } = {}) {
+  const k = key;
   const st = (await secGet(env, k).catch(() => null)) || {};
   if (st.finished) return CRON_NOT_DUE;
   const doneIds = new Set(st.ids || []);
@@ -203,7 +205,9 @@ async function outCallPoints(env, names) {
     const gap = ah && ah.finding ? ah.finding : (Array.isArray(lr.top) && lr.top[0] && lr.top[0].finding) || p.leak || "";
     if (gap && !/^no clea/i.test(gap)) pts.push("The gap: " + String(gap).replace(/\s+/g, " ").slice(0, 220) + (/[.!?]$/.test(gap) ? "" : "."));
     const d = (D || []).find((x) => x.business_name === p.business_name);
-    if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
+    // v285 someone who wrote back is never told "haven't replied yet": Ty opens with their reply
+    if (p.status === "replied") pts.push("They wrote back to your email. Open with: \"Thanks for getting back to me. I wanted to follow up properly by phone.\"");
+    else if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
     else if (p.status === "sent" || p.email) pts.push("They've had an email from you but haven't replied yet. \"I sent you a short note last week, just following up in person.\"");
     // v228 the ask matches the offer they were emailed
     const lost = lr.pitch === "revenue_recovery";
