@@ -46,7 +46,10 @@ function ghlRetryDelay(res, attempt) {
 }
 async function req(env, method, path, body, version = "2021-07-28") {
   body = tyStrip(body);
-  if (path === "/conversations/messages" && body && typeof body === "object" && typeof instGet === "function") { const i128 = await instGet(env).catch(() => null); if (i128 && i128.custom) { body = { ...body }; for (const k of ["subject", "html", "message"]) if (typeof body[k] === "string") body[k] = instRewriteOut(body[k], i128); } }
+  if (path === "/conversations/messages" && body && typeof body === "object" && typeof instGet === "function") { const i128 = await instGet(env).catch(() => null);
+    // v299 (R23d) a client copy whose profile can't be read right now never sends Studio's names: hold the message
+    if ((!i128 || i128.unread) && !(typeof sfStudioHost === "function" && sfStudioHost(env)) && ["subject", "html", "message"].some((k) => typeof body[k] === "string" && /Studio Flow|Studio AI|\bTy\b/.test(body[k]))) throw new Error("Not sent: Command couldn't read this business's profile just now, so the message could have gone out with the wrong business name. Try again in a minute.");
+    if (i128 && i128.custom) { body = { ...body }; for (const k of ["subject", "html", "message"]) if (typeof body[k] === "string") body[k] = instRewriteOut(body[k], i128); } }
   const where = path.split("?")[0];
   const read = method === "GET" || (method === "POST" && /^\/contacts\/search(\/|$)/.test(where));
   const key = String(env.GHL_LOCATION_ID || "") + "|" + String(env.GHL_TOKEN || "").slice(-6);

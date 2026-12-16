@@ -520,7 +520,14 @@ function tzValid(tz) {
 }
 async function instGet(env, fresh) {
   if (!fresh && INST_CACHE.v && Date.now() - INST_CACHE.at < 30e3) return INST_CACHE.v;
-  const raw = (await secGet(env, "instance").catch(() => null)) || (env.FLEET_TOKEN && !sfStudioHost(env) ? {} : null);
+  // v299 (red team R23d) a failed read never stands in for "no profile": away from Studio's own address it keeps the last
+  // known profile (and caches nothing), and with none known the answer is marked unread so a message naming Studio is held.
+  const rd = await secGetStrict(env, "instance").catch(() => ({ ok: false, value: null }));
+  if (!rd.ok && !sfStudioHost(env)) {
+    if (INST_LAST && (INST_LAST.custom || !env.FLEET_TOKEN)) return INST_LAST;
+  }
+  const unread = !rd.ok && !sfStudioHost(env) && !env.FLEET_TOKEN;
+  const raw = (rd.ok ? rd.value : null) || (env.FLEET_TOKEN && !sfStudioHost(env) ? {} : null);
   // v182 fail closed: a copy with a fleet link is always a client copy, even if the profile read fails
   const custom = !!(raw && raw.business_name && !raw.is_studio) || (!!env.FLEET_TOKEN && !sfStudioHost(env));
   const mods = {};
@@ -543,6 +550,7 @@ async function instGet(env, fresh) {
     modules: mods,
     updated: raw?.updated || null
   };
+  if (unread) return { ...v, unread: true }; // v299 never cached or remembered as the brand
   INST_CACHE = { at: Date.now(), v };
   INST_LAST = v; // v156 kept even when the cache is cleared, so emails always use the right brand
   return v;
