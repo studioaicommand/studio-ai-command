@@ -248,6 +248,8 @@ async function voiceLiveStart(env, res, model, o = {}) {
     await voiceCallSave(env, key, { id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
     // tidy: records of calls that never said goodbye (closed tab) are dropped after 3 hours
     await remove(env, "team_settings", "key=like." + encodeURIComponent(key + ":rtc_") + "*&updated_at=lt." + encodeURIComponent(new Date(Date.now() - 3 * 36e5).toISOString())).catch(() => {});
+    // v290 every new call also ends and bills this scope's calls that ran past their limit without the app ticking
+    await voiceSweep(env, { key }).catch(() => {});
     return id;
   } catch (e) { console.error("voice live start:", String(e && e.message).slice(0, 120)); return null; }
 }
@@ -283,6 +285,50 @@ async function voiceLiveTick(env, id, end, o = {}) {
   else if (done) await remove(env, "team_settings", "key=eq." + encodeURIComponent(voiceRowKey(key, id))).catch(() => {});
   else await voiceCallSave(env, key, c).catch(() => {});
   return { ok: true, minutes: Math.round(mins * 10) / 10, seconds: Math.round(mins * 60), stop: stop || null };
+}
+// v290 (red team R12, R18) The server hangs up and bills every live call itself, whatever the browser does. A call
+// whose app never ticks (a script, a closed laptop, a phone with timers paused) used to run on unbilled and unended.
+// voiceSweep reads every remembered call (Command's own voice_live and each website receptionist's voice_live_w_<id>,
+// per-call rows and the old one-list rows), and any call past its limit (Command 16 minutes, a website receptionist
+// 5.5) or any call at all once the hard monthly AI limit is on is billed its real minutes (capped at the limit, less
+// what's booked) and hung up at OpenAI. It runs in the hourly job and on every new call start (that caller's scope
+// only). A hang-up OpenAI doesn't confirm keeps the call (billed) so the next sweep tries again, never billing twice.
+function voiceScopeOpts(env, scope) {
+  return scope === VOICE_LIVE_KEY
+    ? { maxMin: voiceNum(env.VOICE_CALL_MAX_MIN, 16), stage: "voice" }
+    : { maxMin: (typeof CLIENT_VOICE_MAX_SECONDS === "number" ? CLIENT_VOICE_MAX_SECONDS + 30 : 330) / 60, stage: "receptionist" };
+}
+async function voiceSweep(env, o = {}) {
+  const only = o.key || null;
+  const rows = await select(env, "team_settings", "key=like." + encodeURIComponent((only || VOICE_LIVE_KEY) + "*") + "&select=key,value&limit=1000");
+  globalThis.__sfHardStop = null;
+  const hard = await meterHardStop().catch(() => false);
+  const rate = voiceNum(env.REALTIME_COST_USD_PER_MIN, 0.1);
+  const out = { live: 0, ended: 0, billed_usd: 0, hangup_failed: 0 };
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const m = String((row && row.key) || "").match(/^(voice_live(?:_w_[A-Za-z0-9-]{1,60})?)(?::(rtc_[A-Za-z0-9_-]{4,100}))?$/);
+    if (!m || (only && m[1] !== only)) continue;
+    const scope = m[1], perCall = !!m[2], { maxMin, stage } = voiceScopeOpts(env, scope);
+    const calls = row.value && Array.isArray(row.value.calls) ? row.value.calls : [];
+    let changed = false;
+    const keep = [];
+    for (const c of calls) {
+      if (!c || typeof c.id !== "string" || !/^rtc_[A-Za-z0-9_-]{4,100}$/.test(c.id) || !Number.isFinite(+c.at) || (perCall && c.id !== m[2])) continue;
+      out.live++;
+      const ran = (Date.now() - +c.at) / 6e4;
+      if (!hard && ran < maxMin) { keep.push(c); continue; }
+      const owed = Math.round(Math.min(maxMin, Math.max(0, ran)) * rate * 1e4) / 1e4, extra = Math.round((owed - (+c.billed || 0)) * 1e4) / 1e4;
+      if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model || "gpt-realtime", usd: extra, stage }); } catch {} c.billed = owed; out.billed_usd = Math.round((out.billed_usd + extra) * 1e4) / 1e4; changed = true; }
+      if (await voiceHangup(env, c.id)) { out.ended++; changed = true; }
+      else { out.hangup_failed++; keep.push(c); }
+    }
+    if (!changed) continue;
+    if (perCall) {
+      if (keep.length) await voiceCallSave(env, scope, keep[0]).catch(() => {});
+      else await remove(env, "team_settings", "key=eq." + encodeURIComponent(row.key)).catch(() => {});
+    } else await voiceLiveSave(env, keep, scope).catch(() => {});
+  }
+  return out;
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {

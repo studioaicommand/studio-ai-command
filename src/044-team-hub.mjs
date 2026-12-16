@@ -198,6 +198,7 @@ async function teamScheduled(event, env) {
     ["Demo follow-ups", out(() => runDemoFollowups(e))],
     ["Reply watch", out(aiAny(() => checkReplies(e, runAgent)))],
     // 2. Guards and reports.
+    ["Voice calls", () => voiceSweep(e)], // v290 (R12, R18) hang up and bill live calls past their limit, whatever the browser says
     ["AI budget", () => aiBudgetCheck(e)],
     ["Fair use", () => fairUseCheck(e)],
     ["Free trial", () => trialTick(e)],
