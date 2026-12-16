@@ -82,7 +82,35 @@ async function meterDrain() {
   const fx = +(settings?.pricing?.usd_aud) > 0.5 ? +settings.pricing.usd_aud : 1.55;
   try {
     await insert(env, "team_usage", rows.map((r) => ({ department: r.dept, source: "meter:" + r.stage, model: r.model, calls: 1, input_tokens: r.inp || 0, output_tokens: r.out || 0, cache_write_tokens: (r.w5 || 0) + (r.w1 || 0), cache_read_tokens: r.hit || 0, web_searches: r.searches || 0, cost_usd: Math.round(r.usd * 1e6) / 1e6, cost_aud: Math.round(r.usd * fx * 1e6) / 1e6, prospects: 0, enrols: 0 })));
-  } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); }
+  } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); return; }
+  await meterLiveCheck(env).catch(() => {});
+}
+// v308 (red team R6c) the hard monthly AI limit flips as the money is spent, not only in the hourly check: after the
+// meter saves its rows, the month total is the hourly figure plus every usage row made since that figure was counted
+// (all isolates' rows, read from the database). At or past the limit the status is saved hard, this isolate stops at
+// once (others within a minute, meterHardStop) and the owner gets the same one note as the hourly check. Only a flip
+// to hard is ever saved (never a lower snapshot over a newer one); a failed read changes nothing. At most one check per
+// METER_LIVE_CHECK_MS (default 30s) per isolate. Copies with no hard limit this month (Studio's own) never flip.
+var METER_LIVE = { at: 0, busy: false };
+async function meterLiveCheck(env) {
+  if (!env || METER_LIVE.busy) return;
+  if (Date.now() - METER_LIVE.at < cfRate(env, "METER_LIVE_CHECK_MS", 3e4)) return;
+  METER_LIVE.busy = true; METER_LIVE.at = Date.now();
+  try {
+    const rows = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1");
+    const fu = Array.isArray(rows) && rows[0] && rows[0].value; const month = aiMonth();
+    if (!fu || fu.month !== month || fu.hard || !(+fu.hard_aud > 0)) return;
+    const since = Date.parse(fu.counted_to || fu.at || "");
+    if (!Number.isFinite(since)) return;
+    const t0 = new Date(Date.now() - 1e3).toISOString();
+    const extra = await fairUseSpend(env, new Date(since));
+    const total = Math.round(((+fu.spend_aud || 0) + extra) * 100) / 100;
+    if (total < +fu.hard_aud) return;
+    globalThis.__sfHardStop = { at: Date.now(), v: true };
+    const st = { ...fu, spend_aud: total, pct: fu.cap_aud ? Math.round(total / fu.cap_aud * 100) : null, paused: !!fu.cap_aud && total >= fu.cap_aud, hard: true, at: new Date().toISOString(), counted_to: t0, live: true };
+    await saveSetting(env, "fair_use_status", st);
+    await notify(env, await fairUseHardNote(env, month, total), { urgent: true, alert: true }).catch(() => {});
+  } finally { METER_LIVE.busy = false; }
 }
 // v226 Every Claude call has a time limit and one calm retry when Anthropic is overloaded (529).
 // A call that runs past AI_TIMEOUT_MS (default 120s) is stopped and answered with AI_SLOW_MSG instead of hanging;
