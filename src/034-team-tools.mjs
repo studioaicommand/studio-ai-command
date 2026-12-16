@@ -2383,6 +2383,7 @@ async function macLinkPublic(request, env) {
     const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     if (!tok || !cfg?.token_hash || (await linkHash(tok)) !== cfg.token_hash) return J({ ok: false, act: { kind: "finish" } }, 401);
     const body = await request.json().catch(() => ({}));
+    if (body && typeof body === "object") delete body.via;
     if (Date.now() - Date.parse(cfg.last_seen || 0) > 45e3) await saveSetting(env, "mac_link", { ...cfg, last_seen: new Date().toISOString() }).catch(() => {});
     return J({ ok: true, act: await browserStep(env, body) });
   }
@@ -2462,7 +2463,7 @@ async function browserStart(env, args) {
 }
 async function browserClaim(env) {
   const t = await browserGet(env);
-  if (!t || t.status !== "queued") return null;
+  if (!t || t.status !== "queued" || t.where === "cloud") return null;
   t.status = "running"; await browserSave(env, t);
   return { id: t.id, goal: t.goal, start_url: t.start_url, mode: t.mode || undefined };
 }
@@ -2478,7 +2479,7 @@ async function browserNeedsTy(env, t, why) {
     t.status = "needs_ty"; t.ask = String(why).slice(0, 400); t.ask_at = new Date().toISOString();
     t.steps.push({ n: t.steps.length + 1, desc: "Asked Ty: " + t.ask });
     await browserSave(env, t);
-    await notify(env, "\u{1F9ED} <b>Command needs you in the Command Chrome window</b>\n" + esc6(t.ask) + "\n\nDo that bit yourself on your Mac, then tap Continue in Command (Settings > Brand & features) or tell Studio AI “carry on”.", { urgent: true }).catch(() => {});
+    await notify(env, t.where === "cloud" ? "\u{1F9ED} <b>Command needs you in the cloud browser</b>\n" + esc6(t.ask) + "\n\nOpen Settings > Brand & features > Cloud browser, tap Open the live view, do that bit yourself, then tap Carry on." : "\u{1F9ED} <b>Command needs you in the Command Chrome window</b>\n" + esc6(t.ask) + "\n\nDo that bit yourself on your Mac, then tap Continue in Command (Settings > Brand & features) or tell Studio AI “carry on”.", { urgent: true }).catch(() => {});
   }
   return { kind: "wait", ms: 6000, quiet: true };
 }
@@ -2554,6 +2555,8 @@ async function warmSave(env, people, platform, scan) {
 async function browserStep(env, body) {
   const t = await browserGet(env);
   if (!t || t.id !== body.task_id || !["running", "waiting", "needs_ty"].includes(t.status) || t.mode === "pb") return { kind: "finish" };
+  // v323 a cloud browser task is only ever stepped by the cloud driver, and a Mac task only by the Mac
+  if ((t.where === "cloud") !== (body.via === "cloud")) return { kind: "finish" };
   if (body.fatal) return browserFinish(env, t, "failed", "It stopped: " + String(body.fatal).slice(0, 300));
   if (t.stop_requested) return browserFinish(env, t, "stopped", "Stopped on your say-so after " + t.steps.length + " steps.", false);
   const lastStep = t.steps[t.steps.length - 1];
@@ -2667,7 +2670,7 @@ async function browserStep(env, body) {
   if (a.kind === "finish") { t.steps.push({ n: t.steps.length + 1, desc: "Finished" }); return browserFinish(env, t, "done", a.summary || a.why); }
   if (a.kind === "ask_ty") return browserNeedsTy(env, t, a.summary || a.why);
   if (["click_xy", "type_focused", "new_tab", "switch_tab", "close_tab"].includes(a.kind)) {
-    const cl = await linkGet(env, "mac_link").catch(() => null);
+    const cl = t.where === "cloud" ? { agent: 99 } : await linkGet(env, "mac_link").catch(() => null);
     if (!(cl?.agent >= 3)) return browserNeedsTy(env, t, "Command Link needs a quick update to use tabs and click on page builders: Settings › Brand & features › Command Link › Unlink, then Set up on a Mac or Windows PC, and run the new line in Terminal.");
     if (a.kind === "new_tab") { try { const g = new URL(String(a.url)); if (!/^https?:$/.test(g.protocol)) throw 0; a.url = g.href; } catch { t.steps.push({ n: t.steps.length + 1, desc: "Bad address skipped", result: "skipped" }); await browserSave(env, t); return { kind: "wait", ms: 500 }; } }
     if (a.kind === "click_xy" && !(Number(a.x) >= 0 && Number(a.y) >= 0)) { t.steps.push({ n: t.steps.length + 1, desc: "Click by position without a position", result: "skipped" }); await browserSave(env, t); return { kind: "wait", ms: 300 }; }

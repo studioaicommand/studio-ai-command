@@ -3212,6 +3212,15 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   };
   queueMicrotask(() => { const B128 = VIEWS.brand; if (B128) VIEWS.brand = async (el) => { await B128(el); if (still('brand', el)) aiNoticeCard(el); }; });
   queueMicrotask(() => { const B55 = VIEWS.brand; if (B55) VIEWS.brand = async (el) => { await B55(el); if (still('brand', el)) setTimeout(() => browserCard(el), 400); }; });
+  // v323 (59b2a) the cloud browser task part of the card: what Command is doing, what it waits on, Carry on and Stop
+  const cbTaskHtml = (t) => {
+    const live = t && ['running', 'waiting', 'needs_ty'].includes(t.status);
+    const lab = { running: 'Working', waiting: 'Waiting for your approval', needs_ty: 'Needs you', done: 'Done', failed: 'Stopped (problem)', stopped: 'Stopped' };
+    return '<div style="margin-top:14px;border-top:1px solid rgba(255,255,255,.08);padding-top:12px"><b class="sm">Let Command do it here</b>' +
+      (t ? '<p class="sm" style="margin:6px 0">' + esc(lab[t.status] || t.status) + ': ' + esc(t.goal) + '</p>' + (t.ask ? '<p class="v55-warn">' + esc(t.ask) + '</p>' : '') + (t.result && !live ? '<p class="mu sm">' + esc(t.result) + '</p>' : '') + (t.recent && t.recent.length ? '<ul class="mu sm" style="margin:4px 0 8px 18px">' + t.recent.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') : '') +
+      (live ? '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" id="v323run">Carry on</button><button class="btn" id="v323stop">Stop</button></div>' :
+        '<p class="mu sm">Say what you want done. Command works the page itself; anything that sends, submits, pays or deletes comes to you as an Approve card first, and it never types passwords or codes.</p><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="lab" style="flex:2 1 260px">What to do<input class="in" id="v323g" placeholder="e.g. find the Leads workflow and tell me if it is on"></label><button class="btn" id="v323go">Do it in the cloud browser</button></div>') + '</div>';
+  };
   // v320 (59b1) Cloud browser card (Settings > Brand & features, under Browser tasks): GoHighLevel from the phone, Mac off
   const cloudCard = async (host) => {
     let d; try { d = await team('/cloud-browser'); } catch (e) { return; }
@@ -3222,9 +3231,14 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
         (!d.ready ? '<p class="v55-warn">' + esc(d.setup || 'Not set up yet.') + '</p>' :
           (d.on ? '<p class="sm"><span class="oc-dot on"></span>Open' + (d.page && d.page.host ? ': ' + esc(d.page.host) + (d.page.title ? ' · ' + esc(d.page.title) : '') : '') + '</p>' + (d.note ? '<p class="mu sm">' + esc(d.note) + '</p>' : '') +
             '<div class="row" style="gap:8px;flex-wrap:wrap">' + (d.live_url ? '<a class="btn pri" id="v320live" target="_blank" rel="noopener noreferrer" href="' + esc(d.live_url) + '">Open the live view</a>' : '') + '<button class="btn ghost" id="v320ref">Refresh</button><button class="btn" id="v320off">Close it</button></div>' : (d.note ? '<p class="mu sm">' + esc(d.note) + '</p>' : '')) +
-          '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px"><label class="lab" style="flex:2 1 260px">Page (optional)<input class="in" id="v320u" placeholder="GoHighLevel if empty"></label><button class="btn' + (d.on ? '' : ' pri') + '" id="v320go">' + (d.on ? 'Open another page' : 'Open in the cloud browser') + '</button></div>');
+          '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px"><label class="lab" style="flex:2 1 260px">Page (optional)<input class="in" id="v320u" placeholder="GoHighLevel if empty"></label><button class="btn' + (d.on ? '' : ' pri') + '" id="v320go">' + (d.on ? 'Open another page' : 'Open in the cloud browser') + '</button></div>') +
+        (d.ready ? cbTaskHtml(d.task) : '');
       const go = box.querySelector('#v320go'); if (go) go.onclick = async () => { go.disabled = true; go.textContent = 'Opening…'; let r; try { r = await team('/cloud-browser', { method: 'POST', body: { url: box.querySelector('#v320u').value.trim() } }); } catch (e) { go.disabled = false; draw(); return toast(e.message, 'bad'); } d = { ...d, ...r, ready: true }; draw(); toast('Open: tap Open the live view', 'ok'); };
       const rf = box.querySelector('#v320ref'); if (rf) rf.onclick = async () => { try { d = await team('/cloud-browser'); } catch (e) { return toast(e.message, 'bad'); } draw(); };
+      // v323 (59b2a) a browser task Command does itself in the cloud browser
+      const tgo = box.querySelector('#v323go'); if (tgo) tgo.onclick = async () => { const goal = box.querySelector('#v323g').value.trim(); if (goal.length < 6) return toast('Say what you want done', 'bad'); tgo.disabled = true; tgo.textContent = 'Working…'; let r; try { r = await team('/cloud-browser/task', { method: 'POST', body: { goal, start_url: box.querySelector('#v320u').value.trim() } }); } catch (e) { tgo.disabled = false; draw(); return toast(e.message, 'bad'); } d = { ...d, task: r.task, on: true }; draw(); };
+      const tru = box.querySelector('#v323run'); if (tru) tru.onclick = async () => { tru.disabled = true; tru.textContent = 'Working…'; let r; try { r = await team('/cloud-browser/task/run', { method: 'POST', body: {} }); } catch (e) { tru.disabled = false; draw(); return toast(e.message, 'bad'); } d = { ...d, task: r.task }; draw(); };
+      const tst = box.querySelector('#v323stop'); if (tst) tst.onclick = async () => { let r; try { r = await team('/cloud-browser/task', { method: 'DELETE' }); } catch (e) { return toast(e.message, 'bad'); } d = { ...d, task: r.task }; draw(); toast('Stopped', 'ok'); };
       const off = box.querySelector('#v320off'); if (off) off.onclick = async () => { try { await team('/cloud-browser', { method: 'DELETE' }); } catch (e) { return toast(e.message, 'bad'); } d = { ...d, on: false, live_url: null, page: null, note: '' }; draw(); toast('Closed', 'ok'); };
     };
     draw();

@@ -36,18 +36,19 @@ async function cbStatus(env) {
   const c = cbCfg(env);
   const rec = await secGetStrict(env, CB_KEY);
   if (!rec.ok) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now (the database didn't answer). Try again in a minute." } };
+  const task = cbTaskView(await browserGet(env).catch(() => null));
   const sid = cbSid(rec.value?.session_id);
-  if (!c || !sid) return { status: 200, body: { ok: true, ready: !!c, on: false, ...(c ? {} : { setup: CB_SETUP }) } };
+  if (!c || !sid) return { status: 200, body: { ok: true, ready: !!c, on: false, task, ...(c ? {} : { setup: CB_SETUP }) } };
   const t = await cbApi(env, c, "GET", "/" + sid + "/json/list");
   if (!t.ok && (t.status === 404 || t.status === 410)) {
     await clPut(env, { closed_at: new Date().toISOString(), why: "ended" }, CB_KEY);
-    return { status: 200, body: { ok: true, ready: true, on: false, note: "The last cloud browser closed itself after 20 minutes without use." } };
+    return { status: 200, body: { ok: true, ready: true, on: false, task, note: "The last cloud browser closed itself after 20 minutes without use." } };
   }
-  if (!t.ok || !Array.isArray(t.j)) return { status: 200, body: { ok: true, ready: true, on: true, reachable: false, started_at: rec.value.started_at || null, note: "Cloudflare didn't answer just now. Try Refresh in a minute." } };
+  if (!t.ok || !Array.isArray(t.j)) return { status: 200, body: { ok: true, ready: true, on: true, task, reachable: false, started_at: rec.value.started_at || null, note: "Cloudflare didn't answer just now. Try Refresh in a minute." } };
   const pages = t.j.filter((x) => x && x.type === "page");
   const pg = pages.find((x) => x.id === rec.value.target_id) || pages[pages.length - 1] || null;
   const live = pg ? await cbLive(env, c, sid, pg.id) : null;
-  return { status: 200, body: { ok: true, ready: true, on: true, started_at: rec.value.started_at || null, page: pg ? { title: String(pg.title || "").slice(0, 160), host: cbHost(pg.url) } : null, tabs: pages.length, live_url: live } };
+  return { status: 200, body: { ok: true, ready: true, on: true, task, started_at: rec.value.started_at || null, page: pg ? { title: String(pg.title || "").slice(0, 160), host: cbHost(pg.url) } : null, tabs: pages.length, live_url: live } };
 }
 async function cbOpen(env, body) {
   const c = cbCfg(env);
@@ -85,9 +86,236 @@ async function cbStop(env) {
   await audit(env, { actor: "Owner", action: "cloud_browser_closed", target_type: "browser", target_id: sid, summary: "Closed the cloud browser" }).catch(() => {});
   return { status: 200, body: { ok: true, on: false } };
 }
+// v323 (BLOCKER 59b2a) Command drives the cloud browser itself: a browser task (the same step-by-step planner the Mac's
+// Command Chrome uses, browserStep) runs in the cloud session over the Chrome DevTools Protocol, with the Mac off. Every step
+// the planner holds for approval waits for the owner's Approve card exactly as on the Mac; this driver also refuses, on its
+// own, a click on a send/submit/pay/delete-style button, an Enter, or a click by position on one, unless the planner marks the
+// step as approved; it never types into password, code or card fields and only opens http(s) pages. One tab only here.
+// A run does a few steps per tap (Run / Carry on); 59b2b will carry on by itself after an approval or the owner's bit.
+var CB_RUN_STEPS = 8;
+var CB_RUN_MS = 50000;
+var CB_KEYS = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, PageDown: 34, PageUp: 33 };
+var cbSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// one DevTools connection to the session (browser level); commands for the page go with its sessionId
+async function cbCdp(c, sid) {
+  const r = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(c.acct) + "/browser-run/devtools/browser/" + sid, { headers: { Upgrade: "websocket", Authorization: "Bearer " + c.token } }).catch(() => null);
+  const ws = r && r.webSocket;
+  if (!ws) return null;
+  ws.accept();
+  let n = 0, dead = false;
+  const wait = new Map();
+  ws.addEventListener("message", (ev) => {
+    let msg; try { msg = JSON.parse(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
+    const w = msg && msg.id ? wait.get(msg.id) : null;
+    if (!w) return;
+    wait.delete(msg.id);
+    if (msg.error) w.no(new Error(String(msg.error.message || "The cloud browser refused that.").slice(0, 160))); else w.yes(msg.result || {});
+  });
+  ws.addEventListener("close", () => { dead = true; for (const w of wait.values()) w.no(new Error("The cloud browser closed.")); wait.clear(); });
+  const send = (method, params = {}, sessionId) => new Promise((yes, no) => {
+    if (dead) return no(new Error("The cloud browser closed."));
+    const id = ++n;
+    const to = setTimeout(() => { wait.delete(id); no(new Error("The cloud browser didn't answer in time.")); }, 20000);
+    wait.set(id, { yes: (x) => { clearTimeout(to); yes(x); }, no: (e) => { clearTimeout(to); no(e); } });
+    try { ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); } catch (e) { wait.delete(id); clearTimeout(to); no(new Error("The cloud browser closed.")); }
+  });
+  return { send, close: () => { dead = true; try { ws.close(); } catch {} } };
+}
+// runs inside the page; one function so it can be sent whole (same element list and labels as the Mac helper)
+function cbPage(arg) {
+  const lab = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || e.name || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const kind = (e) => e ? String(e.type || '').toLowerCase() + '|' + String(e.autocomplete || '').toLowerCase() + '|' + lab(e) : '';
+  const byRef = (r) => document.querySelector('[data-sfr="' + Number(r) + '"]');
+  if (arg.cmd === 'snap') {
+    const out = []; let n = 0;
+    document.querySelectorAll('[data-sfr]').forEach((e) => e.removeAttribute('data-sfr'));
+    const sel = 'a[href],button,input,select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=combobox],[contenteditable=true],summary';
+    for (const e of document.querySelectorAll(sel)) {
+      const r = e.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight * 2.5) continue;
+      const cs = getComputedStyle(e);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || e.disabled) continue;
+      n++; e.setAttribute('data-sfr', String(n));
+      out.push({ r: n, tag: e.tagName.toLowerCase(), type: String(e.type || e.getAttribute('role') || '').toLowerCase(), label: lab(e), href: e.href ? String(e.href).slice(0, 140) : undefined, ac: String(e.autocomplete || '').toLowerCase() || undefined, below: r.top >= innerHeight || undefined });
+      if (n >= 160) break;
+    }
+    return { ready: document.readyState, url: location.href, title: document.title, text: document.body ? document.body.innerText.replace(/\n{3,}/g, '\n\n').slice(0, 7000) : '', elements: out, vw: innerWidth, vh: innerHeight };
+  }
+  if (arg.cmd === 'rect') {
+    const e = byRef(arg.ref); if (!e) return null;
+    e.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = e.getBoundingClientRect();
+    return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2, kind: kind(e) };
+  }
+  if (arg.cmd === 'under') { const e = document.elementFromPoint(arg.x, arg.y); return { kind: kind(e) }; }
+  if (arg.cmd === 'focused') return { kind: kind(document.activeElement) };
+  if (arg.cmd === 'clear') {
+    const e = byRef(arg.ref); if (!e) return null;
+    e.focus();
+    if ('value' in e) { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); } else if (e.isContentEditable) e.textContent = '';
+    return { kind: kind(e), focused: document.activeElement === e };
+  }
+  if (arg.cmd === 'select') {
+    const e = byRef(arg.ref); if (!e || !e.options) return { ok: false };
+    const want = String(arg.text || '').trim().toLowerCase();
+    const o = [...e.options].find((x) => x.label.trim().toLowerCase() === want) || [...e.options].find((x) => x.value.trim().toLowerCase() === want);
+    if (!o) return { ok: false };
+    e.value = o.value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: true };
+  }
+  if (arg.cmd === 'back') { history.back(); return { ok: true }; }
+  return null;
+}
+var CB_PAGE_SRC = "(" + cbPage.toString() + ")(/*@sfarg*/";
+async function cbEval(cdp, ps, arg) {
+  const r = await cdp.send("Runtime.evaluate", { expression: CB_PAGE_SRC + JSON.stringify(arg) + ")", returnByValue: true, awaitPromise: false }, ps);
+  if (r.exceptionDetails) throw new Error("The page didn't answer that.");
+  return r.result ? r.result.value : null;
+}
+var cbSecret = (k) => /password|^[^|]*\|(cc-|one-time-code)/.test(String(k || "")) || BROWSER_PRIVATE.test(String(k || "").split("|").slice(2).join("|"));
+var cbRisky = (k) => BROWSER_RISKY.test(String(k || "").split("|").slice(2).join("|"));
+async function cbSnap(cdp, ps) {
+  let s = null;
+  for (let i = 0; i < 16; i++) { s = await cbEval(cdp, ps, { cmd: "snap" }).catch(() => null); if (s && s.ready !== "loading") break; await cbSleep(500); }
+  if (!s) return { url: "", title: "", text: "", elements: [], shot: null, error: "Couldn't read the page." };
+  const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 45 }, ps).catch(() => null);
+  delete s.ready;
+  return { ...s, shot: shot && typeof shot.data === "string" ? shot.data : null, tabs: [{ i: 0, url: String(s.url || "").slice(0, 160), on: true }] };
+}
+async function cbClick(cdp, ps, x, y) {
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 }, ps);
+}
+async function cbKey(cdp, ps, key) {
+  const code = CB_KEYS[key];
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r" } : {}) }, ps);
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code }, ps);
+}
+// does one planned step; throws with a plain reason when it won't or can't
+async function cbAct(cdp, ps, a) {
+  const ok = !!a.allow_risky;
+  if (a.kind === "goto") {
+    let u; try { u = new URL(String(a.url || "")); } catch { throw new Error("Only web pages can be opened."); }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error("Only web pages can be opened.");
+    await cdp.send("Page.navigate", { url: u.href }, ps);
+  } else if (a.kind === "click") {
+    const r = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref });
+    if (!r) throw new Error("That element is no longer on the page.");
+    if (cbRisky(r.kind) && !ok) throw new Error("That's a button that needs Ty's approval first.");
+    await cbClick(cdp, ps, r.x, r.y);
+  } else if (a.kind === "click_xy") {
+    const x = Number(a.x), y = Number(a.y);
+    if (!(x >= 0 && y >= 0)) throw new Error("No position to click.");
+    const u = await cbEval(cdp, ps, { cmd: "under", x, y });
+    if (cbRisky(u && u.kind) && !ok) throw new Error("That spot is a button that needs Ty's approval first.");
+    await cbClick(cdp, ps, x, y);
+  } else if (a.kind === "type" || a.kind === "type_focused") {
+    let k;
+    if (a.kind === "type") { const r = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref }); if (!r) throw new Error("That element is no longer on the page."); k = r.kind; }
+    else k = (await cbEval(cdp, ps, { cmd: "focused" }))?.kind;
+    if (cbSecret(k)) throw new Error("Command never types passwords, codes or card details.");
+    if (a.enter && !ok && !/search|find|query|\bq\b/i.test(String(k || ""))) throw new Error("Pressing Enter there needs Ty's approval first.");
+    if (a.kind === "type") { const c2 = await cbEval(cdp, ps, { cmd: "clear", ref: a.ref }); if (!c2 || cbSecret(c2.kind)) throw new Error("Command never types passwords, codes or card details."); }
+    await cdp.send("Input.insertText", { text: String(a.text || "").slice(0, 4000) }, ps);
+    if (a.enter) await cbKey(cdp, ps, "Enter");
+  } else if (a.kind === "select") {
+    const r = await cbEval(cdp, ps, { cmd: "select", ref: a.ref, text: a.text });
+    if (!r || !r.ok) throw new Error("Couldn't choose that option.");
+  } else if (a.kind === "key") {
+    if (!(a.key in CB_KEYS)) throw new Error("Key not allowed.");
+    if (a.key === "Enter" && !ok) throw new Error("Pressing Enter needs Ty's approval first.");
+    await cbKey(cdp, ps, a.key);
+  } else if (a.kind === "scroll") {
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 300, y: 300, deltaX: 0, deltaY: a.dir === "up" ? -700 : 700 }, ps);
+  } else if (a.kind === "back") {
+    await cbEval(cdp, ps, { cmd: "back" });
+  } else if (["new_tab", "switch_tab", "close_tab"].includes(a.kind)) {
+    throw new Error("The cloud browser uses one tab: open the page in this tab instead.");
+  } else throw new Error("That step isn't available in the cloud browser.");
+}
+var cbTaskLive = (t) => t && t.where === "cloud" && ["running", "waiting", "needs_ty"].includes(t.status);
+function cbTaskView(t) {
+  if (!t || t.where !== "cloud") return null;
+  return { id: t.id, goal: String(t.goal || "").slice(0, 200), status: t.status, steps: (t.steps || []).length, recent: (t.steps || []).slice(-4).map((s) => String(s.desc || "").slice(0, 160) + (s.result ? " (" + String(s.result).slice(0, 80) + ")" : "")), ask: t.status === "needs_ty" ? t.ask : t.pending ? "Approve: " + t.pending.summary : null, result: t.result || null };
+}
+// runs the cloud task for a few steps, or until it waits for the owner or finishes
+async function cbTaskRun(env) {
+  const c = cbCfg(env);
+  if (!c) return { status: 400, body: { ok: false, error: CB_SETUP } };
+  let t = await browserGet(env);
+  if (!cbTaskLive(t)) return { status: 400, body: { ok: false, error: "There's no cloud browser task to carry on.", task: cbTaskView(t) } };
+  let rec = await secGetStrict(env, CB_KEY);
+  if (!rec.ok) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now (the database didn't answer). Nothing was done." } };
+  if (!cbSid(rec.value?.session_id)) {
+    const o = await cbOpen(env, { url: t.start_url || "" });
+    if (o.status !== 200) return o;
+    rec = await secGetStrict(env, CB_KEY);
+    if (!rec.ok || !cbSid(rec.value?.session_id)) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now. Try Carry on in a minute." } };
+  }
+  const cdp = await cbCdp(c, rec.value.session_id);
+  if (!cdp) return { status: 502, body: { ok: false, error: "Couldn't connect to the cloud browser just now. Try Carry on in a minute.", task: cbTaskView(t) } };
+  const t0 = Date.now();
+  let did = 0, last = null, why = "steps";
+  try {
+    let ps = null;
+    const at = await cdp.send("Target.attachToTarget", { targetId: String(rec.value.target_id || ""), flatten: true }).catch(() => null);
+    ps = at && at.sessionId;
+    if (!ps) {
+      const all = await cdp.send("Target.getTargets").catch(() => null);
+      const pg = (all?.targetInfos || []).find((x) => x && x.type === "page");
+      const tid = pg ? pg.targetId : (await cdp.send("Target.createTarget", { url: "about:blank" }).catch(() => null))?.targetId;
+      const at2 = tid ? await cdp.send("Target.attachToTarget", { targetId: tid, flatten: true }).catch(() => null) : null;
+      ps = at2 && at2.sessionId;
+      if (!ps) return { status: 502, body: { ok: false, error: "The cloud browser has no page open. Close it and try again.", task: cbTaskView(t) } };
+    }
+    for (let loops = 0; did < CB_RUN_STEPS && loops < CB_RUN_STEPS * 3 && Date.now() - t0 < CB_RUN_MS; loops++) {
+      const page = await cbSnap(cdp, ps);
+      const a = await browserStep(env, { task_id: t.id, page, last, via: "cloud" });
+      last = null;
+      if (!a || a.kind === "finish") { why = "finished"; break; }
+      if (a.kind === "wait") { if (a.quiet || (Number(a.ms) || 0) > 1000) { why = "waiting"; break; } continue; }
+      did++;
+      try { await cbAct(cdp, ps, a); last = { ok: true, kind: a.kind }; } catch (e) { last = { ok: false, kind: a.kind, error: String(e && e.message || e).slice(0, 200) }; }
+      await cbSleep(Math.min(Math.max(Number(a.ms) || 1200, 300), 3000));
+    }
+    if (last) { const t2 = await browserGet(env); const ls = t2 && t2.id === t.id ? t2.steps[t2.steps.length - 1] : null; if (ls && !ls.result) { ls.result = last.ok ? "ok" : "failed: " + String(last.error || "").slice(0, 160); await browserSave(env, t2); } }
+  } catch (e) {
+    why = "error";
+  } finally { cdp.close(); }
+  t = await browserGet(env);
+  return { status: 200, body: { ok: true, ran: did, why, more: why === "steps", task: cbTaskView(t) } };
+}
+async function cbTaskStart(env, body) {
+  const c = cbCfg(env);
+  if (!c) return { status: 400, body: { ok: false, error: CB_SETUP } };
+  const goal = String(body?.goal || "").trim().slice(0, 1200);
+  if (goal.length < 6) return { status: 400, body: { ok: false, error: "Say what you want done in the cloud browser." } };
+  let start = null;
+  if (body?.start_url != null && String(body.start_url).trim() !== "") { start = cbUrl(body.start_url); if (!start) return { status: 400, body: { ok: false, error: "Give an https:// address (or leave it empty)." } }; }
+  const cur = await browserGet(env);
+  if (browserLive(cur)) return { status: 409, body: { ok: false, error: "I'm already working on a browser task: “" + String(cur.goal || "").slice(0, 120) + "”. Stop it first, or wait for it to finish." } };
+  const t = { id: linkRand(8), goal, start_url: start, where: "cloud", status: "running", steps: [], created_at: new Date().toISOString(), result: null, ask: null, pending: null };
+  await browserSave(env, t);
+  const chk = await browserGet(env);
+  if (!chk || chk.id !== t.id) return { status: 503, body: { ok: false, error: "Couldn't save the task just now (the database didn't answer). Nothing was done." } };
+  await audit(env, { actor: "Owner", action: "cloud_browser_task", target_type: "browser", target_id: t.id, summary: "Cloud browser task: " + goal.slice(0, 160) }).catch(() => {});
+  // a start page opens in the cloud browser first (in the open session when there is one)
+  if (start) { const o = await cbOpen(env, { url: start }); if (o.status !== 200) { await browserFinish(env, t, "failed", "Couldn't open " + cbHost(start) + " in the cloud browser.", false); return o; } }
+  return cbTaskRun(env);
+}
 async function cbRoute(p, m, body, env) {
   let r = null;
-  if (p === "/cloud-browser" && m === "GET") r = await cbStatus(env);
+  if (p === "/cloud-browser/task" && m === "POST") r = await cbTaskStart(env, body || {});
+  else if (p === "/cloud-browser/task/run" && m === "POST") {
+    // Carry on: when the task was waiting on the owner's own bit (a sign-in, a check), tapping it says that's done
+    const t = await browserGet(env);
+    if (cbTaskLive(t) && t.status === "needs_ty") await browserStatus(env, { continue: true });
+    r = await cbTaskRun(env);
+  } else if (p === "/cloud-browser/task" && m === "DELETE") {
+    const t = await browserGet(env);
+    if (!cbTaskLive(t)) r = { status: 200, body: { ok: true, task: cbTaskView(t) } };
+    else { await browserStatus(env, { stop: true }); const t2 = await browserGet(env); if (t2 && t2.id === t.id && t2.status !== "stopped" && t2.stop_requested) { t2.status = "stopped"; t2.result = "Stopped on Ty's say-so."; t2.pending = null; await browserSave(env, t2); } r = { status: 200, body: { ok: true, task: cbTaskView(await browserGet(env)) } }; }
+  }
+  else if (p === "/cloud-browser" && m === "GET") r = await cbStatus(env);
   else if (p === "/cloud-browser" && m === "POST") r = await cbOpen(env, body || {});
   else if (p === "/cloud-browser" && m === "DELETE") r = await cbStop(env);
   else return json({ ok: false, error: "Not found" }, 404);
