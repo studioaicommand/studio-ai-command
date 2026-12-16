@@ -49,6 +49,7 @@ var CL_TOOLS = [
   { name: "read_report", description: "One report in full, by id from recent_reports.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "system_health", description: "How Command itself is running: the hourly jobs, which are failing and why, how long the run took, and the health checks. Use this to find what to fix or improve.", inputSchema: { type: "object", properties: {} } },
   { name: "value_this_month", description: "The value Command has produced this month (bookings, replies handled, hours saved, revenue) and what it cost.", inputSchema: { type: "object", properties: {} } },
+  { name: "ai_costs", description: "AI spend by job over the last N days (default 7): calls, cost, and how much of each job's input came from the prompt cache (cache hit rate). Use it to find what to make cheaper.", inputSchema: { type: "object", properties: { days: { type: "number", description: "1-31, default 7" } } } },
   { name: "client_commands", description: "Studio only: each client Command's health and usage numbers (version, plan, health, approvals waiting, channels connected). Never their customers or messages.", inputSchema: { type: "object", properties: {} } }
 ];
 async function clTool(env, name, a) {
@@ -101,6 +102,16 @@ async function clTool(env, name, a) {
       const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
       const h = await health(env).catch((e) => ({ error: String(e?.message || e) }));
       return { last_run: ch.at || null, took_seconds: ch.took_ms ? Math.round(ch.took_ms / 1000) : null, failing: Object.entries(ch.streaks || {}).map(([job, runs]) => ({ job, runs_in_a_row: runs, last_error: ch.steps?.[job]?.err || "" })), skipped: ch.skipped || [], steps: ch.steps || {}, history: (ch.history || []).slice(0, 12), health: h };
+    }
+    case "ai_costs": { // v288 where AI money goes, by job, with cache hit rates (read-only numbers, no content)
+      const d = Math.max(1, Math.min(31, Number(a.days) || 7));
+      const rows = await select(env, "team_usage", "created_at=gte." + encodeURIComponent(clIso(24 * d)) + "&select=source,department,model,calls,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,cost_usd&limit=20000").catch(() => null);
+      if (!Array.isArray(rows)) return { error: "Couldn't read AI usage just now." };
+      const by = {};
+      for (const x of rows) { const k = (x.source || "other") + " · " + (x.model || "?"); const b = by[k] || (by[k] = { job: x.source || "other", model: x.model || "?", calls: 0, cost_usd: 0, input: 0, cache_write: 0, cache_read: 0, output: 0 }); b.calls += +x.calls || 0; b.cost_usd += +x.cost_usd || 0; b.input += +x.input_tokens || 0; b.cache_write += +x.cache_write_tokens || 0; b.cache_read += +x.cache_read_tokens || 0; b.output += +x.output_tokens || 0; }
+      const list = Object.values(by).map((b) => ({ ...b, cost_usd: Math.round(b.cost_usd * 100) / 100, cache_hit_rate: b.input + b.cache_write + b.cache_read ? Math.round(100 * b.cache_read / (b.input + b.cache_write + b.cache_read)) + "%" : "n/a" })).sort((x, y) => y.cost_usd - x.cost_usd);
+      const tot = list.reduce((t, b) => ({ cost_usd: t.cost_usd + b.cost_usd, input: t.input + b.input, cache_write: t.cache_write + b.cache_write, cache_read: t.cache_read + b.cache_read }), { cost_usd: 0, input: 0, cache_write: 0, cache_read: 0 });
+      return { days: d, total_usd: Math.round(tot.cost_usd * 100) / 100, cache_hit_rate: Math.round(100 * tot.cache_read / Math.max(1, tot.input + tot.cache_write + tot.cache_read)) + "%", jobs: list.slice(0, 30) };
     }
     case "value_this_month": return typeof valueSummary === "function" ? await valueSummary(env).catch((e) => ({ error: String(e?.message || e) })) : { note: CL_NOPE };
     case "client_commands": {

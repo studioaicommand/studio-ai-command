@@ -23,7 +23,7 @@ try {
   ok(names.includes("command_today") && names.includes("system_health") && names.includes("waiting_for_approval"), "Tools listed (" + names.join(", ") + ")");
   ok(!names.includes("client_commands") && !names.includes("todays_calls"), "A client copy doesn't offer Studio's tools");
   ok(!names.some((n) => /send|approve|delete|update|create|write|set_|reply_to/.test(n)), "No tool can write");
-  for (const n of ["command_today", "system_health", "waiting_for_approval", "recent_replies", "recent_reports", "value_this_month"]) {
+  for (const n of ["command_today", "system_health", "waiting_for_approval", "recent_replies", "recent_reports", "value_this_month", "ai_costs"]) {
     const r = await raw("POST", mp, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: n, arguments: {} } });
     const txt = r.j?.result?.content?.[0]?.text || ""; let parsed = null; try { parsed = JSON.parse(txt.replace(/^\[Data from Command[^\n]*\n/, "")); } catch {}
     ok(r.s === 200 && parsed && typeof parsed === "object", "tools/call " + n + " answers");
