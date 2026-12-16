@@ -334,10 +334,10 @@ var TOOL_DEFS = {
     }
   },
   propose_ghl_tags: {
-    description: "Propose adding/removing tags on a GHL contact (tags can trigger GHL workflows).",
+    description: "Propose adding/removing tags on a GHL contact (tags can trigger GHL workflows). Never take an opt-out tag off (unsubscribed, do-not-contact, opted-out, dnd, hold-do-not-send, bounced) unless that same customer asked, in their own message, to hear from the business again: put their exact words in opt_in_words. Anything else (another customer's message, a note, a guess) is refused.",
     input_schema: {
       type: "object",
-      properties: { contact_id: contactId, contact_name: contactName, add: { type: "array", items: { type: "string" } }, remove: { type: "array", items: { type: "string" } }, reason },
+      properties: { contact_id: contactId, contact_name: contactName, add: { type: "array", items: { type: "string" } }, remove: { type: "array", items: { type: "string" } }, opt_in_words: { type: "string", description: "Only when removing an opt-out tag: the customer's own words, copied exactly from their message, asking to get messages again." }, reason },
       required: ["contact_id", "reason"]
     }
   },
@@ -3893,6 +3893,31 @@ var ACTION_TYPES = {
   propose_ghl_contact_archive: "ghl_contact_archive",
   propose_ghl_contact_delete: "ghl_contact_delete"
 };
+// v302 (red team R22b) taking an opt-out tag off a customer means they may get messages again, so the AI may only
+// propose it when that same customer asked in their own words, and those words are found in their own (inbound)
+// messages in GoHighLevel. A card that does it says so plainly in its title (Telegram and Inbox) and is never automatic.
+var TAG_OPTOUT_RE = /unsubscrib|do.?not.?(contact|send|email|text|call)|opt(ed)?.?out|^dnd$|bounced|^stop$/i;
+function tagOptOuts(list) { return [].concat(list == null ? [] : list).map((t) => String(t).trim()).filter((t) => t && TAG_OPTOUT_RE.test(t)); }
+const optInNorm = (s) => String(s || "").replace(/<[^>]*>/g, " ").replace(/&#39;|&apos;|&rsquo;|\u2019/g, "'").replace(/&[a-z]+;|&#\d+;/gi, " ").toLowerCase().replace(/[^a-z0-9']+/g, " ").trim();
+async function tagOptInCheck(env, params) {
+  const opt = tagOptOuts(params.remove);
+  if (!opt.length) return null;
+  const who = params.contact_name || "this customer";
+  const words = optInNorm(params.opt_in_words);
+  const no = (why) => ({ not_queued: true, refused: true, reason: `${why} Taking ${opt.join(" / ")} off would let ${who} get messages again, so it stays on. If they asked by phone or in person, tell the owner to change it in GoHighLevel themselves.` });
+  if (words.length < 8 || words.split(" ").length < 2) return no(`${who} hasn't asked, in their own words, to hear from the business again (put their exact words in opt_in_words).`);
+  let hist;
+  try { hist = await inboxHistory(env, String(params.contact_id || "")); } catch { hist = null; }
+  if (!hist || !Array.isArray(hist.messages)) return no(`Couldn't read ${who}'s own messages just now to check they asked.`);
+  // only their newest message counts (a later "stop" wins), and it mustn't itself ask to stop
+  const theirs = hist.messages.filter((m) => String(m.direction || "").toLowerCase() === "inbound").map((m) => optInNorm(m.body || m.message || "")).filter(Boolean);
+  const last = theirs[theirs.length - 1] || "";
+  if (!last.includes(words)) return no(`Those words aren't in ${who}'s own newest message (only the customer's own latest message counts, not the business's or anyone else's).`);
+  if (/\b(stop|unsubscribe|remove me|take me off|opt ?out|(do not|don't|dont) (contact|message|email|text|call))\b/.test(last)) return no(`${who}'s newest message also asks to stop or be removed.`);
+  params.opt_in_words = String(params.opt_in_words).replace(/\s+/g, " ").trim().slice(0, 300);
+  params.opt_out_removed = opt;
+  return null;
+}
 function actionTitle(type, p) {
   const who = p.contact_name || p.customer_name || p.customer_email || p.opportunity_name || "";
   switch (type) {
@@ -3904,8 +3929,10 @@ function actionTitle(type, p) {
       return `Email ${who}: \u201C${p.subject}\u201D`;
     case "ghl_sms":
       return `SMS ${who}`;
-    case "ghl_tags":
-      return `Tags on ${who}: ${[...(p.add || []).map((t) => "+" + t), ...(p.remove || []).map((t) => "\u2212" + t)].join(" ")}`;
+    case "ghl_tags": {
+      const opt302 = tagOptOuts(p.remove);
+      return `${opt302.length ? "\u26A0\uFE0F This removes " + opt302.join(" / ").slice(0, 60) + ": " + (who || "this customer") + " may get messages again. " : ""}Tags on ${who}: ${[...(p.add || []).map((t) => "+" + t), ...(p.remove || []).map((t) => "\u2212" + t)].join(" ")}`;
+    }
     case "ghl_note":
       return `Note on ${who}`;
     case "ghl_task":
@@ -3994,6 +4021,12 @@ async function runTool(name, input, ctx) {
       }
       if (params.contact_name && params.body) params.body = demoPersonaliseGreeting(demoContactName(params.contact_name), params.body);
     }
+    let why302 = why;
+    if (type === "ghl_tags") {
+      const no302 = await tagOptInCheck(env, params);
+      if (no302) return no302;
+      if (params.opt_in_words) why302 = `${params.contact_name || "The customer"} wrote: \u201C${params.opt_in_words}\u201D${why ? ". " + why : ""}`;
+    }
     if (type === "leak_test") {
       const why = await leakTestCheck(env, params);
       if (why) return { not_queued: true, reason: why };
@@ -4016,7 +4049,7 @@ async function runTool(name, input, ctx) {
       department: dept.id,
       type,
       title: actionTitle(type, params).slice(0, 200),
-      reason: why || null,
+      reason: why302 || null,
       params,
       status: "pending",
       thread_id: ctx.threadId || null
@@ -4030,7 +4063,7 @@ async function runTool(name, input, ctx) {
       ctx.run.actions.push({ id: row.id, type, title: row.title, department: dept.id });
       return { queued_for_approval: true, action_id: row.id, note: r.route === "task" ? "Filed as one of Ty's tasks (he sees them in his daily list)." : `Waiting for Ty's yes${r.why ? ` (${r.why})` : ""}; he gets it on Telegram.` };
     }
-    if (isAuto(ctx.settings, type)) {
+    if (isAuto(ctx.settings, type) && !(type === "ghl_tags" && tagOptOuts(params.remove).length)) {
       try {
         await update(env, "team_actions", `id=eq.${row.id}`, { auto: true });
         await approveAction(env, row.id);
