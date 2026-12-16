@@ -193,7 +193,8 @@ async function chat(request, env, url, c, ctx) {
         const patch = { checklist: { ...c.checklist || {}, test_enquiry: true } };
         await update(env, "agent_clients", `id=eq.${c.id}`, patch).catch(() => {
         });
-        if (firstEver) await notify(env, `\u{1F389} <b>${esc4(c.business_name)}'s receptionist captured its first lead:</b> ${esc4(out.lead.name)}, \u201C${esc4(out.lead.reason)}\u201D. Their team has been alerted.`, { urgent: false }).catch(() => {
+        // v301 (red team R23e) the visitor's name and words are quoted with links broken, so Telegram can't make them tappable.
+        if (firstEver) await notify(env, `\u{1F389} <b>${esc4(c.business_name)}'s receptionist captured its first lead:</b> ${esc4(leadDefang(out.lead.name))}, \u201C${esc4(leadDefang(out.lead.reason))}\u201D. Their team has been alerted.`, { urgent: false }).catch(() => {
         });
       }
     }

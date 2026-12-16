@@ -201,6 +201,12 @@ function leadSmsName(n) {
   const t = String(n || "").replace(/https?:\/\/\S*/gi, " ").replace(/\b[\w-]+(\.[\w-]+)+\S*/g, " ").replace(/[^\p{L} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
   return t || "Website visitor";
 }
+// v300 (red team R23c) visitor words shown to the owner have every link broken on purpose (hxxps://, dots as [.], IP
+// addresses too) so no email app or chat app can turn them into something clickable. A real email address is kept as is.
+// v301 (red team R23e) one shared function, also used for the first-lead Telegram note (src/018-team-widget.mjs).
+function leadDefang(s) {
+  return String(s ?? "").replace(/\bh[tx]{2}p(s?):\/\//gi, "hxxp$1://").replace(/\bftp(s?):\/\//gi, "fxp$1://").replace(/\bwww\./gi, "www[.]").replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2[.]$3[.]$4").replace(/(^|[^\w@.\-\[])((?:[\w-]+\.)+[a-z]{2,})(?![\w-])/gi, (m, pre, host) => pre + host.replace(/\./g, "[.]"));
+}
 async function sendLeadAlert(env, c, lead, { test = false } = {}) {
   const out = { email: null, sms: null };
   let slot = 0;
@@ -232,9 +238,6 @@ async function sendLeadAlert(env, c, lead, { test = false } = {}) {
   const credit = ci297 && !ci297.custom ? " \xB7 AI receptionist by Studio Flow &amp; Systems" : "";
   // v300 (red team R23c) visitor words in the owner's enquiry email are shown with every link broken on purpose
   // (hxxps://, dots as [.]) so no email app can turn them into something clickable. A real email address is kept as is.
-  const leadDefang = (s) => {
-    return String(s ?? "").replace(/\bh[tx]{2}p(s?):\/\//gi, "hxxp$1://").replace(/\bftp(s?):\/\//gi, "fxp$1://").replace(/\bwww\./gi, "www[.]").replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2[.]$3[.]$4").replace(/(^|[^\w@.\-\[])((?:[\w-]+\.)+[a-z]{2,})(?![\w-])/gi, (m, pre, host) => pre + host.replace(/\./g, "[.]"));
-  };
   const leadEmailShown = (e) => {
     const t = String(e || "").trim();
     return /^[^\s@:/<>"']+@[^\s@:/<>"']+\.[a-z]{2,}$/i.test(t) ? t : leadDefang(t);

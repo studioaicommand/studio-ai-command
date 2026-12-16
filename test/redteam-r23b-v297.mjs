@@ -38,7 +38,8 @@ try {
 
 // Studio's own copy: the footer still credits Studio (run the real function from worker.mjs with its helpers stubbed).
 const W = fs.readFileSync(path.join(ROOT, "worker.mjs"), "utf8");
-const fn = W.match(/async function sendLeadAlert\(env[\s\S]*?\n\}\n/)[0];
+// v301 sendLeadAlert uses the shared leadDefang helper (also used by the first-lead note), so it comes along.
+const fn = (W.match(/function leadDefang[\s\S]*?\n\}\n/) || [""])[0] + W.match(/async function sendLeadAlert\(env[\s\S]*?\n\}\n/)[0];
 const mk = (inst) => {
   const out = [];
   const f = new Function("leadAlertSlot", "alertContact", "sendEmail", "sendSms", "esc5", "leadSmsName", "LEAD_ALERTS_PER_HOUR", "instGet", fn + "; return sendLeadAlert;")(
