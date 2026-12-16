@@ -227,8 +227,12 @@ async function sendLeadAlert(env, c, lead, { test = false } = {}) {
     return out;
   }
   const who = [lead.name, lead.phone, lead.email].filter(Boolean).join(" \xB7 ");
+  // v297 (red team R23b) a client's Command never shows Studio's name: the footer credits Studio only on Studio's own
+  // copy, and a client copy (or a profile that can't be read) ends with the business name alone.
+  const ci297 = await instGet(env).catch(() => null);
+  const credit = ci297 && !ci297.custom ? " \xB7 AI receptionist by Studio Flow &amp; Systems" : "";
   const subject = `${test ? "TEST: " : ""}New enquiry from your AI receptionist${lead.name ? `: ${lead.name}` : ""}`;
-  const html = `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${test ? "<b>This is a test alert.</b><br><br>" : ""}<b>${esc5(who || "A website visitor")}</b>${lead.urgent ? ` <span style="color:#c0392b">(urgent)</span>` : ""}<br>${esc5(lead.reason || "Wants to hear from the team")}${lead.preferred_time ? `<br>Preferred time: ${esc5(lead.preferred_time)}` : ""}<br><br>Please call or reply to them soon. The receptionist told them the team will be in touch.<br><span style="color:#5B6B82;font-size:13px">${esc5(c.business_name)} \xB7 AI receptionist by Studio Flow &amp; Systems</span></p>`;
+  const html = `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${test ? "<b>This is a test alert.</b><br><br>" : ""}<b>${esc5(who || "A website visitor")}</b>${lead.urgent ? ` <span style="color:#c0392b">(urgent)</span>` : ""}<br>${esc5(lead.reason || "Wants to hear from the team")}${lead.preferred_time ? `<br>Preferred time: ${esc5(lead.preferred_time)}` : ""}<br><br>Please call or reply to them soon. The receptionist told them the team will be in touch.<br><span style="color:#5B6B82;font-size:13px">${esc5(c.business_name)}${credit}</span></p>`;
   const phone = String(lead.phone || "").replace(/[^\d+]/g, "").slice(0, 16);
   const sms = test ? `TEST: New enquiry (${c.business_name}): ${[lead.name, lead.phone].filter(Boolean).join(" \xB7 ")}. ${String(lead.reason || "").slice(0, 120)}` : `New enquiry (${c.business_name}): ${leadSmsName(lead.name)}${phone ? " \xB7 " + phone : ""}${lead.urgent ? " (urgent)" : ""}. Their message is in your email and inbox.`;
   out.email = await sendEmail(env, cid, subject, html).then(() => "sent").catch((e) => String(e.message).slice(0, 120));
