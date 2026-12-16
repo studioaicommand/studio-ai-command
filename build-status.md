@@ -100,7 +100,7 @@ R4. **FIXED 12 Dec v268** (each Monday run closes a rejected, failed or missing 
      approval card (team_actions + askTy) so nothing happens until Ty taps Approve on Telegram or in Command. Start with: approve or
      reject a waiting card, pause or resume an outreach stream, change daily caps, rerun a failed job, draft a reply, log a call.
      Never: send directly, delete, move money, change secrets. A separate "actions" switch on the link (off by default).
-   - 59b. Cloud browser for Command: the GoHighLevel steps that today need Ty's Mac Chrome (workflows, domains, settings) run in a
+   - 59b. **IN PROGRESS (duet)** Cloud browser for Command: the GoHighLevel steps that today need Ty's Mac Chrome (workflows, domains, settings) run in a
      cloud browser instead (Cloudflare Browser Rendering, already used for screenshots). Ty signs in once in a live view; the session
      is kept; every click that changes something goes through an approval card first. Show the live view in Command on the phone.
 58. **PARTLY DONE v279 (58a: 12 Studio modules no longer ship to clients; test/whitelabel-code-v279.mjs ratchet). OPEN: 58b** **BLOCKER (white-label, Ty 12 Dec: "my stuff can't show up on people's Commands")** Agency/sub-account code split, stage 2 of v278.
