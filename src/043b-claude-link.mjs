@@ -8,6 +8,8 @@
 // GoHighLevel only when the owner approves.
 // v311 (BLOCKER 59a3) the same switch lets Claude ask to run a failing hourly job again: a waiting "Run again" card, and the
 // job runs only when the owner approves.
+// v317 (BLOCKER 59a5) on Studio's own Command the same switch lets Claude ask to pause or resume one outreach stream (daily
+// cold emails, the second sending address, demo follow-ups): a waiting card, and the switch changes only when Ty approves.
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
@@ -86,11 +88,12 @@ var CL_ACTION_TOOLS = [
   { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } },
   { name: "rerun_job", description: "Ask to run one failing background job again now (the job's exact name, as listed under failing by system_health). It is saved as a waiting approval card for the owner and sent on Telegram; the job runs only when they tap Approve. Only jobs that are failing right now can be asked for.", inputSchema: { type: "object", properties: { job: { type: "string", description: "The job's name, e.g. Inbox sweep" }, reason: { type: "string", description: "One line on why, e.g. what was fixed, shown on the card" } }, required: ["job"] } },
   { name: "decide_card", description: "Suggest approving or skipping one card that is waiting for the owner (id as shown by waiting_for_approval). Your suggestion is saved as its own waiting card and sent to the owner on Telegram with the original card's words; the original is approved (sent or done) or skipped only when the owner taps Approve on your suggestion. If the original changes or is decided first, nothing happens.", inputSchema: { type: "object", properties: { action_id: { type: "string", description: "The waiting card's id" }, decision: { type: "string", enum: ["approve", "skip"] }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["action_id", "decision"] } },
+  { name: "outreach_stream", description: "Studio only: ask to pause or resume one outreach stream: cold_email (the daily cold emails to new businesses), second_address (the second sending address for the lost-leads offer) or demo_followups (the one follow-up email after a good demo chat). It is saved as a waiting card for the owner and sent on Telegram; the stream is paused or resumed only when they tap Approve. outreach_numbers shows how each stream is doing.", inputSchema: { type: "object", properties: { stream: { type: "string", enum: ["cold_email", "second_address", "demo_followups"] }, action: { type: "string", enum: ["pause", "resume"] }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["stream", "action"] } },
   { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
 var CL_DRAFTS_MAX = 20;
 // v310 every card type Claude can make counts towards the same cap of waiting cards
-var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job,claude_decide";
+var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job,claude_decide,outreach_stream";
 async function clDraftReply(env, a) {
   const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
   const msg = String(a.message || "").replace(/\r/g, "").trim();
@@ -233,6 +236,73 @@ async function clDecideRun(env, p) {
   if (p.decision === "skip") { await rejectAction(env, id, null); return { skipped: id }; }
   throw new Error("This suggestion has no decision, so nothing was done.");
 }
+// v317 (BLOCKER 59a5) pause or resume one of Studio's outreach streams through the Claude link. Studio's own Command only.
+// Claude's ask is a waiting outreach_stream card (inserted pending: never automatic, never in a one-tap Approve all); the
+// switch is read and written strictly when the owner approves, so a database blip changes nothing and says so.
+var CL_STREAMS = {
+  cold_email: { key: "outreach_daily", name: "Daily cold emails", what: "the daily cold emails to new businesses" },
+  second_address: { key: "campaign", name: "Second sending address", what: "emails from the second sending address (the lost-leads offer)" },
+  demo_followups: { key: "demo_followups", name: "Demo follow-ups", what: "the follow-up emails after a good demo chat" }
+};
+function clStreamOn(stream, v) {
+  if (stream === "cold_email") return Boolean(v?.on);
+  if (stream === "second_address") return Boolean(v?.stream2?.on);
+  if (stream === "demo_followups") return v?.paused !== true;
+  return false;
+}
+async function clStreamRead(env, stream) {
+  const st = CL_STREAMS[stream];
+  if (!st) return { ok: false };
+  const r = await secGetStrict(env, st.key).catch(() => ({ ok: false }));
+  return r.ok ? { ok: true, value: r.value, on: clStreamOn(stream, r.value) } : { ok: false };
+}
+async function clOutreachStream(env, a) {
+  if ((await instGet(env).catch(() => null))?.custom !== false) return { error: CL_NOPE };
+  const stream = String(a.stream || ""), act = a.action === "pause" ? "pause" : a.action === "resume" ? "resume" : "";
+  const st = CL_STREAMS[stream];
+  if (!st) return { error: "stream must be cold_email, second_address or demo_followups. Nothing was saved." };
+  if (!act) return { error: "action must be pause or resume. Nothing was saved." };
+  const on = act === "resume";
+  const cur = await clStreamRead(env, stream);
+  if (!cur.ok) return { error: "Couldn't read whether " + st.what + " are on just now. Nothing was saved; try again in a minute." };
+  if (cur.on === on) return { refused: true, error: st.name + " " + (on ? "are already running" : "are already paused") + ", so there's nothing to " + act + ". Nothing was saved." };
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,type,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.type === "outreach_stream" && r.params?.stream === stream);
+  if (same) return same.params?.on === on ? { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "Asking to " + act + " " + st.what + " is already waiting for the owner's yes." } : { already_waiting: true, action_id: same.id, error: "A card to " + (same.params?.on ? "resume" : "pause") + " " + st.what + " is already waiting for the owner. Nothing new was saved." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " cards from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const why = String(a.reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "outreach_stream", title: ((on ? "Resume" : "Pause") + " (asked in Claude): " + st.name).slice(0, 200), reason: ("Claude asked through the Claude link to " + act + " " + st.what + ". Nothing changes until you approve" + (on ? "; approving starts sending again." : "; approving stops new sends from this stream until it is resumed.") + (why ? " Claude's note: " + why : "")).slice(0, 500), params: { stream, on, source: "claude_link" }, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the card just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_stream_ask", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting card and sent to the owner on Telegram. " + st.name + " " + (on ? "resume" : "pause") + " only when they tap Approve." };
+}
+// run an approved outreach_stream card (from execute): Studio only, strict read, checked write; a blip keeps it waiting
+async function clStreamRun(env, p) {
+  if ((await instGet(env).catch(() => null))?.custom !== false) throw new Error("Outreach streams aren't part of this Command.");
+  const st = CL_STREAMS[p?.stream];
+  if (!st || typeof p?.on !== "boolean") throw new Error("This card names no outreach stream, so nothing changed.");
+  const cur = await clStreamRead(env, p.stream);
+  if (!cur.ok) throw Object.assign(new Error("Couldn't read the outreach settings just now, so nothing changed. Try approving again in a minute."), { retryable: true });
+  if (cur.on === p.on) return { stream: p.stream, on: p.on, unchanged: true, note: st.name + " " + (p.on ? "were already running" : "were already paused") + ", so nothing changed." };
+  const at = new Date().toISOString();
+  let value;
+  if (p.stream === "cold_email") {
+    const c = { ...(typeof OUT_DEFAULT !== "undefined" ? OUT_DEFAULT : {}), ...(cur.value || {}) };
+    value = { ...c, on: p.on };
+    if (p.on && !c.start) value.start = at;
+  } else if (p.stream === "second_address") {
+    const cc = { ...(cur.value || {}) };
+    const s2 = { ...(typeof S2_DEFAULT !== "undefined" ? S2_DEFAULT : {}), ...(cc.stream2 || {}) };
+    cc.stream2 = { on: p.on, start: p.on && !s2.start ? at : s2.start || null, entry_tag: s2.entry_tag, workflow_name: s2.workflow_name, sender: s2.sender };
+    value = cc;
+  } else value = { ...(cur.value || {}), paused: !p.on };
+  if (!(await clPut(env, value, st.key))) throw Object.assign(new Error("Couldn't save that just now (the database didn't answer), so nothing changed. Try approving again in a minute."), { retryable: true });
+  if (typeof audit === "function") await audit(env, { actor: "Ty", action: "outreach_stream", summary: st.name + (p.on ? " resumed" : " paused") + " (asked in Claude)" }).catch(() => {});
+  return { stream: p.stream, on: p.on, note: st.name + (p.on ? " are running again." : " are paused.") + (p.stream === "demo_followups" && p.on && env.DEMO_FOLLOWUPS_ENABLED === "false" ? " (Demo follow-ups are still switched off on the server itself.)" : "") };
+}
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
   switch (name) {
@@ -317,12 +387,13 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call, rerun_job and decide_card save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call, rerun_job, decide_card" + ((await instGet(env).catch(() => null))?.custom === false ? " and outreach_stream" : "") + " save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
       const custom = Boolean((await instGet(env).catch(() => null))?.custom);
-      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat((await clActions(env, c)) ? CL_ACTION_TOOLS : []) } };
+      const studio317 = (await instGet(env).catch(() => null))?.custom === false;
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat((await clActions(env, c)) ? CL_ACTION_TOOLS.filter((t) => studio317 || t.name !== "outreach_stream") : []) } };
     }
     if (method === "tools/call") {
       const name = String(q.params?.name || ""), args = q.params?.arguments || {};
@@ -331,8 +402,8 @@ async function claudeLink(request, env, url) {
       // turned it off or made a new link)
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
-        if (!(await clActions(env, now309)) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
-        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : name === "decide_card" ? await clDecideCard(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        if (!(await clActions(env, now309)) || now309.hash !== c.hash || (name === "outreach_stream" && custom280)) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : name === "decide_card" ? await clDecideCard(env, args) : name === "outreach_stream" ? await clOutreachStream(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };

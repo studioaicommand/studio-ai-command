@@ -38,6 +38,9 @@ async function execute(env, type, p) {
     case "claude_decide": // v316 (BLOCKER 59a4) an approved suggestion from the Claude link approves or skips the original card
       if (typeof clDecideRun !== "function") throw new Error("Claude suggestions aren't part of this Command.");
       return clDecideRun(env, p);
+    case "outreach_stream": // v317 (BLOCKER 59a5) an approved card from the Claude link pauses or resumes one Studio outreach stream
+      if (typeof clStreamRun !== "function") throw new Error("Outreach streams aren't part of this Command.");
+      return clStreamRun(env, p);
     case "winback_campaign":
       return wbApprove(env, p);
     case "ghl_change":
