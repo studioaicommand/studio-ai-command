@@ -2,6 +2,29 @@
 var CLIENT_DAILY_LIMIT = 800;
 var CHAT_PER_IP_MINUTE = 12; // v307 (red team R6b) website chats one visitor address can send in a minute
 var SESSION_LIMIT = 40;
+// v314 (red team R28) the visitor "address" the per-minute chat limit counts by. IPv6 counts by its /64 (the first 4 groups,
+// after expanding ::, lower case), because every home connection or cheap server gets a whole /64 and could otherwise rotate
+// addresses for an unlimited count. IPv4, and IPv4 written as IPv6 (::ffff:a.b.c.d), counts by the whole IPv4 address as
+// before. Anything that doesn't read as an address is counted as written.
+var chatIpBucket = (raw) => {
+  let s = String(raw || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  if (!s.includes(":")) return s;
+  let tail4 = null;
+  const m4 = s.match(/:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (m4) { tail4 = m4[1]; s = s.slice(0, -m4[1].length) + "0:0"; }
+  const halves = s.split("::");
+  if (halves.length > 2) return s;
+  const part = (x) => x ? x.split(":") : [];
+  const head = part(halves[0]), back = halves.length === 2 ? part(halves[1]) : [];
+  const fill = halves.length === 2 ? 8 - head.length - back.length : 0;
+  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return s;
+  const g = [...head, ...Array(fill).fill("0"), ...back];
+  if (g.length !== 8 || !g.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return s;
+  const n = g.map((x) => parseInt(x, 16));
+  if (tail4 && n.slice(0, 5).every((x) => x === 0) && (n[5] === 0xffff || n[5] === 0)) return tail4;
+  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join(".");
+  return n.slice(0, 4).map((x) => x.toString(16)).join(":") + "::/64";
+};
 var ACTIVE = /* @__PURE__ */ new Set(["onboarding", "live"]);
 var model = (env) => env.FRONT_DESK_MODEL || env.DEMO_MODEL || "claude-haiku-5-5";
 var esc4 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -150,7 +173,7 @@ async function chat(request, env, url, c, ctx) {
   // already skips them and they never count toward v292's daily rows), so chats sent all at once still count. Past the limit it
   // gets a "please wait a minute" answer with no AI call, and its row is removed (rejected chats never pile up rows, and an
   // earlier chat's count never depends on a later one). When the count can't be saved, no AI is called (the no-AI fallback).
-  const cid307 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), ip307 = String(request.headers.get("CF-Connecting-IP") || "").trim().slice(0, 64);
+  const cid307 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), ip307 = chatIpBucket(String(request.headers.get("CF-Connecting-IP") || "").trim().slice(0, 64)); // v314 IPv6 by its /64
   let ipOk307 = true, ipPre307 = "", ipT307 = 0;
   if (ip307) {
     let n307 = null, mine307 = "";
