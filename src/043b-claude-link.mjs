@@ -10,6 +10,8 @@
 // job runs only when the owner approves.
 // v317 (BLOCKER 59a5) on Studio's own Command the same switch lets Claude ask to pause or resume one outreach stream (daily
 // cold emails, the second sending address, demo follow-ups): a waiting card, and the switch changes only when Ty approves.
+// v318 (BLOCKER 59a6) on Studio's own Command the same switch lets Claude ask to change one daily cap (businesses emailed
+// per day, emails per sending domain, the background AI daily spend cap): a waiting card, changed only when Ty approves.
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
@@ -89,11 +91,12 @@ var CL_ACTION_TOOLS = [
   { name: "rerun_job", description: "Ask to run one failing background job again now (the job's exact name, as listed under failing by system_health). It is saved as a waiting approval card for the owner and sent on Telegram; the job runs only when they tap Approve. Only jobs that are failing right now can be asked for.", inputSchema: { type: "object", properties: { job: { type: "string", description: "The job's name, e.g. Inbox sweep" }, reason: { type: "string", description: "One line on why, e.g. what was fixed, shown on the card" } }, required: ["job"] } },
   { name: "decide_card", description: "Suggest approving or skipping one card that is waiting for the owner (id as shown by waiting_for_approval). Your suggestion is saved as its own waiting card and sent to the owner on Telegram with the original card's words; the original is approved (sent or done) or skipped only when the owner taps Approve on your suggestion. If the original changes or is decided first, nothing happens.", inputSchema: { type: "object", properties: { action_id: { type: "string", description: "The waiting card's id" }, decision: { type: "string", enum: ["approve", "skip"] }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["action_id", "decision"] } },
   { name: "outreach_stream", description: "Studio only: ask to pause or resume one outreach stream: cold_email (the daily cold emails to new businesses), second_address (the second sending address for the lost-leads offer) or demo_followups (the one follow-up email after a good demo chat). It is saved as a waiting card for the owner and sent on Telegram; the stream is paused or resumed only when they tap Approve. outreach_numbers shows how each stream is doing.", inputSchema: { type: "object", properties: { stream: { type: "string", enum: ["cold_email", "second_address", "demo_followups"] }, action: { type: "string", enum: ["pause", "resume"] }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["stream", "action"] } },
+  { name: "daily_cap", description: "Studio only: ask to change one daily cap: cold_email_target (new businesses the daily cold emails reach each day, 5-150), emails_per_domain (cold emails each sending domain sends a day, 5-100) or background_ai_usd (the most the background AI team spends a day, US$1-200). It is saved as a waiting card for the owner showing the old and new number and sent on Telegram; the cap changes only when they tap Approve.", inputSchema: { type: "object", properties: { cap: { type: "string", enum: ["cold_email_target", "emails_per_domain", "background_ai_usd"] }, value: { type: "number", description: "The new whole number" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["cap", "value"] } },
   { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
 var CL_DRAFTS_MAX = 20;
 // v310 every card type Claude can make counts towards the same cap of waiting cards
-var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job,claude_decide,outreach_stream";
+var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job,claude_decide,outreach_stream,daily_cap";
 async function clDraftReply(env, a) {
   const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
   const msg = String(a.message || "").replace(/\r/g, "").trim();
@@ -303,6 +306,71 @@ async function clStreamRun(env, p) {
   if (typeof audit === "function") await audit(env, { actor: "Ty", action: "outreach_stream", summary: st.name + (p.on ? " resumed" : " paused") + " (asked in Claude)" }).catch(() => {});
   return { stream: p.stream, on: p.on, note: st.name + (p.on ? " are running again." : " are paused.") + (p.stream === "demo_followups" && p.on && env.DEMO_FOLLOWUPS_ENABLED === "false" ? " (Demo follow-ups are still switched off on the server itself.)" : "") };
 }
+// v318 (BLOCKER 59a6) change one of Studio's daily caps through the Claude link. Studio's own Command only. Claude's ask
+// is a waiting daily_cap card naming the cap, the number it was and the new number (inserted pending: never automatic,
+// never in a one-tap Approve all). On approval the setting is read strictly; if it no longer holds the number the card
+// was made from, nothing changes and the card says so; otherwise only that one number is written, with a checked save.
+var CL_CAPS = {
+  cold_email_target: { key: "outreach_daily", name: "Businesses emailed per day", what: "the number of new businesses the daily cold emails reach each day", min: 5, max: 150, unit: "" },
+  emails_per_domain: { key: "campaign", name: "Emails per sending domain per day", what: "the number of cold emails each sending domain sends a day", min: 5, max: 100, unit: "" },
+  background_ai_usd: { key: "ai_lean", name: "Background AI daily spend cap", what: "the most the background AI team spends a day (US$)", min: 1, max: 200, unit: "US$" }
+};
+function clCapNow(cap, v) {
+  if (cap === "cold_email_target") return Number(v?.target) > 0 ? Math.round(Number(v.target)) : (typeof OUT_DEFAULT !== "undefined" ? OUT_DEFAULT.target : 50);
+  if (cap === "emails_per_domain") return Math.max(5, Math.min(100, Math.round(+v?.per_domain_cap || 40)));
+  if (cap === "background_ai_usd") {
+    if (Number(v?.bg_cap_usd) > 0) return Number(v.bg_cap_usd);
+    const mode = ["on", "off"].includes(v?.mode) ? v.mode : "auto";
+    return (mode === "on" ? true : mode === "off" ? false : !!v?.auto_lean) ? 3 : 12;
+  }
+  return null;
+}
+function clCapShow(cap, n) { const u = CL_CAPS[cap]?.unit; return (u ? u : "") + n; }
+async function clCapRead(env, cap) {
+  const st = CL_CAPS[cap];
+  if (!st) return { ok: false };
+  const r = await secGetStrict(env, st.key).catch(() => ({ ok: false }));
+  return r.ok ? { ok: true, value: r.value, now: clCapNow(cap, r.value) } : { ok: false };
+}
+async function clDailyCap(env, a) {
+  if ((await instGet(env).catch(() => null))?.custom !== false) return { error: CL_NOPE };
+  const cap = String(a.cap || ""), st = CL_CAPS[cap];
+  if (!st) return { error: "cap must be cold_email_target, emails_per_domain or background_ai_usd. Nothing was saved." };
+  const n = typeof a.value === "number" ? a.value : typeof a.value === "string" && /^\s*\d+\s*$/.test(a.value) ? Number(a.value) : NaN;
+  if (!Number.isInteger(n) || n < st.min || n > st.max) return { error: st.name + " must be a whole number from " + clCapShow(cap, st.min) + " to " + clCapShow(cap, st.max) + ". Nothing was saved." };
+  const cur = await clCapRead(env, cap);
+  if (!cur.ok) return { error: "Couldn't read " + st.what + " just now. Nothing was saved; try again in a minute." };
+  if (cur.now === n) return { refused: true, current: cur.now, error: st.name + " is already " + clCapShow(cap, n) + ", so there's nothing to change. Nothing was saved." };
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,type,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.type === "daily_cap" && r.params?.cap === cap);
+  if (same) return same.params?.to === n ? { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "Changing " + st.name.toLowerCase() + " to " + clCapShow(cap, n) + " is already waiting for the owner's yes." } : { already_waiting: true, action_id: same.id, error: "A card to change " + st.name.toLowerCase() + " to " + clCapShow(cap, same.params?.to) + " is already waiting for the owner. Nothing new was saved." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " cards from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const why = String(a.reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const [row] = await insert(env, "team_actions", [{ department: cap === "background_ai_usd" ? "chief_of_staff" : "head_of_sales", type: "daily_cap", title: ("Change (asked in Claude): " + st.name + " " + clCapShow(cap, cur.now) + " → " + clCapShow(cap, n)).slice(0, 200), reason: ("Claude asked through the Claude link to change " + st.what + " from " + clCapShow(cap, cur.now) + " to " + clCapShow(cap, n) + ". Nothing changes until you approve; if it has been changed by hand in the meantime, approving changes nothing." + (why ? " Claude's note: " + why : "")).slice(0, 500), params: { cap, from: cur.now, to: n, source: "claude_link" }, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the card just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_cap_ask", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, from: cur.now, to: n, note: "Saved as a waiting card and sent to the owner on Telegram. " + st.name + " changes only when they tap Approve." };
+}
+// run an approved daily_cap card (from execute): Studio only, strict read, checked write of that one number; a blip keeps it waiting
+async function clCapRun(env, p) {
+  if ((await instGet(env).catch(() => null))?.custom !== false) throw new Error("Daily caps aren't part of this Command.");
+  const st = CL_CAPS[p?.cap];
+  if (!st || !Number.isInteger(p?.to) || p.to < st.min || p.to > st.max || !Number.isFinite(Number(p?.from))) throw new Error("This card names no daily cap and number, so nothing changed.");
+  const cur = await clCapRead(env, p.cap);
+  if (!cur.ok) throw Object.assign(new Error("Couldn't read the setting just now, so nothing changed. Try approving again in a minute."), { retryable: true });
+  if (cur.now === p.to) return { cap: p.cap, value: p.to, unchanged: true, note: st.name + " was already " + clCapShow(p.cap, p.to) + ", so nothing changed." };
+  if (cur.now !== Number(p.from)) return { cap: p.cap, value: cur.now, unchanged: true, note: st.name + " was changed to " + clCapShow(p.cap, cur.now) + " after Claude asked (it was " + clCapShow(p.cap, p.from) + "), so nothing changed. Ask again if you still want " + clCapShow(p.cap, p.to) + "." };
+  let value;
+  if (p.cap === "cold_email_target") value = { ...(typeof OUT_DEFAULT !== "undefined" ? OUT_DEFAULT : {}), ...(cur.value || {}), target: p.to };
+  else if (p.cap === "emails_per_domain") value = { ...(cur.value || {}), per_domain_cap: p.to };
+  else value = { ...(cur.value || {}), bg_cap_usd: p.to };
+  if (!(await clPut(env, value, st.key))) throw Object.assign(new Error("Couldn't save that just now (the database didn't answer), so nothing changed. Try approving again in a minute."), { retryable: true });
+  if (typeof audit === "function") await audit(env, { actor: "Ty", action: "daily_cap", summary: st.name + " " + clCapShow(p.cap, cur.now) + " → " + clCapShow(p.cap, p.to) + " (asked in Claude)" }).catch(() => {});
+  return { cap: p.cap, value: p.to, note: st.name + " is now " + clCapShow(p.cap, p.to) + "." + (p.cap !== "background_ai_usd" ? " (Never more than 40 new cold emails a day from the outreach address still applies.)" : "") };
+}
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
   switch (name) {
@@ -387,13 +455,13 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call, rerun_job, decide_card" + ((await instGet(env).catch(() => null))?.custom === false ? " and outreach_stream" : "") + " save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call, rerun_job, decide_card" + ((await instGet(env).catch(() => null))?.custom === false ? ", outreach_stream and daily_cap" : "") + " save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
       const custom = Boolean((await instGet(env).catch(() => null))?.custom);
       const studio317 = (await instGet(env).catch(() => null))?.custom === false;
-      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat((await clActions(env, c)) ? CL_ACTION_TOOLS.filter((t) => studio317 || t.name !== "outreach_stream") : []) } };
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat((await clActions(env, c)) ? CL_ACTION_TOOLS.filter((t) => studio317 || (t.name !== "outreach_stream" && t.name !== "daily_cap")) : []) } };
     }
     if (method === "tools/call") {
       const name = String(q.params?.name || ""), args = q.params?.arguments || {};
@@ -402,8 +470,8 @@ async function claudeLink(request, env, url) {
       // turned it off or made a new link)
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
-        if (!(await clActions(env, now309)) || now309.hash !== c.hash || (name === "outreach_stream" && custom280)) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
-        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : name === "decide_card" ? await clDecideCard(env, args) : name === "outreach_stream" ? await clOutreachStream(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        if (!(await clActions(env, now309)) || now309.hash !== c.hash || ((name === "outreach_stream" || name === "daily_cap") && custom280)) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : name === "decide_card" ? await clDecideCard(env, args) : name === "outreach_stream" ? await clOutreachStream(env, args) : name === "daily_cap" ? await clDailyCap(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };

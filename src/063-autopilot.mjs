@@ -112,15 +112,15 @@ async function apDecisionList(env) {
   const auto = (rows || []).filter((a) => a.result && a.result.auto_at);
   if (!ask.length && !auto.length) return { sent: false };
   const list = ask.slice(0, 10);
-  // v317 (59a5) pausing or resuming an outreach stream is never in a one-tap Approve all, on any copy
-  await secPut(env, "ap_list", { ids: list.filter((a) => a.type !== "outreach_stream").map((a) => a.id), at: new Date().toISOString() });
+  // v317 (59a5) pausing or resuming an outreach stream is never in a one-tap Approve all, on any copy; v318 (59a6) nor a daily cap change
+  await secPut(env, "ap_list", { ids: list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").map((a) => a.id), at: new Date().toISOString() });
   const lines = ["\u{1F4CB} <b>" + (ask.length ? ask.length + " thing" + (ask.length === 1 ? "" : "s") + " need" + (ask.length === 1 ? "s" : "") + " you" : "Nothing needs you") + "</b>"];
   list.forEach((a, i) => lines.push((i + 1) + ". " + esc(String(a.title).slice(0, 110))));
   if (ask.length > list.length) lines.push("…and " + (ask.length - list.length) + " more in Approvals.");
   if (auto.length) lines.push("\n\u{1F916} " + auto.length + " will send on autopilot today unless you stop them.");
   const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
   const client = (await apCfg(env).catch(() => ({}))).client;
-  const bulk = client ? list.filter(apBulkOk) : list.filter((a) => a.type !== "outreach_stream");
+  const bulk = client ? list.filter(apBulkOk) : list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap");
   if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
   if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions, tag changes that could start a message, and anything that contacts someone are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
