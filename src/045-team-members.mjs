@@ -157,19 +157,19 @@ function memAllowed(role, p, m) {
   // v160 client sub-account tokens and health: owner only
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   if (role === "support") {
-    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (m === "DELETE") return false;
     if (team != null && /^\/(actions|instance|settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|book|clients|demo-followups)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
   if (role === "manager") {
-    if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|locations|sources|claude-link)(\/|$)/.test(team)) return false;
+    if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;
     if (team != null && /^\/(settings|offers|charter|telegram\/setup|records\/(backfill|import-telegram)|money|instance)(\/|$)/.test(team)) return false;
     return !p.startsWith("/api/v1/operator/goals");
   }
-  if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|locations|sources|claude-link)(\/|$)/.test(team)) return false;
+  if (team != null && /^\/(money|costs|mission|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
   if (!write) return true;
   if (/^\/api\/v1\/operator\/(chat|voice|tool)$/.test(p)) return true;
   return team != null && /^\/(website-demos|demos\/build|analyse|scan|rescan|business|chat|threads)(\/|$)/.test(team);
@@ -665,7 +665,7 @@ var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|ou
 // team routes on this allow-list. Anything else (Studio's own sales, outreach, demos, fleet and finance tools, and any
 // route added later and not yet classified) is "not part of this Command". test/whitelabel-routes-v278.mjs fails if a
 // route exists in src/ that is on neither list, so nothing new can reach a client by default.
-var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
+var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
 var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }

@@ -80,6 +80,7 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "client-offers") { const ro = await clientOffersRoute(p, m, body, env); if (ro) return ro; }
   if (seg[0] === "biz-updates") { const rb = await bizRoute(p, m, body, env); if (rb) return rb; }
   if (seg[0] === "claude-link") { const rc = await clRoute(p, m, body, env, url); if (rc) return rc; }
+  if (seg[0] === "gmail-watch") { const rg = await gmRoute(p, m, env, url); if (rg) return rg; } // v294
   if (seg[0] === "locations") { const rl = await locRoute(p, m, body, env, url); if (rl) return rl; }
   if (seg[0] === "site-widget") { const rw = await selfWidgetRoute(p, m, body, env, request); if (rw) return rw; }
   if (seg[0] === "outreach-scoreboard" || seg[0] === "outreach-repair") { const rr = await outFixRoute(p, m, body, env); if (rr) return rr; }

@@ -677,6 +677,7 @@ async function emailStatsSummary(env, days = 7) {
 async function inboxRoute(request, rawEnv, ctx) {
   const env = teamEnv(rawEnv);
   const url = new URL(request.url);
+  if (url.pathname.startsWith('/api/v1/inbox/gmail/')) return gmailWebhook(request, env); // v294 Gmail watch
   const key = url.pathname.replace(/^\/api\/v1\/inbox\/ghl\/?/, '').replace(/\/+$/, '');
   if (!key || !sfKeyEq(key, String(await inboxKey(env) || ""))) return new Response(JSON.stringify({ ok: false }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   if (request.method !== 'POST') {
