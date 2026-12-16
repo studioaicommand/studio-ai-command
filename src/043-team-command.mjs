@@ -138,6 +138,10 @@ function preview(a) {
   if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + String(p.details).slice(0, 300) : ""}`;
   return a.title;
 }
+// v322 (R30) a suggestion from Claude to approve a card that needs a spoken yes needs one too
+function needsSpokenYes(a) {
+  return CONFIRM_TYPES.has(a.type) || (a.type === "claude_decide" && a.params?.decision !== "skip" && CONFIRM_TYPES.has(a.params?.target_type));
+}
 async function resolveAction(env, idOrNumber) {
   const s = String(idOrNumber || "").trim();
   if (/^\d{1,2}$/.test(s)) {
@@ -237,7 +241,7 @@ async function commandSnapshot(env) {
       needed_per_day: mission.needed_per_remaining_day,
       open_pipeline: mission.open_pipeline
     } : "Stripe not connected",
-    approvals_waiting: pending.map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, needs_spoken_yes: CONFIRM_TYPES.has(a.type) })),
+    approvals_waiting: pending.map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, needs_spoken_yes: needsSpokenYes(a) })),
     calls_next_48h: appts?.appointments?.map((x) => ({ calendar: x.calendar, title: x.title, start: x.start, status: x.status })) || "calendar unavailable",
     latest_briefing: b ? { title: b.title, at: b.created_at, headline: (b.body.match(/\*\*Headline:?\*\*:?\s*([^\n]+)/i)?.[1] || b.body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "").slice(0, 400) } : null,
     growth: { top_prospects_to_contact: prospects, latest_brand_radar: radar[0] || "not run yet: start the brand_radar shift" },
@@ -414,7 +418,7 @@ async function commandTool(env, name, args = {}, ctx) {
   if (name === "command_status" || name === "executive_team_status") return { ok: true, ...await commandSnapshot(env) };
   if (name === "list_approvals") {
     const rows = await select(env, "team_actions", pendingQuery);
-    return { ok: true, count: rows.length, items: rows.slice(0, Math.min(Number(args.limit) || 15, 40)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: CONFIRM_TYPES.has(a.type) })) };
+    return { ok: true, count: rows.length, items: rows.slice(0, Math.min(Number(args.limit) || 15, 40)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: needsSpokenYes(a) })) };
   }
   if (name === "clear_approvals") {
     const rows = await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,created_at");
@@ -441,12 +445,29 @@ async function commandTool(env, name, args = {}, ctx) {
     }
     if (args.decision !== "approve") return { ok: false, error: "decision must be approve or reject" };
     const edits = args.edits && typeof args.edits === "object" ? args.edits : void 0;
-    if (CONFIRM_TYPES.has(a.type)) {
+    // v322 (red team R30) approving Claude's suggestion approves the original card, so a suggestion to approve a card that needs a
+    // spoken yes (an email, a text, a booking, a contact delete, an invoice...) needs the same read-back and code as that card: the
+    // original is read fresh (its live type counts, as does the type saved on the suggestion), the read-back is the original's words
+    // and the code is tied to the original's id. A suggestion can't be changed here (that could point it at another card), and if
+    // the original can't be read nothing is done. A suggestion to skip sends nothing and needs no code.
+    let conf = CONFIRM_TYPES.has(a.type) ? a : null, lead = "";
+    if (a.type === "claude_decide") {
+      if (edits) return { ok: false, error: "A suggestion from Claude can't be changed. Change the original card instead, then decide it." };
+      if (a.params?.decision !== "skip") {
+        const tid = String(a.params?.target_id || "");
+        const rows = /^[0-9a-f-]{8,40}$/i.test(tid) ? await select(env, "team_actions", "id=eq." + enc(tid) + "&limit=1").catch(() => null) : [];
+        if (!Array.isArray(rows)) return { ok: false, error: "I couldn't read the card this suggestion would approve just now, so nothing was done. Try again in a minute." };
+        const t = rows[0];
+        if (t && (CONFIRM_TYPES.has(t.type) || CONFIRM_TYPES.has(a.params?.target_type))) { conf = t; lead = "Approving Claude's suggestion does this: "; }
+        else if (!t && CONFIRM_TYPES.has(a.params?.target_type)) return { ok: false, error: "The card this suggestion would approve is gone, so nothing was done." };
+      }
+    }
+    if (conf) {
       const code = String(args.confirm_code || "").trim().toLowerCase();
-      const valid = code && (code === await confirmCode(env, a.id) || code === await confirmCode(env, a.id, 1));
+      const valid = code && (code === await confirmCode(env, conf.id) || code === await confirmCode(env, conf.id, 1));
       if (!valid) {
-        const merged = { ...a, params: { ...a.params, ...edits || {} } };
-        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, a.id), read_back: preview(merged), say: "Read this back to Ty and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes." };
+        const merged = conf === a ? { ...a, params: { ...a.params, ...edits || {} } } : conf;
+        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, conf.id), read_back: lead + preview(merged), say: "Read this back to Ty and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes." };
       }
     }
     const row = await approveAction(env, a.id, edits);
