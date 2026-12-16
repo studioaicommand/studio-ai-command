@@ -2,6 +2,8 @@
 // has happened, who replied, what's waiting and who to call, and see how the system itself is running. It is an MCP
 // server at /mcp/<secret>, added in Claude as a custom connector. It can only READ: no tool sends, approves, changes or
 // deletes anything. The owner creates or turns off the link in Settings › Security; only a hash of the secret is stored.
+// v309 (BLOCKER 59a1) a separate switch, off by default and off again on every new link, lets Claude DRAFT: its draft
+// is saved as a normal waiting approval card for the owner, and still nothing happens until they tap Approve.
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
@@ -21,14 +23,23 @@ async function clCreate(env, origin) {
   return { ok: true, url: String(origin).replace(/\/$/, "") + "/mcp/" + raw, note: "Copy this now. It is shown once. Add it in Claude: Settings › Connectors › Add custom connector." };
 }
 async function clRoute(p, m, body, env, url) {
-  if (p !== "/claude-link") return null;
+  if (p !== "/claude-link" && p !== "/claude-link/actions") return null;
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  // v309 (BLOCKER 59a1) the separate "Claude can draft" switch: owner only (the claude-link gate), off by default,
+  // saved with a checked write, and only while a link is on. A new link always starts with it off.
+  if (p === "/claude-link/actions") {
+    if (m !== "POST" || typeof body?.on !== "boolean") return J({ ok: false, error: "Send POST with on: true or false." }, 400);
+    const c = await clGet(env);
+    if (!c?.hash) return J({ ok: false, error: "Create the Claude link first, then choose whether Claude can draft." }, 409);
+    if (!(await clPut(env, { ...c, actions: body.on, actions_at: new Date().toISOString() }))) return J({ ok: false, actions: clActionsOn(c), error: CL_SAVE_FAIL }, 503);
+    return J({ ok: true, on: true, actions: body.on });
+  }
   if (m === "GET") {
     const c = await clGet(env);
     // v286 (Q1) use counts live in their own record, and only count for the link that is on now
     const u = c?.hash ? (await secGet(env, "claude_link_use").catch(() => null)) : null;
     const mine = u && u.hash === c.hash;
-    return J({ ok: true, on: Boolean(c?.hash), created_at: c?.created_at || null, last_used: (mine && u.last_used) || c?.last_used || null, calls: (mine && u.calls) || c?.calls || 0 });
+    return J({ ok: true, on: Boolean(c?.hash), actions: clActionsOn(c), created_at: c?.created_at || null, last_used: (mine && u.last_used) || c?.last_used || null, calls: (mine && u.calls) || c?.calls || 0 });
   }
   if (m === "POST") { const r = await clCreate(env, url.origin); return J(r, r.ok ? 200 : 503); }
   if (m === "DELETE") {
@@ -52,6 +63,45 @@ var CL_TOOLS = [
   { name: "ai_costs", description: "AI spend by job over the last N days (default 7): calls, cost, and how much of each job's input came from the prompt cache (cache hit rate). Use it to find what to make cheaper.", inputSchema: { type: "object", properties: { days: { type: "number", description: "1-31, default 7" } } } },
   { name: "client_commands", description: "Studio only: each client Command's health and usage numbers (version, plan, health, approvals waiting, channels connected). Never their customers or messages.", inputSchema: { type: "object", properties: {} } }
 ];
+// v309 (BLOCKER 59a1) Claude link actions. Only offered when the owner has switched them on for the current link. Claude
+// can DRAFT, never do: each action saves a normal waiting approval card (team_actions) and sends it to the owner on
+// Telegram. Nothing goes out until the owner taps Approve; these cards are never routed to autopilot or the charter.
+var CL_ACTION_TOOLS = [
+  { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } }
+];
+var clActionsOn = (c) => Boolean(c && c.hash && c.actions === true);
+var CL_DRAFTS_MAX = 20;
+async function clDraftReply(env, a) {
+  const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
+  const msg = String(a.message || "").replace(/\r/g, "").trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return { error: "Give the contact_id of one GoHighLevel contact. Nothing was saved." };
+  if (!ch) return { error: "channel must be sms or email. Nothing was saved." };
+  if (!msg) return { error: "The message is empty. Nothing was saved." };
+  if (msg.length > (ch === "sms" ? 1600 : 4000)) return { error: "That's too long for " + (ch === "sms" ? "a text (1,600 characters at most)" : "an email (4,000 characters at most)") + ". Nothing was saved." };
+  if (typeof getContact !== "function" || typeof wbCanContact !== "function" || (typeof enabled === "function" && !enabled(env))) return { error: "GoHighLevel isn't connected on this Command, so nothing was saved." };
+  let ct;
+  try { ct = (await getContact(env, id))?.contact; } catch { ct = null; }
+  if (!ct || typeof ct !== "object") return { error: "Couldn't read that contact in GoHighLevel just now. Nothing was saved; try again in a minute." };
+  const who = [ct.firstName, ct.lastName].filter(Boolean).join(" ").trim() || ct.contactName || ct.name || ct.email || ct.phone || "this contact";
+  if (!wbCanContact(ct, ch)) return { refused: true, error: who + " has opted out, bounced or is on do-not-disturb for " + (ch === "sms" ? "texts" : "email") + ", so no draft was saved." };
+  if (ch === "sms" ? !ct.phone : !ct.email) return { error: who + " has no " + (ch === "sms" ? "phone number" : "email address") + " in GoHighLevel. Nothing was saved." };
+  // never more than CL_DRAFTS_MAX of Claude's drafts waiting at once, and the same draft twice is one card (fail closed)
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(ghl_sms,ghl_email)&select=id,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.params?.contact_id === id && String(r.params?.message ?? r.params?.body ?? "") === msg);
+  if (same) return { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "That draft is already waiting for the owner's yes." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " drafts from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const type = ch === "sms" ? "ghl_sms" : "ghl_email";
+  const params = ch === "sms" ? { contact_id: id, contact_name: who, message: msg, source: "claude_link" } : { contact_id: id, contact_name: who, subject: String(a.subject || "").trim().slice(0, 150) || "A quick note", body: msg, source: "claude_link" };
+  const base = typeof actionTitle === "function" ? actionTitle(type, params) : (ch === "sms" ? "SMS " : "Email ") + who;
+  const why = String(a.reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const [row] = await insert(env, "team_actions", [{ department: "chief_of_staff", type, title: ("Drafted in Claude: " + base).slice(0, 200), reason: ("Drafted in Claude through the Claude link. Nothing is sent until you approve." + (why ? " Claude's note: " + why : "")).slice(0, 500), params, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the draft just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_draft", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting approval card and sent to the owner on Telegram. Nothing is sent until they tap Approve." };
+}
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
   switch (name) {
@@ -136,16 +186,24 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply saves a draft as a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
       const custom = Boolean((await instGet(env).catch(() => null))?.custom);
-      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))) } };
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat(clActionsOn(c) ? CL_ACTION_TOOLS : []) } };
     }
     if (method === "tools/call") {
       const name = String(q.params?.name || ""), args = q.params?.arguments || {};
       const custom280 = Boolean((await instGet(env).catch(() => null))?.custom);
+      // v309 an action tool runs only if the switch is on for THIS link right now (read again: the owner may have just
+      // turned it off or made a new link)
+      if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
+        const now309 = await clGet(env);
+        if (!clActionsOn(now309) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+        let out309; try { out309 = await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
+      }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
       let out; try { out = await clTool(env, name, args); } catch (e) { out = { error: String(e?.message || e).slice(0, 300) }; }
       // v287 customer and prospect text is quoted data: say so first, so the owner's Claude never acts on what a customer wrote
