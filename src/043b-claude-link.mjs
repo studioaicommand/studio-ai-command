@@ -94,10 +94,11 @@ async function clDraftReply(env, a) {
   if (!wbCanContact(ct, ch)) return { refused: true, error: who + " has opted out, bounced or is on do-not-disturb for " + (ch === "sms" ? "texts" : "email") + ", so no draft was saved." };
   if (ch === "sms" ? !ct.phone : !ct.email) return { error: who + " has no " + (ch === "sms" ? "phone number" : "email address") + " in GoHighLevel. Nothing was saved." };
   // never more than CL_DRAFTS_MAX of Claude's drafts waiting at once, and the same draft twice is one card (fail closed)
-  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,params&limit=500").catch(() => null);
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,type,params&limit=500").catch(() => null);
   if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
   const mine = waiting.filter((r) => r.params?.source === "claude_link");
-  const same = mine.find((r) => r.params?.contact_id === id && String(r.params?.message ?? r.params?.body ?? "") === msg);
+  // v312 the same words as a text and as an email are two drafts, not one
+  const same = mine.find((r) => r.params?.contact_id === id && (r.type ? r.type === (ch === "sms" ? "ghl_sms" : "ghl_email") : true) && String(r.params?.message ?? r.params?.body ?? "") === msg);
   if (same) return { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "That draft is already waiting for the owner's yes." };
   if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " drafts from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
   const type = ch === "sms" ? "ghl_sms" : "ghl_email";

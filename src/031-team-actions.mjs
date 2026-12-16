@@ -1,4 +1,14 @@
 // src/team/actions.js
+// v312 (red team R26) a text or email Claude drafted through the Claude link is checked again right before it is sent:
+// a customer who opted out, bounced or went on do-not-disturb since the draft gets nothing, and a contact that can't
+// be read sends nothing (fail closed). The card shows why.
+async function clStillWanted(env, p, ch) {
+  if (p?.source !== "claude_link") return;
+  let ct = null;
+  try { ct = typeof getContact === "function" ? (await getContact(env, p.contact_id))?.contact : null; } catch { ct = null; }
+  if (!ct || typeof ct !== "object" || typeof wbCanContact !== "function") throw new Error("Not sent: couldn't read this contact in GoHighLevel to check they still want " + (ch === "sms" ? "texts" : "emails") + ". Try approving again in a minute.");
+  if (!wbCanContact(ct, ch)) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb for " + (ch === "sms" ? "texts" : "email") + " since Claude drafted this. Nothing went to them.");
+}
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);
@@ -26,10 +36,12 @@ async function execute(env, type, p) {
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.body || "").trim()) throw new Error("This email is empty, so nothing was sent. Add the words with Change it, then approve.");
       { const hold = await prospectMailHold(env, { contactId: p.contact_id, prospectId: p.prospect_id }); if (hold) throw new Error("Not sent: " + hold); }
+      await clStillWanted(env, p, "email");
       { const r = await sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN })); await prospectMailSent(env, { contactId: p.contact_id, prospectId: p.prospect_id }); return r; }
     case "ghl_sms":
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.message || "").trim()) throw new Error("This text is empty, so nothing was sent. Add the words with Change it, then approve.");
+      await clStillWanted(env, p, "sms");
       return sendSms(env, p.contact_id, p.message);
     case "ghl_invoice":
       return moneySendInvoice(env, p);
