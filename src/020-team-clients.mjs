@@ -176,8 +176,38 @@ async function alertContact(env, c) {
   });
   return id;
 }
+// v295 (red team R23) lead alerts to the owner are capped per receptionist per hour. Each alert saves its own row for
+// this hour before anything is sent and counts this hour's rows up to its own (alerts sent all at once still count).
+// Past the cap one "alerts paused" notice goes out and later alerts that hour are held (the enquiry stays in the inbox).
+// When the row can't be saved the email still goes (it's free and holds the full message) but no SMS.
+var LEAD_ALERTS_PER_HOUR = 6;
+async function leadAlertSlot(env, c) {
+  const cid = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), hour = new Date().toISOString().slice(0, 13);
+  const hk = "walert:" + cid + ":" + hour + ":";
+  try {
+    const mine = hk + String(Date.now()).padStart(15, "0") + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await call(env, "POST", "team_settings", [{ key: mine, value: { at: Date.now() } }], "return=minimal");
+    const rows = await select(env, "team_settings", "select=key&key=like." + hk + "*&key=lte." + mine + "&limit=" + (LEAD_ALERTS_PER_HOUR + 2));
+    if (!Array.isArray(rows)) return null;
+    if (rows.length === 1) await remove(env, "team_settings", "key=like.walert:" + cid + ":*&key=lt." + hk).catch(() => {
+    }); // the first alert of an hour clears earlier hours' rows
+    return rows.length;
+  } catch {
+    return null;
+  }
+}
+// v295 the SMS carries only a tidy name and number: never the visitor's own words, a link, or a web address.
+function leadSmsName(n) {
+  const t = String(n || "").replace(/https?:\/\/\S*/gi, " ").replace(/\b[\w-]+(\.[\w-]+)+\S*/g, " ").replace(/[^\p{L} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return t || "Website visitor";
+}
 async function sendLeadAlert(env, c, lead, { test = false } = {}) {
   const out = { email: null, sms: null };
+  let slot = 0;
+  if (!test) {
+    slot = await leadAlertSlot(env, c);
+    if (slot !== null && slot > LEAD_ALERTS_PER_HOUR + 1) return { email: "held: hourly alert limit", sms: "held: hourly alert limit", held: true };
+  }
   let cid = null;
   try {
     cid = await alertContact(env, c);
@@ -189,12 +219,20 @@ async function sendLeadAlert(env, c, lead, { test = false } = {}) {
     out.email = out.sms = "No alert email set (or GHL not connected).";
     return out;
   }
+  if (slot !== null && slot === LEAD_ALERTS_PER_HOUR + 1) {
+    const note = `More website enquiries than usual for ${c.business_name} this hour, so alerts are paused until the next hour. They are all waiting in your inbox.`;
+    out.email = await sendEmail(env, cid, "Enquiry alerts paused for this hour", `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${esc5(note)}</p>`).then(() => "paused notice sent").catch((e) => String(e.message).slice(0, 120));
+    out.sms = c.alert_phone ? await sendSms(env, cid, note).then(() => "paused notice sent").catch((e) => String(e.message).slice(0, 120)) : "no mobile set";
+    out.held = true;
+    return out;
+  }
   const who = [lead.name, lead.phone, lead.email].filter(Boolean).join(" \xB7 ");
   const subject = `${test ? "TEST: " : ""}New enquiry from your AI receptionist${lead.name ? `: ${lead.name}` : ""}`;
   const html = `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${test ? "<b>This is a test alert.</b><br><br>" : ""}<b>${esc5(who || "A website visitor")}</b>${lead.urgent ? ` <span style="color:#c0392b">(urgent)</span>` : ""}<br>${esc5(lead.reason || "Wants to hear from the team")}${lead.preferred_time ? `<br>Preferred time: ${esc5(lead.preferred_time)}` : ""}<br><br>Please call or reply to them soon. The receptionist told them the team will be in touch.<br><span style="color:#5B6B82;font-size:13px">${esc5(c.business_name)} \xB7 AI receptionist by Studio Flow &amp; Systems</span></p>`;
-  const sms = `${test ? "TEST: " : ""}New enquiry (${c.business_name}): ${who || "website visitor"}. ${String(lead.reason || "").slice(0, 120)}${lead.urgent ? " URGENT" : ""}`;
+  const phone = String(lead.phone || "").replace(/[^\d+]/g, "").slice(0, 16);
+  const sms = test ? `TEST: New enquiry (${c.business_name}): ${[lead.name, lead.phone].filter(Boolean).join(" \xB7 ")}. ${String(lead.reason || "").slice(0, 120)}` : `New enquiry (${c.business_name}): ${leadSmsName(lead.name)}${phone ? " \xB7 " + phone : ""}${lead.urgent ? " (urgent)" : ""}. Their message is in your email and inbox.`;
   out.email = await sendEmail(env, cid, subject, html).then(() => "sent").catch((e) => String(e.message).slice(0, 120));
-  out.sms = c.alert_phone ? await sendSms(env, cid, sms).then(() => "sent").catch((e) => String(e.message).slice(0, 120)) : "no mobile set";
+  out.sms = !c.alert_phone ? "no mobile set" : slot === null ? "held: alert count unavailable (email sent)" : await sendSms(env, cid, sms).then(() => "sent").catch((e) => String(e.message).slice(0, 120));
   return out;
 }
 async function testAlert(env, id) {

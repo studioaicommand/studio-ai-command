@@ -180,6 +180,10 @@ async function chat(request, env, url, c, ctx) {
     });
     if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:" + cid292 + ":*&key=lt." + wk292).catch(() => {
     }); // v292 the first chat of a day clears earlier days' count rows
+    // v295 (red team R23) one alert per chat: a later message in the same chat with the same name and contact details
+    // doesn't text and email the owner again (the first alert already named them).
+    const leadKey = (l) => [l?.name, String(l?.phone || "").replace(/[^\d+]/g, ""), String(l?.email || "").toLowerCase()].join("|");
+    if (out.lead && conv?.lead_at && conv?.lead && leadKey(conv.lead) === leadKey(out.lead)) out.lead = null;
     if (out.lead) {
       const alert = preview2 ? { email: "preview: not sent", sms: "preview: not sent" } : await sendLeadAlert(env, c, out.lead).catch((e) => ({ email: String(e.message).slice(0, 100), sms: null }));
       await update(env, "client_conversations", `client_id=eq.${c.id}&session=eq.${session}`, { lead: { ...out.lead, alert }, lead_at: now(), escalated: !!out.lead.urgent }).catch(() => {
