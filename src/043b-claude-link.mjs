@@ -85,11 +85,12 @@ var CL_TOOLS = [
 var CL_ACTION_TOOLS = [
   { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } },
   { name: "rerun_job", description: "Ask to run one failing background job again now (the job's exact name, as listed under failing by system_health). It is saved as a waiting approval card for the owner and sent on Telegram; the job runs only when they tap Approve. Only jobs that are failing right now can be asked for.", inputSchema: { type: "object", properties: { job: { type: "string", description: "The job's name, e.g. Inbox sweep" }, reason: { type: "string", description: "One line on why, e.g. what was fixed, shown on the card" } }, required: ["job"] } },
+  { name: "decide_card", description: "Suggest approving or skipping one card that is waiting for the owner (id as shown by waiting_for_approval). Your suggestion is saved as its own waiting card and sent to the owner on Telegram with the original card's words; the original is approved (sent or done) or skipped only when the owner taps Approve on your suggestion. If the original changes or is decided first, nothing happens.", inputSchema: { type: "object", properties: { action_id: { type: "string", description: "The waiting card's id" }, decision: { type: "string", enum: ["approve", "skip"] }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["action_id", "decision"] } },
   { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
 var CL_DRAFTS_MAX = 20;
 // v310 every card type Claude can make counts towards the same cap of waiting cards
-var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job";
+var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job,claude_decide";
 async function clDraftReply(env, a) {
   const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
   const msg = String(a.message || "").replace(/\r/g, "").trim();
@@ -178,6 +179,60 @@ async function clRerunJob(env, a) {
   if (typeof askTy === "function") await askTy(env, row).catch(() => null);
   return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting \"Run again\" card and sent to the owner on Telegram. The job runs only when they tap Approve." };
 }
+// v316 (BLOCKER 59a4) suggest approving or skipping one waiting card: the suggestion is its own waiting claude_decide card
+// for the owner (never automatic, never in a one-tap "Approve all" on a client copy). It carries a fingerprint of the
+// original card, so if the original is changed, decided or replaced before the owner taps Approve, nothing happens.
+async function clCardPrint(t) {
+  const s = JSON.stringify([t?.type || "", t?.params || {}]);
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function clCardWords(t) {
+  const p = t?.params || {};
+  const w = p.body || p.message || p.note || p.details || p.summary || "";
+  return String(w).replace(/\r/g, "").slice(0, 700);
+}
+async function clDecideCard(env, a) {
+  const id = String(a.action_id || "").trim();
+  const dec = a.decision === "approve" ? "approve" : a.decision === "skip" || a.decision === "reject" ? "skip" : "";
+  if (!/^[0-9a-f-]{8,40}$/i.test(id)) return { error: "Give the id of one waiting card, as waiting_for_approval shows it. Nothing was saved." };
+  if (!dec) return { error: "decision must be approve or skip. Nothing was saved." };
+  const rows = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,title,params,status,department&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return { error: "Couldn't read that card just now. Nothing was saved; try again in a minute." };
+  const t = rows[0];
+  if (!t) return { error: "There's no card with that id. Nothing was saved." };
+  if (t.status !== "pending") return { refused: true, error: "That card isn't waiting any more (it is " + String(t.status || "decided") + "), so there's nothing to decide. Nothing was saved." };
+  if (t.type === "claude_decide") return { refused: true, error: "That card is already a suggestion; the owner decides it. Nothing was saved." };
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,type,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.type === "claude_decide" && r.params?.target_id === id);
+  if (same) return { saved_for_approval: same.params?.decision === dec, already_waiting: true, action_id: same.id, ...(same.params?.decision === dec ? {} : { error: "A suggestion to " + same.params?.decision + " that card is already waiting for the owner. Nothing new was saved." }), note: "A suggestion for that card is already waiting for the owner's yes." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " cards from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const why = String(a.reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const tt = String(t.title || t.type).slice(0, 150);
+  const params = { target_id: id, decision: dec, target_type: t.type, target_title: tt, print: await clCardPrint(t), details: clCardWords(t), source: "claude_link" };
+  const [row] = await insert(env, "team_actions", [{ department: t.department || "chief_of_staff", type: "claude_decide", title: ((dec === "approve" ? "Claude suggests approving: " : "Claude suggests skipping: ") + tt).slice(0, 200), reason: ("Claude suggested this through the Claude link. Approve this card to " + (dec === "approve" ? "approve the original (it goes out or is done as written)" : "skip the original (nothing is sent)") + "; nothing happens until you do. Turn this down to leave the original waiting." + (why ? " Claude's note: " + why : "")).slice(0, 500), params, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the suggestion just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_decide_ask", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting suggestion and sent to the owner on Telegram. The original card is " + (dec === "approve" ? "approved" : "skipped") + " only when they tap Approve on it." };
+}
+// run an approved claude_decide card (from execute): the original must still be waiting and unchanged
+async function clDecideRun(env, p) {
+  const id = String(p?.target_id || "");
+  if (!/^[0-9a-f-]{8,40}$/i.test(id)) throw new Error("This suggestion names no card, so nothing was done.");
+  const rows = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,title,params,status&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) throw new Error("Couldn't read the original card just now, so nothing was done. Try approving again in a minute.");
+  const t = rows[0];
+  if (!t) throw new Error("The original card is gone, so nothing was done.");
+  if (t.type === "claude_decide") throw new Error("A suggestion can't decide another suggestion, so nothing was done.");
+  if (t.status !== "pending") throw new Error("The original card isn't waiting any more (it is " + String(t.status || "decided") + "), so nothing was done.");
+  if ((await clCardPrint(t)) !== p.print) throw new Error("The original card changed after Claude looked at it, so nothing was done. Open it in Approvals and decide it yourself.");
+  if (p.decision === "approve") { const r = await approveAction(env, id); return { approved: id, status: r?.status || "done" }; }
+  if (p.decision === "skip") { await rejectAction(env, id, null); return { skipped: id }; }
+  throw new Error("This suggestion has no decision, so nothing was done.");
+}
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
   switch (name) {
@@ -262,7 +317,7 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call and rerun_job save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call, rerun_job and decide_card save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
@@ -277,7 +332,7 @@ async function claudeLink(request, env, url) {
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
         if (!(await clActions(env, now309)) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
-        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : name === "decide_card" ? await clDecideCard(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };

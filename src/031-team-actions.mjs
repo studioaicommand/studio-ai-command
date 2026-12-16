@@ -35,6 +35,9 @@ async function execute(env, type, p) {
       if (!r.ok) throw new Error(r.error || "The job didn't run.");
       return r;
     }
+    case "claude_decide": // v316 (BLOCKER 59a4) an approved suggestion from the Claude link approves or skips the original card
+      if (typeof clDecideRun !== "function") throw new Error("Claude suggestions aren't part of this Command.");
+      return clDecideRun(env, p);
     case "winback_campaign":
       return wbApprove(env, p);
     case "ghl_change":
