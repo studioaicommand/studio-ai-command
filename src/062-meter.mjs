@@ -279,8 +279,15 @@ async function voiceLiveTick(env, id, end, o = {}) {
     if (await meterHardStop()) stop = o.limitMsg || METER_LIMIT_MSG;
     else if (ran >= maxMin) stop = o.maxMsg || "Voice ended after " + Math.round(maxMin) + " minutes. Start again to continue.";
   }
-  if (stop) await voiceHangup(env, id);
-  const done = !!(end || stop);
+  // v304 (red team R24) "end" from the app is only a request: the WebRTC call stays live at OpenAI until the server
+  // hangs it up too. So every end (the app's goodbye, the limit) is hung up at OpenAI first; only a confirmed hang-up
+  // frees the call's place and forgets it. An unconfirmed one keeps the call (billed) marked "ending", so the next
+  // sweep (the hourly run, or any new call start in this scope) tries the hang-up again, and its place stays taken.
+  let done = false;
+  if (end || stop) {
+    if (await voiceHangup(env, id)) done = true;
+    else c.ending = true;
+  }
   if (done) await voiceClaimEnd(env, c, mins); // v303 its place is free again; its minutes count toward the month
   if (legacy) await voiceLiveSave(env, done ? legacy.filter((x) => x.id !== id) : legacy, key).catch(() => {});
   else if (done) await remove(env, "team_settings", "key=eq." + encodeURIComponent(voiceRowKey(key, id))).catch(() => {});
@@ -317,7 +324,7 @@ async function voiceSweep(env, o = {}) {
       if (!c || typeof c.id !== "string" || !/^rtc_[A-Za-z0-9_-]{4,100}$/.test(c.id) || !Number.isFinite(+c.at) || (perCall && c.id !== m[2])) continue;
       out.live++;
       const ran = (Date.now() - +c.at) / 6e4;
-      if (!hard && ran < maxMin) { keep.push(c); continue; }
+      if (!hard && ran < maxMin && !c.ending) { keep.push(c); continue; } // v304 a goodbye whose hang-up OpenAI didn't confirm is retried
       const owed = Math.round(Math.min(maxMin, Math.max(0, ran)) * rate * 1e4) / 1e4, extra = Math.round((owed - (+c.billed || 0)) * 1e4) / 1e4;
       if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model || "gpt-realtime", usd: extra, stage }); } catch {} c.billed = owed; out.billed_usd = Math.round((out.billed_usd + extra) * 1e4) / 1e4; changed = true; }
       if (await voiceHangup(env, c.id)) { out.ended++; changed = true; await voiceClaimEnd(env, c, Math.min(maxMin, Math.max(0, ran))); }
@@ -352,6 +359,9 @@ async function voiceClaim(env, o = {}) {
   const maxMin = +o.maxMin > 0 ? +o.maxMin : voiceNum(env.VOICE_CALL_MAX_MIN, 16);
   const mine = pre + vClaimTs(t) + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
   const drop = () => remove(env, "team_settings", "key=eq." + encodeURIComponent(mine)).catch(() => {});
+  // v304 (R24) first retry the hang-ups of this scope's calls whose goodbye OpenAI didn't confirm (and end overdue ones),
+  // so a call that is really over frees its place before the places are counted
+  await voiceSweep(env, { key: o.key || VOICE_LIVE_KEY }).catch(() => {});
   try { await call(env, "POST", "team_settings", [{ key: mine, value: { at: t }, updated_at: new Date(t).toISOString() }], "return=minimal"); }
   catch { return { ok: false, why: "busy" }; }
   let rows;

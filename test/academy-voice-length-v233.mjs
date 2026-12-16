@@ -68,12 +68,13 @@ r = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/opera
 assert(Math.abs(sum(rtRows(C)) - 1.2) < 0.002, "A second tick straight after books nothing twice (" + sum(rtRows(C)) + ")");
 
 // 4. Hanging up books the last part and forgets the call; a later tick for it does nothing.
+assert(!oa.some((x) => /hangup/.test(x.u)), "No hang-up was sent to OpenAI while a normal call was ticking");
 r = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/operator/voice-tick", { call_id: id1, end: true });
 assert(r.j.ok && !live(C).some((x) => x.id === id1), "Hang-up forgets the call (" + r.t + ")");
 const afterEnd = sum(rtRows(C));
 r = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/operator/voice-tick", { call_id: id1 });
 assert(r.s === 404 && !r.j.ok && sum(rtRows(C)) === afterEnd, "A tick for an ended call does nothing (" + r.s + ")");
-assert(!oa.some((x) => /hangup/.test(x.u)), "No hang-up was sent to OpenAI for a normal call");
+assert(oa.filter((x) => /hangup/.test(x.u)).length === 1 && oa.some((x) => x.u.endsWith("/v1/realtime/calls/" + id1 + "/hangup")), "v304 (R24): the goodbye hangs the call up at OpenAI too, once (" + oa.filter((x) => /hangup/.test(x.u)).map((x) => x.u).join(", ") + ")");
 
 // 5. A browser can't inflate or shrink the length: it comes from the server clock, and bad IDs are refused.
 r = await go(client, envC, "https://academy.test", "academy-key", "/api/v1/operator/voice-tick", { call_id: "rtc_../../x", seconds: 99999 });
