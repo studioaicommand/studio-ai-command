@@ -79,6 +79,8 @@ async function route2(request, env, url, ctx) {
   }
   if (seg[0] === "client-offers") { const ro = await clientOffersRoute(p, m, body, env); if (ro) return ro; }
   if (seg[0] === "biz-updates") { const rb = await bizRoute(p, m, body, env); if (rb) return rb; }
+  // v320 (59b1) cloud browser with a Live View link (Studio's own Command, owner only)
+  if (seg[0] === "cloud-browser") { const rcb = await cbRoute(p, m, body, env); if (rcb instanceof Response) return rcb; }
   if (seg[0] === "claude-link") { const rc = await clRoute(p, m, body, env, url); if (rc) return rc; }
   if (seg[0] === "gmail-watch") { const rg = await gmRoute(p, m, env, url); if (rg) return rg; } // v294
   if (seg[0] === "locations") { const rl = await locRoute(p, m, body, env, url); if (rl) return rl; }

@@ -23,7 +23,7 @@ export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\""
 // leak reports, rankings, the website builder, Studio's call lists) never ships to a client at all. build.py marks every
 // module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
 // none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
-export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases"];
+export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser"];
 // Next (58b): 010 leak, 022/023 website demos, 026 demo, 029 hunt, 030 campaign and 032 acquisition still share helpers with
 // client features (money/esc, the receptionist prompt, the offers page, the finder); split those helpers out, then add them here.
 const NOPE = "Not part of this Command.";

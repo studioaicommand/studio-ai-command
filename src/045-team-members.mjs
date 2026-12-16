@@ -154,6 +154,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/(fleet|fleet-info)(\/|$)/.test(team)) return false;
   // v156 the plan and free trial are the owner's alone
   if (team != null && /^\/trial(\/|$)/.test(team)) return false;
+  // v320 (59b1) the cloud browser (a live, signed-in browser) is the owner's alone
+  if (team != null && /^\/cloud-browser(\/|$)/.test(team)) return false;
   // v160 client sub-account tokens and health: owner only
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   if (role === "support") {
@@ -674,7 +676,7 @@ var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|ou
 // route added later and not yet classified) is "not part of this Command". test/whitelabel-routes-v278.mjs fails if a
 // route exists in src/ that is on neither list, so nothing new can reach a client by default.
 var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
-var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
+var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "cloud-browser", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
   // v280 gate on the same first segment the router uses (route2 splits on "/" and drops empty parts), so extra or
