@@ -2,12 +2,26 @@
 // v312 (red team R26) a text or email Claude drafted through the Claude link is checked again right before it is sent:
 // a customer who opted out, bounced or went on do-not-disturb since the draft gets nothing, and a contact that can't
 // be read sends nothing (fail closed). The card shows why.
-async function clStillWanted(env, p, ch) {
-  if (p?.source !== "claude_link") return;
+// v315 (red team R26b) on a client copy every customer send from a card (a text, email, reply or follow-up the AI team
+// drafted) gets the same check right before it goes, so a customer who texts STOP while the card waits gets nothing.
+// Studio's own Command keeps its prospect checks (prospectMailHold); billing reminders are not marketing and are left out.
+var CL_DND_KEYS = { sms: "SMS", email: "Email", whatsapp: "WhatsApp", fb: "FB", ig: "FB", gmb: "GMB", call: "Call" };
+function clChannel(sendType) { const t = String(sendType || "SMS").toLowerCase(); return t === "email" ? "email" : t === "sms" ? "sms" : t; }
+async function clStillWanted(env, p, ch, opts) {
+  const fromClaude = p?.source === "claude_link";
+  if (!fromClaude) {
+    if (!opts?.customer) return;
+    if (!(typeof apIsClient === "function" && await apIsClient(env))) return;
+  }
+  const word = ch === "sms" ? "texts" : ch === "email" ? "emails" : "messages";
+  const who = fromClaude ? "Claude drafted this" : "this was drafted";
+  if (!p?.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
   let ct = null;
   try { ct = typeof getContact === "function" ? (await getContact(env, p.contact_id))?.contact : null; } catch { ct = null; }
-  if (!ct || typeof ct !== "object" || typeof wbCanContact !== "function") throw new Error("Not sent: couldn't read this contact in GoHighLevel to check they still want " + (ch === "sms" ? "texts" : "emails") + ". Try approving again in a minute.");
-  if (!wbCanContact(ct, ch)) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb for " + (ch === "sms" ? "texts" : "email") + " since Claude drafted this. Nothing went to them.");
+  if (!ct || typeof ct !== "object" || typeof wbCanContact !== "function") throw new Error("Not sent: couldn't read this contact in GoHighLevel to check they still want " + word + ". Try approving again in a minute.");
+  const key = CL_DND_KEYS[ch];
+  const chanDnd = key && key !== "SMS" && key !== "Email" && String(ct.dndSettings?.[key]?.status || "").toLowerCase() === "active";
+  if (chanDnd || !(ch === "email" || ch === "sms" ? wbCanContact(ct, ch) : wbCanContact({ ...ct, dndSettings: {} }, "sms"))) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb for " + (ch === "sms" ? "texts" : ch === "email" ? "email" : "these messages") + " since " + who + ". Nothing went to them.");
 }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
@@ -36,12 +50,12 @@ async function execute(env, type, p) {
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.body || "").trim()) throw new Error("This email is empty, so nothing was sent. Add the words with Change it, then approve.");
       { const hold = await prospectMailHold(env, { contactId: p.contact_id, prospectId: p.prospect_id }); if (hold) throw new Error("Not sent: " + hold); }
-      await clStillWanted(env, p, "email");
+      await clStillWanted(env, p, "email", { customer: true });
       { const r = await sendEmail(env, p.contact_id, p.subject, brandedEmail({ body: p.body, origin: env.STUDIO_PUBLIC_ORIGIN })); await prospectMailSent(env, { contactId: p.contact_id, prospectId: p.prospect_id }); return r; }
     case "ghl_sms":
       if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
       if (!String(p.message || "").trim()) throw new Error("This text is empty, so nothing was sent. Add the words with Change it, then approve.");
-      await clStillWanted(env, p, "sms");
+      await clStillWanted(env, p, "sms", { customer: true });
       return sendSms(env, p.contact_id, p.message);
     case "ghl_invoice":
       return moneySendInvoice(env, p);
@@ -53,11 +67,13 @@ async function execute(env, type, p) {
         return sendEmail(env, p.contact_id, p.subject || "About your invoice", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message", cta: { ...(p.cta || {}), url: inv.hosted_invoice_url || p.cta?.url } }));
       }
       if (p.send_type === "Email") { const hold = await prospectMailHold(env, { contactId: p.contact_id }); if (hold) throw new Error("Not sent: " + hold); }
+      await clStillWanted(env, p, clChannel(p.send_type), { customer: true }); // v315 R26b
       if (p.send_type === "Email") { const r287 = await sendEmail(env, p.contact_id, p.subject || "Following up from Studio Flow & Systems", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "followup" })); await prospectMailSent(env, { contactId: p.contact_id }); return r287; } // v287 R20 a follow-up email counts toward one email a day
       return req(env, "POST", "/conversations/messages", { type: p.send_type || "SMS", contactId: p.contact_id, message: String(p.message).slice(0, 1600) }, "2021-04-15");
     }
     case "ghl_reply": {
       if (!p.message || !String(p.message).trim()) throw new Error("This one was handed to you: reply to them yourself in GHL Conversations, then reject this card.");
+      await clStillWanted(env, p, clChannel(p.send_type), { customer: true }); // v315 R26b
       // v186 email replies need a subject and HTML body, threaded onto the customer's email when we know it
       if (p.send_type === "Email") {
         const msg = String(p.message).slice(0, 6000);

@@ -32,6 +32,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
     return Response.json([]); }
   if (u.includes("services.leadconnectorhq.com")) {
     if (!init.signal) sawSignal = false;
+    if (/\/contacts\/c1(\?|$)/.test(u) && m === "GET") return Response.json({ contact: { id: "c1", firstName: "Sam", tags: [] } }); // v315 R26b: a customer send checks the contact right before it goes
     const loc = /fake-ghl-other/.test(String(init.headers?.Authorization || "")) ? "loc-other" : "loc-academy";
     const isSearch = u.includes("/conversations/search"), isSend = u.includes("/conversations/messages") && m === "POST";
     if (isSearch || isSend) {

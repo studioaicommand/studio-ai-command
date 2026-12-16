@@ -20,6 +20,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
     if (m === "POST") { const rows = [].concat(body).map((r) => ({ id: "id" + (++seq), created_at: new Date().toISOString(), ...r })); for (const r of rows) { if (path === "team_settings") { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) t[i] = r; else t.push(r); } else t.push(r); } return Response.json(rows); }
     if (m === "PATCH") { const rows = t.filter((r) => match(r, qq)); rows.forEach((r) => Object.assign(r, body)); return Response.json(rows); }
     return Response.json([]); }
+  if (/\/contacts\/c1(\?|$)/.test(u) && m === "GET") return Response.json({ contact: { id: "c1", firstName: "Sam", tags: [] } }); // v315 R26b: a customer send checks the contact right before it goes
   if (u.includes("/conversations/messages") && m === "POST") { mails.push(body); return Response.json({ messageId: "m1" }); }
   return Response.json({}); };
 globalThis.caches = undefined;
