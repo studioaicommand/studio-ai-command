@@ -226,13 +226,22 @@ async function sendLeadAlert(env, c, lead, { test = false } = {}) {
     out.held = true;
     return out;
   }
-  const who = [lead.name, lead.phone, lead.email].filter(Boolean).join(" \xB7 ");
   // v297 (red team R23b) a client's Command never shows Studio's name: the footer credits Studio only on Studio's own
   // copy, and a client copy (or a profile that can't be read) ends with the business name alone.
   const ci297 = await instGet(env).catch(() => null);
   const credit = ci297 && !ci297.custom ? " \xB7 AI receptionist by Studio Flow &amp; Systems" : "";
-  const subject = `${test ? "TEST: " : ""}New enquiry from your AI receptionist${lead.name ? `: ${lead.name}` : ""}`;
-  const html = `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${test ? "<b>This is a test alert.</b><br><br>" : ""}<b>${esc5(who || "A website visitor")}</b>${lead.urgent ? ` <span style="color:#c0392b">(urgent)</span>` : ""}<br>${esc5(lead.reason || "Wants to hear from the team")}${lead.preferred_time ? `<br>Preferred time: ${esc5(lead.preferred_time)}` : ""}<br><br>Please call or reply to them soon. The receptionist told them the team will be in touch.<br><span style="color:#5B6B82;font-size:13px">${esc5(c.business_name)}${credit}</span></p>`;
+  // v300 (red team R23c) visitor words in the owner's enquiry email are shown with every link broken on purpose
+  // (hxxps://, dots as [.]) so no email app can turn them into something clickable. A real email address is kept as is.
+  const leadDefang = (s) => {
+    return String(s ?? "").replace(/\bh[tx]{2}p(s?):\/\//gi, "hxxp$1://").replace(/\bftp(s?):\/\//gi, "fxp$1://").replace(/\bwww\./gi, "www[.]").replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2[.]$3[.]$4").replace(/(^|[^\w@.\-\[])((?:[\w-]+\.)+[a-z]{2,})(?![\w-])/gi, (m, pre, host) => pre + host.replace(/\./g, "[.]"));
+  };
+  const leadEmailShown = (e) => {
+    const t = String(e || "").trim();
+    return /^[^\s@:/<>"']+@[^\s@:/<>"']+\.[a-z]{2,}$/i.test(t) ? t : leadDefang(t);
+  };
+  const subject = `${test ? "TEST: " : ""}New enquiry from your AI receptionist${lead.name ? `: ${leadDefang(lead.name)}` : ""}`;
+  const whoShown = [lead.name && leadDefang(lead.name), lead.phone && leadDefang(lead.phone), lead.email && leadEmailShown(lead.email)].filter(Boolean).join(" \xB7 ");
+  const html = `<p style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif">${test ? "<b>This is a test alert.</b><br><br>" : ""}<b>${esc5(whoShown || "A website visitor")}</b>${lead.urgent ? ` <span style="color:#c0392b">(urgent)</span>` : ""}<br>They wrote: ${esc5(leadDefang(lead.reason || "Wants to hear from the team"))}${lead.preferred_time ? `<br>Preferred time: ${esc5(leadDefang(lead.preferred_time))}` : ""}<br><span style="color:#5B6B82;font-size:13px">This came from a visitor on your website. Any links they typed are shown broken on purpose: don't open them or sign in anywhere because of this message.</span><br><br>Please call or reply to them soon. The receptionist told them the team will be in touch.<br><span style="color:#5B6B82;font-size:13px">${esc5(c.business_name)}${credit}</span></p>`;
   const phone = String(lead.phone || "").replace(/[^\d+]/g, "").slice(0, 16);
   const sms = test ? `TEST: New enquiry (${c.business_name}): ${[lead.name, lead.phone].filter(Boolean).join(" \xB7 ")}. ${String(lead.reason || "").slice(0, 120)}` : `New enquiry (${c.business_name}): ${leadSmsName(lead.name)}${phone ? " \xB7 " + phone : ""}${lead.urgent ? " (urgent)" : ""}. Their message is in your email and inbox.`;
   out.email = await sendEmail(env, cid, subject, html).then(() => "sent").catch((e) => String(e.message).slice(0, 120));
