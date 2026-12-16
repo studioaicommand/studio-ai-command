@@ -54,6 +54,8 @@ const FT = "cd".repeat(24);
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "academy-key", FLEET_TOKEN: FT, SEAL_KEY: "a".repeat(64), SUPABASE_URL: "https://sb-academy.test", SUPABASE_SECRET_KEY: "s", ANTHROPIC_API_KEY: "fake-anthropic", TELEGRAM_BOT_TOKEN: "fake-academy-bot", GHL_TOKEN: "fake-ghl", GHL_LOCATION_ID: "loc-academy", PUBLIC_ORIGIN: "https://academy.test", GHL_TIMEOUT_MS: "200" };
 const call = async (path, b, key = "academy-key") => { waits.length = 0; const r = await w.fetch(new Request("https://academy.test" + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx); await Promise.all(waits); return { s: r.status, j: await r.json().catch(() => ({})) }; };
 assert((await call("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", template: "courses_coaching", apply_template: true, brief: "We run a 6-week Beginners Meditation course for $390.", modules: {} })).s === 200, "Test Academy client copy is set up");
+// v287 (R9) the phone receptionist is Growth: this client is on Growth so its phone memory is part of the journey
+await (await import("./lib/plan.mjs")).setPlan(w, env, "https://academy.test", "growth");
 const readHealth = async () => { const r = await call("/api/v1/team/cron-health"); return { at: r.j.last_run, steps: r.j.steps || {}, streaks: Object.fromEntries((r.j.failing || []).map((f) => [f.job, f.runs_in_a_row])) }; };
 const owner = () => tg.filter((t) => t.startsWith("7:"));
 const headsUps = () => owner().filter((t) => /needs a fix/.test(t));

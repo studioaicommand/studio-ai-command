@@ -8,4 +8,10 @@ const block = api.slice(api.indexOf("v132 Get set up"), api.indexOf("total: step
 const steps = new Set(block.match(/\bid: "[a-z_]+"/g) || []).size;
 assert.ok(steps >= 10 && doc.includes(steps + " steps, each checked live"), "guide says " + steps + " Get set up steps");
 assert.ok(/command-test-academy/.test(upd) && doc.includes("command-test-academy") && !/any client with "test"/.test(doc), "guide names the same test client the update script uses");
+{ // v287 (60) the launch SOP matches billing and plans: Stripe monthly billing, Core/Growth/Multi-location, no GHL payment link
+  const sop = R("kit/LAUNCH A CLIENT IN AN HOUR (SOP).md"), app = R("src/038-app-assets.mjs");
+  for (const b of ["Plan and add-ons", "Start free trial", "Set up monthly billing"]) assert.ok(sop.includes("**" + b + "**") && app.includes(b), "SOP names the real button " + b);
+  assert.ok(/Core\*\*, \*\*Growth\*\* or \*\*Multi-location/.test(sop), "SOP names the three plans");
+  assert.ok(!/GHL payment link|\$200 on \$997|Founding Command, \$2,900/.test(sop), "SOP has no old payment-link or fair-use wording");
+}
 console.log("  ✓ Guide matches the code: " + tables + " tables, " + steps + " steps, Test Academy first\n1 passed, 0 failed");

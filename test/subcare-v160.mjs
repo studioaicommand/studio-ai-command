@@ -62,7 +62,7 @@ x = await call("/subcare/run", {});
 assert(x.j.ok && x.j.results.length === 2 && x.j.results.find((y) => y.id === "self").status === "ok", "Run now checks every account (Studio's is all good)");
 const { default: _ } = { default: 0 };
 const src = await (await import("fs")).promises.readFile(W, "utf8");
-assert(/\["Sub-account care", \(\) => scTick\(e\)/.test(src) && /t\.hour !== 2/.test(src), "It runs every night at 2am");
+assert(/\["Sub-account care", (studio\()?\(\) => scTick\(e\)/.test(src) && /t\.hour !== 2/.test(src), "It runs every night at 2am");
 // staff can't see client tokens or health
 const mem = new Function(src.match(/function memAllowed\(role, p, m\) \{[\s\S]*?\n\}/)[0] + "; return memAllowed;")();
 assert(mem("manager", "/api/v1/team/subcare", "GET") === false && mem("owner", "/api/v1/team/subcare", "GET") === true, "Only the owner can see Sub-account care");

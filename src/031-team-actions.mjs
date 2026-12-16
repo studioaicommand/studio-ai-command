@@ -35,7 +35,7 @@ async function execute(env, type, p) {
         return sendEmail(env, p.contact_id, p.subject || "About your invoice", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "message", cta: { ...(p.cta || {}), url: inv.hosted_invoice_url || p.cta?.url } }));
       }
       if (p.send_type === "Email") { const hold = await prospectMailHold(env, { contactId: p.contact_id }); if (hold) throw new Error("Not sent: " + hold); }
-      if (p.send_type === "Email") return sendEmail(env, p.contact_id, p.subject || "Following up from Studio Flow & Systems", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "followup" }));
+      if (p.send_type === "Email") { const r287 = await sendEmail(env, p.contact_id, p.subject || "Following up from Studio Flow & Systems", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "followup" })); await prospectMailSent(env, { contactId: p.contact_id }); return r287; } // v287 R20 a follow-up email counts toward one email a day
       return req(env, "POST", "/conversations/messages", { type: p.send_type || "SMS", contactId: p.contact_id, message: String(p.message).slice(0, 1600) }, "2021-04-15");
     }
     case "ghl_reply": {
@@ -799,7 +799,9 @@ function trim(r) {
 async function prospectMailHold(env, { contactId, email, prospectId } = {}) {
   const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(String(email).toLowerCase()) : "";
   if (!q) return "";
-  const [p] = await select(env, "agent_prospects", q + "&select=id,business_name,status,enrolled_at,leak_report&limit=1").catch(() => []);
+  const rows = await select(env, "agent_prospects", q + "&select=id,business_name,status,enrolled_at,leak_report&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return "Couldn't check when this business was last emailed (the database didn't answer), so this waits rather than risk two emails in a day."; // v287 R21 fail closed
+  const [p] = rows;
   if (!p || ["replied", "won"].includes(p.status)) return "";
   const lr = p.leak_report || {};
   const last = Math.max(Date.parse(lr.last_mail_at || 0) || 0, Date.parse(p.enrolled_at || 0) || 0);

@@ -17,10 +17,24 @@ var memSha = async (s) => memHex(await crypto.subtle.digest("SHA-256", typeof s 
 var MEM_CACHE = { at: 0, v: null };
 async function memLoad(env, fresh) {
   if (!fresh && MEM_CACHE.v && Date.now() - MEM_CACHE.at < 15e3) return MEM_CACHE.v;
-  const v = await secGet(env, "members").catch(() => null) || {};
-  const out = { users: Array.isArray(v.users) ? v.users : [], invites: Array.isArray(v.invites) ? v.invites : [], used: Array.isArray(v.used) ? v.used : [], fail: v.fail || { n: 0, until: 0 } };
+  // v287 (R15) a failed read is not "no one is set up": saving that would wipe every person and passkey. Fail instead.
+  const rd = await secGetStrict(env, "members").catch(() => ({ ok: false }));
+  if (!rd.ok) throw Object.assign(new Error("Couldn't load your team's sign-in details just now (the database didn't answer). Nothing was changed. Try again in a minute."), { status: 503 });
+  const v = rd.value || {};
+  const out = { users: Array.isArray(v.users) ? v.users : [], invites: Array.isArray(v.invites) ? v.invites : [], used: Array.isArray(v.used) ? v.used : [], fail: v.fail || { n: 0, until: 0 }, fail_ip: v.fail_ip && typeof v.fail_ip === "object" ? v.fail_ip : {}, fail_alert_at: +v.fail_alert_at || 0 };
   MEM_CACHE = { at: Date.now(), v: out };
   return out;
+}
+// v287 (R16) failed passkey sign-ins are counted per device (hashed IP), never for the whole team
+async function memIpLock(M, request) {
+  const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-real-ip") || "unknown";
+  const key = (await memSha("ip|" + ip)).slice(0, 16);
+  const rec = { ...((M.fail_ip || {})[key] || {}) };
+  return { key, rec, until: +rec.until || 0 };
+}
+function memIpPrune(m) {
+  const now = Date.now(), e = Object.entries(m || {}).filter(([, r]) => (r.until || 0) > now || now - (r.at || 0) < 864e5);
+  return Object.fromEntries(e.sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 200));
 }
 async function memSave(env, v) {
   v.used = (v.used || []).filter((x) => x.exp > Date.now()).slice(-200);
@@ -191,7 +205,8 @@ async function memGate(request, env) {
   const bad = (msg) => secJson({ ok: false, error: msg }, 401);
   if (+exp < Date.now()) return bad("Your session ended. Sign in again.");
   if (!secEq(sig, await memSig(env, "session", uid + "|" + exp + "|" + gen))) return bad("Sign in again.");
-  const M = await memLoad(env);
+  const M = await memLoad(env).catch(() => null); // v287 (R15) a database blip is "try again", never "signed out" or a wiped team
+  if (!M) return secJson({ ok: false, error: "Couldn't check your sign-in just now. Try again in a minute." }, 503);
   const u = M.users.find((x) => x.id === uid);
   if (!u || u.disabled || +gen !== (u.gen || 1)) return bad("Your access changed. Sign in again.");
   if (!memAllowed(u.role, url.pathname, request.method)) return secJson({ ok: false, error: `Your role (${MEM_ROLES[u.role] || u.role}) can't do that. Ask the owner.` }, 403);
@@ -248,15 +263,20 @@ async function memRoute(request, env, url) {
     // Sign in with a passkey (no key needed).
     if (p === "login/options" && request.method === "POST") {
       const M = await memLoad(env, true);
-      if (M.fail.until > Date.now()) return err("Too many failed sign-ins. Try again in " + Math.ceil((M.fail.until - Date.now()) / 6e4) + " minutes.", 429);
+      const lk = await memIpLock(M, request);
+      if (lk.until > Date.now()) return err("Too many failed sign-ins from this device. Try again in " + Math.ceil((lk.until - Date.now()) / 6e4) + " minutes.", 429);
       return secJson({ ok: true, challenge: await memChallenge(env, "login", ""), rpId: memOrigin(request, env).rpId, timeout: 60000, userVerification: "required" });
     }
     if (p === "login/verify" && request.method === "POST") {
       const M = await memLoad(env, true);
-      if (M.fail.until > Date.now()) return err("Too many failed sign-ins. Try again later.", 429);
+      const lk = await memIpLock(M, request);
+      if (lk.until > Date.now()) return err("Too many failed sign-ins from this device. Try again later.", 429);
       const fail = async (msg) => {
-        M.fail = { n: (M.fail.n || 0) + 1, until: 0 };
-        if (M.fail.n >= 10) { M.fail = { n: 0, until: Date.now() + 15 * 6e4 }; await secTg(env, "⚠️ <b>Passkey sign-in locked for 15 minutes</b> after 10 failed tries from " + memEsc(secDevice(request)) + ".").catch(() => {}); }
+        // v287 (R16) failures count per device (IP), so a stranger can only lock themselves out, never the team; the owner hears at most once an hour
+        const f = lk.rec; f.n = (f.n || 0) + 1; f.at = Date.now();
+        if (f.n >= 10) { f.n = 0; f.until = Date.now() + 15 * 6e4; }
+        M.fail_ip = memIpPrune({ ...(M.fail_ip || {}), [lk.key]: f });
+        if (f.until > Date.now() && !(Date.now() - (M.fail_alert_at || 0) < 36e5)) { M.fail_alert_at = Date.now(); await secTg(env, "⚠️ <b>Passkey sign-in locked for 15 minutes</b> after 10 failed tries from " + memEsc(secDevice(request)) + ".").catch(() => {}); }
         await memSave(env, M);
         await secLog(env, { actor: "unknown", action: "login_failed", summary: ("Passkey sign-in failed on " + secDevice(request) + ": " + msg).slice(0, 300) });
         return err(msg, 401);
@@ -281,6 +301,7 @@ async function memRoute(request, env, url) {
       c.count = ad.count;
       c.last_used = new Date().toISOString();
       M.fail = { n: 0, until: 0 };
+      if (M.fail_ip) delete M.fail_ip[lk.key];
       return memIssue(env, request, M, u, "a passkey");
     }
     // Invites (link sent by the owner).
@@ -386,7 +407,7 @@ async function memRoute(request, env, url) {
     }
     return err("Not found.", 404);
   } catch (e) {
-    return err(String(e.message || e).slice(0, 200));
+    return err(String(e.message || e).slice(0, 200), e && e.status === 503 ? 503 : 400);
   }
 }
 // ── Sealed security log: each entry is signed with a key only the Worker holds and linked to the one before ──
@@ -1107,6 +1128,16 @@ var SF_APP = {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/v1/site/")) return siteAssistantRoute(request, env, ctx);
     if (url.pathname.startsWith("/api/v1/inbox/")) return inboxRoute(request, env, ctx);
+    // v287 (R11) a client's own Command address never shows Studio's name: its old pages go to the client's Command,
+    // and the bare API answers say only "Command"
+    if (request.method === "GET" && ["/", "/command", "/admin", "/test", "/hud", "/experience", "/api/v1", "/health"].includes(url.pathname)) {
+      const ci = await instGet(env).catch(() => null);
+      if (ci && ci.custom) {
+        if (url.pathname === "/api/v1") return json({ ok: true, system: (ci.business_name || "Your") + " Command", api: "v1", status: "ready" });
+        if (url.pathname === "/health") return json({ ok: true, service: "command", version: VERSION, timestamp: new Date().toISOString() });
+        return new Response(null, { status: 302, headers: { location: "/command-next" } });
+      }
+    }
     if (request.method === "GET" && url.pathname === "/command") return claudeLivePage();
     if(url.pathname==='/api/v1/operator/chat')return claudeChatRoute(request,env);
     if (url.pathname === "/api/v1/operator/goals") return goalsRoute(request,env);
@@ -1149,10 +1180,10 @@ var SF_APP = {
       try {
         const response = await fetch(env.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/leads?select=id&limit=1", { method: "GET", headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: "Bearer " + env.SUPABASE_SECRET_KEY, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000) });
         if (!response.ok) return json({ ok: false, service: "supabase", status: "connection_failed", supabase_status: response.status }, 502);
-        return json({ ok: true, service: "supabase", status: "connected", database: "Studio Intelligence Core", table: "leads", timestamp: new Date().toISOString() });
+        return json({ ok: true, service: "supabase", status: "connected", database: "Command", table: "leads", timestamp: new Date().toISOString() });
       } catch (error) { return json({ ok: false, service: "supabase", status: "connection_error" }, 500); }
     }
-    return json({ error: "Not Found", message: "The requested Studio Intelligence endpoint does not exist." }, 404);
+    return json({ error: "Not Found", message: "This address doesn't exist." }, 404);
   }
 };
 

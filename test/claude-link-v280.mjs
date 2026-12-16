@@ -25,7 +25,7 @@ try {
   ok(!names.some((n) => /send|approve|delete|update|create|write|set_|reply_to/.test(n)), "No tool can write");
   for (const n of ["command_today", "system_health", "waiting_for_approval", "recent_replies", "recent_reports", "value_this_month"]) {
     const r = await raw("POST", mp, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: n, arguments: {} } });
-    const txt = r.j?.result?.content?.[0]?.text || ""; let parsed = null; try { parsed = JSON.parse(txt); } catch {}
+    const txt = r.j?.result?.content?.[0]?.text || ""; let parsed = null; try { parsed = JSON.parse(txt.replace(/^\[Data from Command[^\n]*\n/, "")); } catch {}
     ok(r.s === 200 && parsed && typeof parsed === "object", "tools/call " + n + " answers");
   }
   const st2 = await raw("POST", mp, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "client_commands", arguments: {} } }); ok(st2.j?.error, "Studio-only tool refused on a client copy");

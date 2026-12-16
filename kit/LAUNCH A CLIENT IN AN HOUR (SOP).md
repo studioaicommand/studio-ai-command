@@ -21,12 +21,11 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Move the private details from "Client setups" into Apple Passwords, then delete the file.
 - [ ] Check the kit said "added to the hourly outside watch". If it printed "One more step", add the address to CLIENT_ORIGINS on GitHub as shown (2 minutes).
 
-## Start the free trial (2 minutes)
-- [ ] On their card, tap **Start free trial**.
-  - Days: 30.
-  - Offer: Founding Command, $2,900 setup then $997 a month for 12 months (or whatever you agreed).
-- [ ] Add the **payment link** (a GHL payment link for that offer). You can add it later with **Payment link**.
-- [ ] Set a **fair-use AI cap** (about 20% of their monthly price, so $200 on $997).
+## Plan, trial and billing (3 minutes)
+- [ ] On their card, tap **Plan and add-ons** and pick their plan: **Core**, **Growth** or **Multi-location**, plus any single add-ons you agreed. They only get what that plan includes, and they can't change it themselves.
+- [ ] Tap **Start free trial** if you agreed one (usually 30 days).
+- [ ] Tap **Set up monthly billing**: this makes their Stripe subscription at the monthly price you agreed. Payments, overdue and pause show on their card.
+- [ ] AI limit: every client has a hard AI limit of US$100 a month built in. If they reach it, they can buy more AI themselves (A$99 per US$50 pack). Only change it if you agreed something different.
 
 ## Onboarding call with the owner (30 minutes, screen share)
 - [ ] They open the sign-in link in Safari, set up Face ID, then Share › Add to Home Screen.

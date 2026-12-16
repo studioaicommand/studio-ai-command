@@ -33,5 +33,5 @@ await t("Call sheet: warmest first, number, who, what to say, links, and safe te
   assert.ok(x.includes("07 3870 3333 · ask for Dr Paul McKay")); assert.ok(x.includes("Say: rang at 6pm, voicemail.")); assert.ok(x.includes('<a href="https://x/s">their concept</a>'));
   assert.ok(x.includes("They've opened what we sent")); assert.ok(!x.includes("No Phone Co")); assert.ok(x.includes("(2)"));
 });
-await t("Call sheet goes out on weekdays at 10am Sydney, once a day", async () => assert.ok(src.includes('["Call sheet", () => callSheetTick(e)]') && /Australia\/Sydney/.test(src.match(/async function callSheetTick\([\s\S]*?\n}/)[0])));
+await t("Call sheet goes out on weekdays at 10am Sydney, once a day", async () => assert.ok(/\["Call sheet", (studio\()?\(\) => callSheetTick\(e\)\)?\]/.test(src) && /Australia\/Sydney/.test(src.match(/async function callSheetTick\([\s\S]*?\n}/)[0])));
 console.log(ok + " passed, 0 failed");

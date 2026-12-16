@@ -53,6 +53,8 @@ function teamFetch(request, env, ctx) {
   }
   if (SITE_PATHS.has(url.pathname)) {
     if (request.method !== "GET" || typeof claudePublicPage !== "function" || typeof claudeLivePage !== "function") return Response.json({ error: "Not Found" }, { status: 404 });
+    // v287 (R11) on a client's copy, Studio's public trial and older command pages send the visitor to the client's own Command
+    if (url.pathname !== "/command-next") return instGet(teamEnv(env)).catch(() => null).then((ci) => ci?.custom ? new Response(null, { status: 302, headers: { location: "/command-next" } }) : siteFetch(request, teamEnv(env), { public: () => claudePublicPage(env), command: () => claudeLivePage() }));
     return siteFetch(request, teamEnv(env), { public: () => claudePublicPage(env), command: () => claudeLivePage() });
   }
   if (COMMAND_PATHS.has(url.pathname)) return commandRoute(request, env, ctx, url);
@@ -171,9 +173,14 @@ async function teamScheduled(event, env) {
   const bn = brisbaneNow(when), weekendQuiet = !inst.custom && (bn.dow === 6 || (bn.dow === 7 && bn.hour < 18));
   const aiAny = (fn) => (key && !aiHold ? fn : () => CRON_NOT_DUE);
   const ai = (fn) => (key && !aiHold && !weekendQuiet ? fn : () => CRON_NOT_DUE);
-  const out = (fn) => (instMods.outreach ? fn : () => CRON_NOT_DUE);
+  // v287 on a client copy, a job that can't run there is left out of the list entirely, so the client's Health never
+  // names Studio's outreach, demos or sales jobs
+  const hide = () => { const f = () => CRON_NOT_DUE; f.hide287 = Boolean(inst.custom); return f; };
+  const out = (fn) => (instMods.outreach ? fn : hide());
   const k = (fn) => (key ? fn : () => CRON_NOT_DUE);
-  return cronRun(e, [
+  // v287 (R7, SHOULD 59) Studio's own jobs never run on a client copy: their code isn't there, so they would only show as broken
+  const studio = (fn) => (inst.custom ? hide() : fn);
+  return cronRun(e, ([
     // 1. Keep promises to clients and leads (fast, mostly no AI cost).
     ["AI job recovery", () => recoverCommandJobs(e)],
     ["Update announcer", () => releaseAnnounce(e)],
@@ -199,7 +206,7 @@ async function teamScheduled(event, env) {
     ["Fleet fair use", () => fleetFairUseWatch(e)], // v195 not tied to the outreach module
     ["AI top-ups", () => topupTick(e)],
     ["Monthly billing", () => billingTick(e)],
-    ["Call sheet", () => callSheetTick(e)],
+    ["Call sheet", studio(() => callSheetTick(e))],
     ["Leak tests", out(() => leakTestExpire(e))],
     ["Leak watch", () => leakWatch(e)],
     ["Monday report", () => mondayReport(e)],
@@ -209,7 +216,7 @@ async function teamScheduled(event, env) {
     ["Task doer", ai(() => taskDoer(e)), { ms: 300000 }],
     ["Leak report tidy", out(ai(() => leakTidy(e))), { ms: 120000 }],
     ["Owner finder", out(ai(() => ownerFind(e))), { ms: 240000 }],
-    ["Google rankings", () => rankWeekly(e), { ms: 300000 }],
+    ["Google rankings", studio(() => rankWeekly(e)), { ms: 300000 }],
     ["Team shifts", ai(() => runDueShifts(e, when)), { ms: 360000 }],
     ["Arena", async () => (key && (await localNow(e)).hour === 2 && !bg102.held ? leanState(e).catch(() => ({})).then((ls) => arenaRun(e, { n: ls.lean ? 6 : 10 })) : CRON_NOT_DUE), { ms: 300000 }],
     ["No-show rebooker", ai(() => noShowWatch(e))],
@@ -228,7 +235,7 @@ async function teamScheduled(event, env) {
     ["Ideal-client finder", ai(() => finderWeekly(e)), { ms: 240000 }],
     ["Writing voice", ai(() => voiceWeekly(e)), { ms: 180000 }],
     ["After-hours check", out(() => ahTick(e)), { ms: 180000 }],
-    ["Sub-account care", () => scTick(e), { ms: 240000 }],
+    ["Sub-account care", studio(() => scTick(e)), { ms: 240000 }],
     ["Scheduled jobs", aiAny(() => agTick(e)), { ms: 600000 }],
     ["Interest builds", out(aiAny(() => sbInterestTick(e)))],
     ["Autopilot and decision list", () => apTick(e)],
@@ -237,7 +244,7 @@ async function teamScheduled(event, env) {
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
     ["Telegram digest", k(() => cronNotify(e)), { always: true, ms: 60000 }]
-  ]);
+  ]).filter(([, fn]) => !fn.hide287));
 }
 // v142 CEO home: one call with the numbers the new home screen shows (money vs target, calls vs goal, warm leads,
 // done for you today, waiting on you, team status, pipeline, a short feed). Every part is optional: a copy without
@@ -1167,7 +1174,9 @@ async function releaseAnnounce(env, { force = false } = {}) {
   const done = new Set(Array.isArray(st.done) ? st.done : []);
   const inst = await instGet(env).catch(() => null);
   const client = !!(inst && inst.custom);
-  const todo = RELEASE_NOTES.filter((n) => !done.has(n.v) && !(n.studio_only && client));
+  // v287 (R10) a client copy never learns or hears notes written about Studio's own machine (its outreach, DM Desk, client copies, Ty)
+  const studioish287 = (n) => /\bTy\b|Brazel|Studio Flow|client cop(y|ies)|DM Desk|TikTok|Command Link|Growth\s?Pack|Leak\s?Report|Lost\s?Revenue|prospect/i.test(JSON.stringify(n, (k, v) => (v instanceof RegExp ? String(v) : v)));
+  const todo = RELEASE_NOTES.filter((n) => !done.has(n.v) && !((n.studio_only || studioish287(n)) && client));
   if (!todo.length) return { ok: true, taught: 0, note: "Every agent already knows the latest updates." };
   BRAIN_CACHE = { at: 0, rules: null };
   const rules = (await brainRules(env).catch(() => [])).map((r) => ({ ...r }));

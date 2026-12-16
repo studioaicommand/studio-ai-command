@@ -672,6 +672,8 @@ var PHONE_RATE_AUD = 0.45;
 var PHONE_HOSTING_NOTE = "Estimated from minutes at the per-minute rate in Settings (default $0.45/min).";
 async function phoneSync(env, { quiet = false } = {}) {
   if (!enabled(env)) return { skipped: "ghl not connected" };
+  // v287 (R9) the phone receptionist is Growth: on Core nothing is synced, alerted or turned into call-back cards
+  if (!(await planHas(env, "phone").catch(() => false))) return { skipped: "phone receptionist is part of the Growth plan" };
   // The very first check only files existing calls; it doesn't send a burst of old alerts.
   if (!quiet) quiet = !(await select(env, "team_settings", "key=eq.phone_status&select=key&limit=1").catch(() => [1])).length;
   let d;
@@ -4303,6 +4305,7 @@ async function runTool(name, input, ctx) {
       return { summary: r.domain + " for \"" + r.keyword + "\" in " + r.location + ": " + rankLine(r), organic: r.organic, maps: r.maps, local_pack: r.local_pack, ranking_url: r.url, google_top_3: r.top, maps_top_3: r.maps_top, ai_overview_shown: r.ai_overview };
     }
     case "phone_calls":
+      if (!(await planHas(env, "phone").catch(() => false))) return { error: planNeedMsg("phone") }; // v287 (R9)
       { const r = await phoneList(env, { days: input.days, limit: 40 }); delete r.totals.cost_aud; return r; }
     case "ask_department": {
       const target = DEPARTMENTS[input.department];
