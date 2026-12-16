@@ -29,6 +29,12 @@ async function apSave(env, c) { await secPut(env, AP_KEY, c); }
 // in an "Approve all": each one is read and approved on its own.
 var AP_CUSTOMER = new Set(["ghl_reply", "ghl_email", "ghl_sms", "ghl_followup", "support_reply", "winback_campaign", "ghl_change"]); // v270 GoHighLevel changes are read and approved one at a time too
 function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
+// v289 (red team R5) on a client's copy "Approve all" is an allow-list: only cards that stay inside the business
+// (a note, a task, tags, an owner to-do) go through in one tap. Everything else (bookings cancelled, moved or made,
+// contacts deleted, emails to strangers, campaign enrolments, invoices, rules, any type added later) is read and
+// approved one at a time.
+var AP_BULK_OK = new Set(["ghl_note", "ghl_task", "ghl_tags", "owner_task"]);
+function apBulkOk(a) { return !!(a && AP_BULK_OK.has(a.type)); }
 function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
 function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
 function apLabel(kind) { const [t, s] = kind.split(":"); const T = { ghl_email: "Email", ghl_sms: "SMS", ghl_reply: "Message reply", ghl_followup: "Follow-up", support_reply: "Support reply" }[t] || t; return T + (s && s !== "general" ? " (" + s.replace(/_/g, " ") + ")" : ""); }
@@ -104,9 +110,9 @@ async function apDecisionList(env) {
   if (auto.length) lines.push("\n\u{1F916} " + auto.length + " will send on autopilot today unless you stop them.");
   const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
   const client = (await apCfg(env).catch(() => ({}))).client;
-  const bulk = client ? list.filter((a) => !apCustomerMsg(a)) : list;
+  const bulk = client ? list.filter(apBulkOk) : list;
   if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
-  if (client && bulk.length < list.length) lines.push("\nMessages to customers are approved one at a time.");
+  if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions and anything that contacts someone are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
   return { sent: true, items: list.length };
 }
@@ -121,7 +127,7 @@ async function apApproveList(env) {
     try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40"); } catch { rows = null; }
     if (!Array.isArray(rows) || l.ids.some((id) => !rows.some((r) => r.id === id))) return "⚠️ Nothing approved: I couldn't check which of these are messages to your customers. Approve them one at a time in Approvals, or try again in a minute.";
   }
-  const skip = new Set((rows || []).filter(apCustomerMsg).map((a) => a.id));
+  const skip = new Set(client ? (rows || []).filter((a) => !apBulkOk(a)).map((a) => a.id) : []);
   for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch { held++; } }
   await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
   return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "");
