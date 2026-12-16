@@ -31,7 +31,9 @@ async function brVerify(env, token, wf = "studio-bridge.yml") {
   if (!ok) throw new Error("bad signature");
   const repo = env.BRIDGE_REPO || "studioaicommand/studio-ai-command";
   const now = Math.floor(Date.now() / 1e3);
-  if (claims.iss !== BR_ISS || claims.aud !== "studio-command" || !(claims.exp > now) || claims.repository !== repo || !String(claims.workflow_ref || "").startsWith(repo + "/.github/workflows/" + wf + "@refs/heads/main")) throw new Error("not allowed");
+  // v305 (red team R25): the workflow must be the one on main exactly, not any branch whose name starts with "main"
+  // (main-x, mainline), so only code merged to main can write into Command; a token naming another triggering ref is refused too.
+  if (claims.iss !== BR_ISS || claims.aud !== "studio-command" || !(claims.exp > now) || claims.repository !== repo || claims.workflow_ref !== repo + "/.github/workflows/" + wf + "@refs/heads/main" || (claims.ref != null && claims.ref !== "refs/heads/main")) throw new Error("not allowed");
   return claims;
 }
 async function brPublic(request, env, url) {
