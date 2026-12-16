@@ -306,7 +306,7 @@ async function packData(env, token) {
 }
 function packComplete(pd) { return !!(pd && pd.site && pd.report && pd.desk); }
 function packPage(pd, { ty = false } = {}) {
-  const name = esc6(pd.name), first = pd.p && pd.p.decision_maker ? esc6(String(pd.p.decision_maker).split(/\s+/)[0]) : "";
+  const name = esc6(pd.name), first = pd.p && pd.p.decision_maker ? esc6(dmFirst(pd.p.decision_maker)) : "";
   const card = (n, k, h, p, href, btn) => '<a class="c" href="' + esc6(href) + '" target="_blank" rel="noopener"><span class="n">' + n + '</span><span class="k">' + k + '</span><h2>' + h + '</h2><p>' + p + '</p><span class="go">' + btn + ' →</span></a>';
   const cards = [];
   let i = 0;

@@ -547,7 +547,7 @@ async function liFill(env, { count = 10, manual = false } = {}) {
     const url = pr.leak_report.socials.linkedin, who = pr.decision_maker || "the owner", title = pr.leak_report.li_title || "";
     if (!q.cfg.li_notes) {
       const item = { id: "dm" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), prospect_id: pr.id, business_name: pr.business_name, location: pr.location || "", vertical: pr.vertical || pr.niche || "", channel: "linkedin", step: "connect", no_note: true,
-        profile_url: url, person_name: String(pr.decision_maker || "").split(" ")[0].slice(0, 40), hook: String(pr.leak || "").slice(0, 160), message: "", why: (who + (title ? ", " + title : "") + " at " + pr.business_name + ". " + (pr.leak || "")).slice(0, 240), status: "ready", created_at: new Date().toISOString() };
+        profile_url: url, person_name: dmFirst(pr.decision_maker), hook: String(pr.leak || "").slice(0, 160), message: "", why: (who + (title ? ", " + title : "") + " at " + pr.business_name + ". " + (pr.leak || "")).slice(0, 240), status: "ready", created_at: new Date().toISOString() };
       q.items.push(item); res.queued++; touched.add(pr.id); continue;
     }
     try {

@@ -20,7 +20,7 @@ const m = src.match(/async function outCallPoints\([\s\S]*?\n}/)[0];
 const gs = src.match(/function outGateScript\([\s\S]*?\n}/)[0];
 let P = [], D = [];
 const select = async (env, tb) => tb === "agent_prospects" ? P : D;
-const outCallPoints = new Function("select", "secGet", gs + "\n" + m + ";return outCallPoints")(select, async () => null);
+const outCallPoints = new Function("select", "secGet", src.match(/var DM_NOT_NAME = [\s\S]*?\nfunction dmFirst\([\s\S]*?\n}/)[0] + "\n" + gs + "\n" + m + ";return outCallPoints")(select, async () => null);
 await t("Someone who wrote back is never told 'haven't replied yet'", async () => {
   P = [{ business_name: "F & M Plumbers", decision_maker: "Jared", status: "replied", email: "a@b.au", leak: "No online booking" }]; D = [];
   const r = (await outCallPoints({}, ["F & M Plumbers"]))["F & M Plumbers"].points;

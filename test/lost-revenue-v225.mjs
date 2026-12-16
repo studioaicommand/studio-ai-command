@@ -1,7 +1,7 @@
 // v225 Lost-leads prospects land on their own Lost Revenue Report: real findings only, no tech words, no prices.
 import { strict as assert } from "node:assert";
 const src = (await import("node:fs")).readFileSync(new URL("../worker.mjs", import.meta.url), "utf8");
-const L = new Function("PACK_BOOK", src.match(/function lrEsc[\s\S]*?\nfunction lrWebBox[\s\S]*?\n}\n/)[0] + ";return { lostPage, lrIsLost, lrFindings };")("https://book.example");
+const L = new Function("PACK_BOOK", src.match(/var DM_NOT_NAME = [\s\S]*?\nfunction dmFirst\([\s\S]*?\n}/)[0] + "\n" + src.match(/function lrEsc[\s\S]*?\nfunction lrWebBox[\s\S]*?\n}\n/)[0] + ";return { lostPage, lrIsLost, lrFindings };")("https://book.example");
 let n = 0; const t = (name, f) => { f(); n++; console.log("  ✓ " + name); };
 const pd = { name: "Harbour <Physio>", p: { decision_maker: "Sarah Mitchell", leak_report: { pitch: "revenue_recovery", estimate: { missed_per_month: [6, 14], value_per: 120 }, live_test: { result: "no_reply", summary: "We rang at 6:10pm and it went to voicemail." }, checks: [
   { key: "booking", label: "Booking", status: "fail", confidence: "confirmed", finding: "There's no way to book online." },

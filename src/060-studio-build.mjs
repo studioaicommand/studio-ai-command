@@ -237,7 +237,7 @@ async function sbFollowup(env, { p, name, url }) {
   if (!p || !p.email || ["do_not_contact", "lost", "won"].includes(p.status)) return null;
   const c = await findByEmail(env, p.email).catch(() => null);
   if (!c || !c.id) return null;
-  const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
+  const first = dmFirst(p.decision_maker);
   const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nYour homepage concept is ready. I built it around " + name + ", with your own photos where I could find them:\n\n" + url + "\n\nIt's designed to do one job: make you easier to find on Google, Maps and AI search, and turn more of those visitors into bookings. More people finding you, fewer enquiries slipping away, more clients.\n\nIt's yours to look at, no obligation. If you'd like, I can walk you through it and what it would take to go live on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
   const params = { contact_id: c.id, subject: "Your homepage concept is ready, " + name, body, source: "studio_followup", auto: true, prospect_id: p.id || null, email: p.email };
   const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Send " + name + " their homepage concept").slice(0, 200), reason: name + " opened their Growth Pack, so their concept was built. Sent automatically (Ty's rule).", params, status: "pending" }]);
@@ -326,10 +326,10 @@ async function sbColdIntro(env, it, r) {
   const status = (fresh && fresh.status) || p.status || "";
   if (["do_not_contact", "won", "lost", "replied", "sent", "enrolled", "skipped"].includes(status)) return { skipped: "already contacted or opted out (" + status + ")" };
   let c = await findByEmail(env, p.email).catch(() => null);
-  if (!c || !c.id) { const id = await upsertContact(env, { email: p.email, firstName: p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : undefined, companyName: it.name, tags: ["outreach-prospect", "studio-build"], source: "Studio outreach (Studio build)" }).catch(() => null); c = id ? { id } : null; }
+  if (!c || !c.id) { const id = await upsertContact(env, { email: p.email, firstName: dmFirst(p.decision_maker) || undefined, companyName: it.name, tags: ["outreach-prospect", "studio-build"], source: "Studio outreach (Studio build)" }).catch(() => null); c = id ? { id } : null; }
   if (!c || !c.id) return { skipped: "couldn't add them to GoHighLevel" };
   const o = String(env.PUBLIC_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, "");
-  const first = p.decision_maker ? String(p.decision_maker).split(/\s+/)[0] : "";
+  const first = dmFirst(p.decision_maker);
   const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nI'm Ty from Studio Flow & Systems. I put together a homepage concept for " + it.name + ", built around one thing: making you easier to find on Google, Maps and AI search, and turning more of those visitors into bookings.\n\n" + o + "/demo/" + it.token + "/pack\n\n" + (p.finding ? "When I looked at how people find and reach you, one thing stood out: " + p.finding.replace(/\.?$/, ".") + "\n\n" : "") + "In there you'll find the concept, a short visibility report, and a front desk that answers your enquiries day and night, trained on your own website. It's yours to look at, no cost and no obligation.\n\nIf it's useful, I'm happy to walk you through it on a quick call. Just reply here.\n\nTy\nStudio Flow & Systems";
   const params = { contact_id: c.id, subject: "A new homepage for " + it.name, body, source: "studio_cold", auto: true, prospect_id: p.id || null, email: p.email };
   const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Cold intro: " + it.name).slice(0, 200), reason: "Ty asked for the rebuilt drafts to go out cold.", params, status: "pending" }]);

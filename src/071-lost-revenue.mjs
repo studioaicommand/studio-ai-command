@@ -44,7 +44,7 @@ function lrDefaults(lr) {
 }
 function lostPage(pd) {
   const p = pd.p || {}, lr = p.leak_report || {};
-  const name = lrEsc(pd.name), first = p.decision_maker ? lrEsc(String(p.decision_maker).split(/\s+/)[0]) : "";
+  const name = lrEsc(pd.name), first = lrEsc(dmFirst(p.decision_maker));
   const finds = lrFindings(lr), strength = lrStrength(lr), dv = lrDefaults(lr);
   const findHtml = finds.length ? '<section class="sec"><p class="eb">What we found</p><h2>A few things we noticed when we looked at ' + name + '.</h2><div class="finds">' + finds.map((f, i) => '<div class="find"><span class="fn">0' + (i + 1) + '</span><div><span class="fk">' + lrEsc(f.k) + '</span><p>' + lrEsc(f.t) + '</p></div></div>').join("") + '</div>' + (strength ? '<p class="good">' + lrEsc(strength) + '</p>' : "") + '</section>' : (strength ? '<section class="sec"><p class="good">' + lrEsc(strength) + '</p></section>' : "");
   const tiles = [

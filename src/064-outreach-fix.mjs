@@ -226,10 +226,23 @@ async function outCallPoints(env, names) {
   return out;
 }
 
+// v319 A decision maker saved as a role ("the owner or manager", "the owner (registered to ...)", "Practice Manager")
+// has no first name. Before this, every greeting took the first word, so emails said "Hi the," and call scripts said
+// "Is the around for two minutes?". dmFirst gives a real first name or "" (callers then use their name-less wording).
+var DM_NOT_NAME = /^(the|a|an|our|their|owner|owners|manager|managers|practice|office|clinic|salon|shop|business|director|directors|principal|reception|receptionist|admin|administrator|team|staff|unknown|na|n\/a|none|not|no|nobody|head|general|senior|lead|founder|cofounder|co-founder|partner|partners|someone|whoever|contact|enquiries|info|sales|bookings|ceo|gm|md|coo|cfo|hr|tbc|tbd)$/i;
+var DM_TITLE = /^(dr|mr|mrs|ms|miss|mx|prof|professor|sir|dame)\.?$/i;
+function dmFirst(dm) {
+  const words = String(dm || "").replace(/\([^)]*\)?/g, " ").split(/[\s,;:/&|]+/).filter(Boolean);
+  let i = 0;
+  while (i < words.length - 1 && DM_TITLE.test(words[i])) i++;
+  const w = String(words[i] || "").replace(/^[^\p{L}]+|[^\p{L}'\-]+$/gu, "");
+  if (w.length < 2 || DM_NOT_NAME.test(w) || DM_TITLE.test(w) || !/^[\p{L}][\p{L}'\-]*$/u.test(w)) return "";
+  return (w[0].toUpperCase() + w.slice(1)).slice(0, 40);
+}
 // v228 Ty (10 Dec): most calls reach a receptionist, not the owner. A short, honest script for that: ask for help, not
 // for the owner; turn every brush-off into a next step (best time, best email, their name).
 function outGateScript(p, gap, lost) {
-  const owner = String(p.decision_maker || "").trim(), first = owner.split(/\s+/)[0];
+  const first = dmFirst(p.decision_maker), owner = first;
   const who = owner ? first : "the owner";
   const g = [];
   g.push("Open: \"Hi, it's Ty from Studio Flow. Maybe you can help me. Who looks after new enquiries and bookings there?\"" + (owner ? " If it's " + first + ": \"Is " + first + " around for two minutes?\"" : ""));
