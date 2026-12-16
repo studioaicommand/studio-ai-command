@@ -49,6 +49,21 @@ export async function run(o = {}) {
     return { ok: true };
   };
   const health = async (h) => { try { const r = await fetch(hostBase(h) + "/api/v1/instance/health", { headers: { "cache-control": "no-cache" } }); const j = await r.json(); return { ok: r.ok && j.ok === true && j.db === true, version: j.version || "" }; } catch { return { ok: false, version: "" }; } };
+  // v306 (red team R12c) each client also gets the 5-minute voice call check (a second cron trigger that only ends and
+  // bills voice calls left running). Its other triggers are kept. A failure here never stops the rollout; it's said plainly.
+  const VOICE_CRON = "5,10,15,20,25,30,35,40,45,50,55 * * * *";
+  const voiceCron = async (name) => {
+    try {
+      const r = await cf(`/accounts/${ACC}/workers/scripts/${name}/schedules`);
+      const j = await r.json().catch(() => ({}));
+      const have = r.ok && j.success !== false && j.result && Array.isArray(j.result.schedules) ? j.result.schedules.map((x) => x && x.cron).filter((c) => typeof c === "string") : null;
+      if (!have) throw new Error("couldn't read its schedule");
+      if (have.includes(VOICE_CRON)) return "had";
+      const w = await (await cf(`/accounts/${ACC}/workers/scripts/${name}/schedules`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([...have, VOICE_CRON].map((cron) => ({ cron }))) })).json().catch(() => ({}));
+      if (!w.success) throw new Error("Cloudflare refused the new schedule");
+      return "added";
+    } catch (e) { log("! " + name + ": " + e.message + ", so the 5-minute voice call check isn't on. Add a cron trigger \"" + VOICE_CRON + "\" in Cloudflare › Workers › " + name + " › Settings › Triggers."); return "failed"; }
+  };
   const newest = (name) => { try { return fs.readdirSync(BK, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(BK, d.name, name + ".mjs")).filter((f) => fs.existsSync(f)).sort().pop() || ""; } catch { return ""; } };
 
   const names = ((await (await cf(`/accounts/${ACC}/workers/scripts`)).json()).result || []).map((x) => x.id).filter((n) => /^command-/.test(n));
@@ -79,7 +94,7 @@ export async function run(o = {}) {
   if (!SBT) log("! No Supabase access token, so client databases aren't updated this time (only their code). Add one to bring databases up to date too.");
   for (const [i, n] of order.entries()) {
     const h = hostOf(n);
-    if (h && (await health(h)).version === NEWV) { out.skipped.push(n); log("✔ " + n + " already on " + NEWV); continue; }
+    if (h && (await health(h)).version === NEWV) { out.skipped.push(n); log("✔ " + n + " already on " + NEWV); if ((await voiceCron(n)) === "added") (out.voice_cron = out.voice_cron || []).push(n); continue; }
     const backup = await download(n);
     if (!backup) { out.failed = n; log("✖ " + n + ": couldn't download a backup, so it wasn't touched. Stopping."); break; }
     fs.writeFileSync(path.join(dir, n + ".mjs"), backup);
@@ -88,7 +103,7 @@ export async function run(o = {}) {
     try { await upload(n, code); } catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". Stopping."); break; }
     let ok = !h;
     for (let t = 0; t < TRIES && !ok; t++) { if (t) await sleep(POLL); const hc = await health(h); ok = hc.ok && hc.version === NEWV; }
-    if (ok) { out.updated.push(n); log("✔ " + n + " updated and healthy" + (h ? "" : " (no web address to check)")); }
+    if (ok) { out.updated.push(n); log("✔ " + n + " updated and healthy" + (h ? "" : " (no web address to check)")); if ((await voiceCron(n)) === "added") (out.voice_cron = out.voice_cron || []).push(n); }
     else {
       out.failed = n; log("✖ " + n + " failed its health check after updating. Putting it back.");
       try { await upload(n, backup); out.rolled_back.push(n); log("✔ " + n + " restored to its previous version."); } catch (e) { log("✖ " + n + ": restore failed (" + e.message + "). Upload " + path.join(dir, n + ".mjs") + " in Cloudflare now."); }

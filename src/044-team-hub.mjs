@@ -1,5 +1,8 @@
 // src/team/hub.js
-var TEAM_CRON = { hourly: "0 * * * *" };
+// v306 (red team R12c) a second, short trigger: every 5 minutes, never on the hour (so it never runs alongside the hourly
+// run). It only sweeps live voice calls, so a call left running with no ticks is ended and billed within about 5 minutes
+// of its limit instead of at the next hourly run. The kit sets both; Studio's own Command needs it added once.
+var TEAM_CRON = { hourly: "0 * * * *", voice: "5,10,15,20,25,30,35,40,45,50,55 * * * *" };
 function teamEnv(env) {
   const e = { ...env };
   e.SUPABASE_URL = String(env.SUPABASE_URL || env.SUPABASS_URL || "").replace(/\/+$/, "");
@@ -160,6 +163,8 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
 var CRON_NOT_DUE = Symbol("not due");
 async function teamScheduled(event, env) {
   const e = teamEnv(env);
+  // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
+  if (event && event.cron === TEAM_CRON.voice) return voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
   const inst = (await instGet(e).catch(() => null)) || {};
   const instMods = inst.modules || { outreach: true, receptionist_product: true };
   if (inst.custom) instSpecSwap();

@@ -146,8 +146,8 @@ META="$(jq -n --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$
 printf '%s' "$META" > "$TMP/metadata.json"; cp "$WORKER" "$TMP/worker.mjs"
 R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG" -F "metadata=@$TMP/metadata.json;type=application/json" -F "worker.mjs=@$TMP/worker.mjs;type=application/javascript+module")"; cfok "$R"
 ok "Command uploaded as command-$SLUG with its own keys"
-R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG/schedules" -H "Content-Type: application/json" -d '[{"cron":"0 * * * *"}]')"; cfok "$R"
-ok "Hourly team schedule on"
+R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG/schedules" -H "Content-Type: application/json" -d '[{"cron":"0 * * * *"},{"cron":"5,10,15,20,25,30,35,40,45,50,55 * * * *"}]')"; cfok "$R"
+ok "Hourly team schedule on, plus the 5-minute voice call check"
 
 say "3/5 Web address"
 ZONE="$(cf "$CF_API/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')"; [ -n "$ZONE" ] || die "Couldn't find $ZONE_NAME in your Cloudflare account."
