@@ -4,6 +4,8 @@
 // deletes anything. The owner creates or turns off the link in Settings › Security; only a hash of the secret is stored.
 // v309 (BLOCKER 59a1) a separate switch, off by default and off again on every new link, lets Claude DRAFT: its draft
 // is saved as a normal waiting approval card for the owner, and still nothing happens until they tap Approve.
+// v310 (BLOCKER 59a2) the same switch lets Claude log a call with one contact: a waiting note card, written to
+// GoHighLevel only when the owner approves.
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
@@ -67,10 +69,13 @@ var CL_TOOLS = [
 // can DRAFT, never do: each action saves a normal waiting approval card (team_actions) and sends it to the owner on
 // Telegram. Nothing goes out until the owner taps Approve; these cards are never routed to autopilot or the charter.
 var CL_ACTION_TOOLS = [
-  { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } }
+  { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } },
+  { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
 var clActionsOn = (c) => Boolean(c && c.hash && c.actions === true);
 var CL_DRAFTS_MAX = 20;
+// v310 every card type Claude can make counts towards the same cap of waiting cards
+var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note";
 async function clDraftReply(env, a) {
   const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
   const msg = String(a.message || "").replace(/\r/g, "").trim();
@@ -86,7 +91,7 @@ async function clDraftReply(env, a) {
   if (!wbCanContact(ct, ch)) return { refused: true, error: who + " has opted out, bounced or is on do-not-disturb for " + (ch === "sms" ? "texts" : "email") + ", so no draft was saved." };
   if (ch === "sms" ? !ct.phone : !ct.email) return { error: who + " has no " + (ch === "sms" ? "phone number" : "email address") + " in GoHighLevel. Nothing was saved." };
   // never more than CL_DRAFTS_MAX of Claude's drafts waiting at once, and the same draft twice is one card (fail closed)
-  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(ghl_sms,ghl_email)&select=id,params&limit=500").catch(() => null);
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,params&limit=500").catch(() => null);
   if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
   const mine = waiting.filter((r) => r.params?.source === "claude_link");
   const same = mine.find((r) => r.params?.contact_id === id && String(r.params?.message ?? r.params?.body ?? "") === msg);
@@ -101,6 +106,35 @@ async function clDraftReply(env, a) {
   if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_draft", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
   if (typeof askTy === "function") await askTy(env, row).catch(() => null);
   return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting approval card and sent to the owner on Telegram. Nothing is sent until they tap Approve." };
+}
+// v310 (BLOCKER 59a2) log a call: a waiting ghl_note card, never automatic (inserted pending, not through the policy
+// that lets internal notes run on their own), written to GoHighLevel only when the owner approves.
+async function clLogCall(env, a) {
+  const id = String(a.contact_id || "").trim();
+  const sum = String(a.summary || "").replace(/\r/g, "").trim();
+  const outcome = String(a.outcome || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const when = String(a.when || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return { error: "Give the contact_id of one GoHighLevel contact. Nothing was saved." };
+  if (!sum) return { error: "The call summary is empty. Nothing was saved." };
+  if (sum.length > 4000) return { error: "That summary is too long (4,000 characters at most). Nothing was saved." };
+  if (typeof getContact !== "function" || (typeof enabled === "function" && !enabled(env))) return { error: "GoHighLevel isn't connected on this Command, so nothing was saved." };
+  let ct;
+  try { ct = (await getContact(env, id))?.contact; } catch { ct = null; }
+  if (!ct || typeof ct !== "object") return { error: "Couldn't read that contact in GoHighLevel just now. Nothing was saved; try again in a minute." };
+  const who = [ct.firstName, ct.lastName].filter(Boolean).join(" ").trim() || ct.contactName || ct.name || ct.email || ct.phone || "this contact";
+  const note = ("Call" + (when ? " (" + when + ")" : "") + ", logged in Claude" + (outcome ? ". Outcome: " + outcome : "") + ".\n" + sum).slice(0, 4200);
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.params?.contact_id === id && r.params?.note === note);
+  if (same) return { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "That call log is already waiting for the owner's yes." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " cards from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const params = { contact_id: id, contact_name: who, note, source: "claude_link", kind: "call_log" };
+  const [row] = await insert(env, "team_actions", [{ department: "chief_of_staff", type: "ghl_note", title: ("Call logged in Claude: " + who + (outcome ? " (" + outcome + ")" : "")).slice(0, 200), reason: "Claude logged this call through the Claude link. Nothing is written to GoHighLevel until you approve.", params, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the call log just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_call_log", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting note card for the owner. It is added to the contact in GoHighLevel only when they tap Approve." };
 }
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
@@ -186,7 +220,7 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply saves a draft as a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply and log_call save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
@@ -201,7 +235,7 @@ async function claudeLink(request, env, url) {
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
         if (!clActionsOn(now309) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
-        let out309; try { out309 = await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
