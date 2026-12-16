@@ -13,13 +13,21 @@ var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
 var CL_SAVE_FAIL = "Couldn't save that just now (the database didn't answer). Nothing changed. Try again in a minute.";
 // v286 (R19) secPut swallows a failed write; turning the link off or replacing it must know whether it stuck.
-async function clPut(env, value) {
+async function clPut(env, value, key = "claude_link") {
   const s = secSb(env);
   if (!s.url || !s.key) return false;
-  const r = await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key: "claude_link", value }]) })).catch(() => null);
+  const r = await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) })).catch(() => null);
   return Boolean(r && r.ok);
 }
 async function clGet(env) { return (await secGet(env, "claude_link").catch(() => null)) || null; }
+// v313 (R27) the "Claude can draft" switch lives in its own record, tagged with the hash of the link it was set for. It
+// never writes the link record, so a switch racing Turn off or Make a new link can't bring the old link back; and a
+// switch saved for an old link reads as off on a new one.
+async function clActions(env, c) {
+  if (!c?.hash) return false;
+  const a = await secGet(env, "claude_link_actions").catch(() => null);
+  return Boolean(a && a.hash === c.hash && a.on === true);
+}
 async function clCreate(env, origin) {
   const raw = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
   // v286 (R19) a checked write: if the new link wasn't saved, say so and show no URL (the old link is still the live one)
@@ -35,7 +43,11 @@ async function clRoute(p, m, body, env, url) {
     if (m !== "POST" || typeof body?.on !== "boolean") return J({ ok: false, error: "Send POST with on: true or false." }, 400);
     const c = await clGet(env);
     if (!c?.hash) return J({ ok: false, error: "Create the Claude link first, then choose whether Claude can draft." }, 409);
-    if (!(await clPut(env, { ...c, actions: body.on, actions_at: new Date().toISOString() }))) return J({ ok: false, actions: clActionsOn(c), error: CL_SAVE_FAIL }, 503);
+    if (!(await clPut(env, { hash: c.hash, on: body.on, at: new Date().toISOString() }, "claude_link_actions"))) return J({ ok: false, actions: await clActions(env, c), error: CL_SAVE_FAIL }, 503);
+    // v313 (R27) if the link was turned off or replaced while this was saving, say so: the switch only ever applies to
+    // the link it was set for, so the new link (or no link) still has drafting off
+    const now = await clGet(env);
+    if (!now?.hash || now.hash !== c.hash) return J({ ok: false, on: Boolean(now?.hash), actions: false, error: "The link was turned off or replaced while you switched this. Claude drafting is off; switch it on again for the current link if you want it." }, 409);
     return J({ ok: true, on: true, actions: body.on });
   }
   if (m === "GET") {
@@ -43,7 +55,7 @@ async function clRoute(p, m, body, env, url) {
     // v286 (Q1) use counts live in their own record, and only count for the link that is on now
     const u = c?.hash ? (await secGet(env, "claude_link_use").catch(() => null)) : null;
     const mine = u && u.hash === c.hash;
-    return J({ ok: true, on: Boolean(c?.hash), actions: clActionsOn(c), created_at: c?.created_at || null, last_used: (mine && u.last_used) || c?.last_used || null, calls: (mine && u.calls) || c?.calls || 0 });
+    return J({ ok: true, on: Boolean(c?.hash), actions: await clActions(env, c), created_at: c?.created_at || null, last_used: (mine && u.last_used) || c?.last_used || null, calls: (mine && u.calls) || c?.calls || 0 });
   }
   if (m === "POST") { const r = await clCreate(env, url.origin); return J(r, r.ok ? 200 : 503); }
   if (m === "DELETE") {
@@ -75,7 +87,6 @@ var CL_ACTION_TOOLS = [
   { name: "rerun_job", description: "Ask to run one failing background job again now (the job's exact name, as listed under failing by system_health). It is saved as a waiting approval card for the owner and sent on Telegram; the job runs only when they tap Approve. Only jobs that are failing right now can be asked for.", inputSchema: { type: "object", properties: { job: { type: "string", description: "The job's name, e.g. Inbox sweep" }, reason: { type: "string", description: "One line on why, e.g. what was fixed, shown on the card" } }, required: ["job"] } },
   { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
-var clActionsOn = (c) => Boolean(c && c.hash && c.actions === true);
 var CL_DRAFTS_MAX = 20;
 // v310 every card type Claude can make counts towards the same cap of waiting cards
 var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job";
@@ -251,12 +262,12 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply, log_call and rerun_job save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: (await clActions(env, c)) ? "This Command. Start with command_today. draft_reply, log_call and rerun_job save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
       const custom = Boolean((await instGet(env).catch(() => null))?.custom);
-      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat(clActionsOn(c) ? CL_ACTION_TOOLS : []) } };
+      return { jsonrpc: "2.0", id, result: { tools: CL_TOOLS.filter((t) => !(custom && (t.name === "client_commands" || t.name === "todays_calls" || t.name === "outreach_numbers"))).concat((await clActions(env, c)) ? CL_ACTION_TOOLS : []) } };
     }
     if (method === "tools/call") {
       const name = String(q.params?.name || ""), args = q.params?.arguments || {};
@@ -265,7 +276,7 @@ async function claudeLink(request, env, url) {
       // turned it off or made a new link)
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
-        if (!clActionsOn(now309) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
+        if (!(await clActions(env, now309)) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
         let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }

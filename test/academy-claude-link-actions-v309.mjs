@@ -27,7 +27,7 @@ hooks.before = async (u, m, init) => {
     if (cm && m === "GET") { if (cm[1] === "c-bad1") return new Response("Bad Gateway", { status: 502 }); return CONTACTS[cm[1]] ? Response.json({ contact: CONTACTS[cm[1]] }) : new Response("Not found", { status: 404 }); }
     if (m !== "GET") ghlWrites.push(m + " " + u);
   }
-  if (refuseLinkSave && u.includes("sb-academy.test") && u.includes("/team_settings") && m === "POST" && /"key":"claude_link"/.test(String(init.body || ""))) return new Response("Service Unavailable", { status: 503 });
+  if (refuseLinkSave && u.includes("sb-academy.test") && u.includes("/team_settings") && m === "POST" && /"key":"claude_link(_actions)?"/.test(String(init.body || ""))) return new Response("Service Unavailable", { status: 503 });
   return null;
 };
 const rpc = (mp, method, params, id = 1) => raw("POST", mp, { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
