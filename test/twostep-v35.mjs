@@ -5,7 +5,7 @@ const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_
 const tg = [], ghl = [];
 globalThis.fetch = async (u, init = {}) => { u = String(u); const m = init.method || "GET"; const body = init.body ? JSON.parse(init.body) : undefined;
   if (u.includes("sb.test/rest/v1/")) { const [path, qs = ""] = u.split("/rest/v1/")[1].split("?"); const t = DB[path] || (DB[path] = []);
-    if (m === "GET") { const k = (qs.match(/key=eq\.([a-z_]+)/) || [])[1]; return Response.json(k ? t.filter((r) => r.key === k) : t); }
+    if (m === "GET") { const lk = (qs.match(/key=like\.([^&]+)/) || [])[1]; if (lk) { const pre = decodeURIComponent(lk).replace(/\*$/, ""); return Response.json(t.filter((r) => String(r.key).startsWith(pre))); } const k = (qs.match(/key=eq\.([a-z_]+)/) || [])[1]; return Response.json(k ? t.filter((r) => r.key === k) : t); }
     if (m === "POST") { const rows = [].concat(body); if (path === "team_settings") for (const r of rows) { const i = t.findIndex((x) => x.key === r.key); if (i >= 0) t[i] = r; else t.push(r); } else t.push(...rows); return Response.json(rows); }
     return Response.json([]); }
   if (u.includes("api.telegram.org")) { tg.push(body.text); return Response.json({ ok: true, result: { message_id: 1 } }); }

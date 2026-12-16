@@ -691,11 +691,24 @@ async function phoneSync(env, { quiet = false } = {}) {
     if (!everOk) return { ok: false, skipped: "phone not set up", note: error };
     return { ok: false, error };
   }
-  const logs = (Array.isArray(d?.callLogs) ? d.callLogs : []).filter((l) => l && l.id && !l.trialCall);
-  const fresh = [];
+  // v291 (R14) an answer with no call list (junk, an HTML error page, a changed shape) is a failure, never "0 calls, all fine"
+  const list290 = Array.isArray(d?.callLogs) ? d.callLogs : Array.isArray(d?.data?.callLogs) ? d.data.callLogs : null;
+  if (!list290) {
+    const error = "GoHighLevel's call log didn't come back in a form Command can read, so new calls may be missed. Command will keep checking every hour.";
+    await saveSetting(env, "phone_status", { ok: false, at: (/* @__PURE__ */ new Date()).toISOString(), error, ever_ok: true }).catch(() => {});
+    return { ok: false, error };
+  }
+  const logs = list290.filter((l) => l && l.id && !l.trialCall);
+  const fresh = [], saveErr = [];
   for (const log of logs.slice().reverse()) {
     const r = await phoneSave(env, log, { quiet }).catch((e) => ({ error: String(e.message || e).slice(0, 160) }));
     if (r && r.new) fresh.push(r);
+    if (r && r.error) saveErr.push(r.error);
+  }
+  if (saveErr.length) { // v291 (R14) a call that couldn't be filed is retried next hour, and the job says so
+    const error = saveErr.length + " call(s) couldn't be saved (" + saveErr[0] + "). Command will try again next hour.";
+    await saveSetting(env, "phone_status", { ok: false, at: (/* @__PURE__ */ new Date()).toISOString(), seen: logs.length, new: fresh.length, error, ever_ok: true }).catch(() => {});
+    return { ok: false, error, seen: logs.length, new: fresh.length };
   }
   await saveSetting(env, "phone_status", { ok: true, at: (/* @__PURE__ */ new Date()).toISOString(), seen: logs.length, new: fresh.length }).catch(() => {});
   return { ok: true, seen: logs.length, new: fresh.length, calls: fresh.map((c) => ({ who: c.who, booked: c.booked, urgent: c.urgent })) };

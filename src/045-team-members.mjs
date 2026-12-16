@@ -1071,8 +1071,16 @@ async function secRoute(request, env, url) {
     const m = String(b.challenge || "").match(/^c1\.(\d+)\.(\d+)\.([0-9a-f]+)\.([0-9a-f]{40})$/);
     const code = String(b.code || "").replace(/\D/g, "");
     if (!m || +m[2] < Date.now() || +m[1] < st.min_iat) return secJson({ ok: false, error: "That code has expired. Enter your key again for a new one." }, 400);
+    // v291 (R13) wrong codes are also written as one row each for this challenge, so guesses sent all at once (each reading
+    // fails=0) still add up: 5 wrong codes on a challenge lock it, and the right code is then refused too.
+    const s291 = secSb(env), fk = "twostep_fail:" + m[3] + ":";
+    const failRows = async () => { const r = await fetch(s291.url + "/rest/v1/team_settings?key=like." + encodeURIComponent(fk + "*") + "&select=key&limit=50", secDbLimit(env, { headers: { apikey: s291.key, Authorization: "Bearer " + s291.key } })).catch(() => null); if (!r || !r.ok) return null; const j = await r.json().catch(() => null); return Array.isArray(j) ? j.length : null; };
     if (code.length !== 6 || !secEq(m[4], await secSig(env, "c|" + m[1] + "|" + m[2] + "|" + m[3] + "|" + code))) {
-      const fails = st.fails + 1;
+      const rnd291 = [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      const wrote = s291.url ? await fetch(s291.url + "/rest/v1/team_settings", secDbLimit(env, { method: "POST", headers: { apikey: s291.key, Authorization: "Bearer " + s291.key, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify([{ key: fk + rnd291, value: { at: Date.now() } }]) })).catch(() => null) : null;
+      if (s291.url && (!wrote || !wrote.ok)) return secJson({ ok: false, error: "Sign-in is busy for a moment. Try again in a minute." }, 503);
+      const n291 = s291.url ? await failRows() : 0;
+      const fails = Math.max(st.fails + 1, n291 || 0);
       if (fails >= 5) {
         await secPut(env, "security_state", { ...st, fails: 0, locked_until: Date.now() + 15 * 6e4, min_iat: Date.now() });
         await secLog(env, { actor: "unknown", action: "login_locked", summary: "5 wrong login codes from " + secDevice(request) + ": locked 15 minutes" });
@@ -1082,6 +1090,7 @@ async function secRoute(request, env, url) {
       await secPut(env, "security_state", { ...st, fails });
       return secJson({ ok: false, error: "That code isn't right. " + (5 - fails) + (5 - fails === 1 ? " try" : " tries") + " left." }, 401);
     }
+    if (s291.url) { const n = await failRows(); if (n === null) return secJson({ ok: false, error: "Sign-in is busy for a moment. Try again in a minute." }, 503); if (n >= 5) { await secPut(env, "security_state", { ...st, fails: 0, locked_until: Date.now() + 15 * 6e4, min_iat: Date.now() }); return secJson({ ok: false, error: "Too many wrong codes. Login is locked for 15 minutes." }, 429); } } // v291 (R13)
     await secPut(env, "security_state", { ...st, fails: 0, min_iat: +m[1] + 1 });
     await secLog(env, { actor: "Ty (Studio key)", action: "login", summary: "Signed in with the Studio key + code on " + secDevice(request) });
     return secIssue(env, request, cfg.hours, st.gen, true);

@@ -997,6 +997,11 @@ async function inboxHandle(env, body) {
   if (dupe.length) return { skipped: 'duplicate' };
   const dayStart = new Date(Date.now() - 864e5).toISOString();
   const todays = await select(env, 'team_actions', 'type=eq.ghl_reply&created_at=gte.' + encodeURIComponent(dayStart) + '&select=id,params');
+  // v291 (R17) the same customer message can arrive twice with different ids (the webhook's stand-in id while GoHighLevel's
+  // history read failed, then the sweep's real id): when either id is a stand-in, the same contact and text is the same message
+  { const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 1000), nt = norm(text);
+    const stand = (id) => /^p-/.test(String(id || ''));
+    if (nt && todays.some((a) => a.params?.contact_id === contactId && norm(a.params?.inbound) === nt && (stand(a.params?.message_id) || stand(msgId)))) return { skipped: 'duplicate' }; }
   if (todays.length >= INBOX_LIMITS.perDay) return { skipped: 'daily cap' };
   if (todays.filter((a) => a.params?.contact_id === contactId).length >= INBOX_LIMITS.perContactDay) return { skipped: 'contact cap' };
 
