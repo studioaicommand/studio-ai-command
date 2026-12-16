@@ -86,7 +86,8 @@ R4. **FIXED 12 Dec v268** (each Monday run closes a rejected, failed or missing 
 14. Test Academy journeys: scripts/academy.sh (done 9 Dec, runs every test/academy-*.mjs; 11 journeys so far incl. approvals, Telegram down, bad data, health) plus tests for brief on a client copy, receptionist chat, phone, approve/edit/skip, Telegram down, Supabase down, Anthropic out of credit, bad data, limits hit. (Done so far: GHL key expired, test/academy-ghl-expired-v181.mjs; Anthropic out of credit, v199, test/academy-ai-credit-v199.mjs. Brief, receptionist chat, approve/edit/skip, Telegram down, Supabase down, bad data and limits hit are covered by v185 to v197 academy tests. Phone receptionist journey done v200, test/academy-phone-v200.mjs.) **DONE 9 Dec v200** (every listed journey now has an academy test; voicemails on a non-AI line are SHOULD 28).
 
 59. **BLOCKER (Ty 14 Dec: "fix things on the go without my Mac")** Run Command from the phone, Mac off.
-   - 59a. Claude link actions: add safe ACTION tools to the v280 MCP connector (src/043b-claude-link.mjs), each creating a normal
+   - 59a1. **IN PROGRESS (duet)** First slice of 59a: the separate "actions" switch on the Claude link (off by default, off again on a new link) and the first action tool, draft_reply (a text or email to a GoHighLevel contact, saved as a normal waiting approval card and sent to the owner on Telegram; never approved by autopilot or the charter).
+   - 59a. Claude link actions (rest after 59a1): add safe ACTION tools to the v280 MCP connector (src/043b-claude-link.mjs), each creating a normal
      approval card (team_actions + askTy) so nothing happens until Ty taps Approve on Telegram or in Command. Start with: approve or
      reject a waiting card, pause or resume an outreach stream, change daily caps, rerun a failed job, draft a reply, log a call.
      Never: send directly, delete, move money, change secrets. A separate "actions" switch on the link (off by default).
