@@ -34,7 +34,16 @@ function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
 // contacts deleted, emails to strangers, campaign enrolments, invoices, rules, any type added later) is read and
 // approved one at a time.
 var AP_BULK_OK = new Set(["ghl_note", "ghl_task", "ghl_tags", "owner_task"]);
-function apBulkOk(a) { return !!(a && AP_BULK_OK.has(a.type)); }
+// v293 (red team R22) a tag card can take a customer's opt-out tags off or add a tag that starts a GoHighLevel
+// workflow which messages them, so in one tap only a tag card that removes nothing and adds only stop-sending or
+// status tags goes through (the same rule decide() uses for automatic). Every other tag card is read on its own.
+var AP_BULK_TAGS = new Set(["hold-do-not-send", "outreach-opted-out", "outreach-replied", "outreach-booked"]);
+function apTagsSafe(a) {
+  const p = a && a.params && typeof a.params === "object" ? a.params : {};
+  const rem = [].concat(p.remove == null ? [] : p.remove), add = [].concat(p.add == null ? [] : p.add);
+  return !rem.length && add.every((t) => AP_BULK_TAGS.has(String(t).trim().toLowerCase()));
+}
+function apBulkOk(a) { return !!(a && AP_BULK_OK.has(a.type) && (a.type !== "ghl_tags" || apTagsSafe(a))); }
 function apKind(a) { const p = a.params || {}; return a.type + ":" + String(p.source || p.kind || "general").slice(0, 40); }
 function apEligible(a) { const p = a.params || {}; return AP_TYPES.has(a.type) && !AP_COLD.test(String(p.source || "")) && !(p.auto && p.source === "studio_cold"); }
 function apLabel(kind) { const [t, s] = kind.split(":"); const T = { ghl_email: "Email", ghl_sms: "SMS", ghl_reply: "Message reply", ghl_followup: "Follow-up", support_reply: "Support reply" }[t] || t; return T + (s && s !== "general" ? " (" + s.replace(/_/g, " ") + ")" : ""); }
@@ -112,7 +121,7 @@ async function apDecisionList(env) {
   const client = (await apCfg(env).catch(() => ({}))).client;
   const bulk = client ? list.filter(apBulkOk) : list;
   if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
-  if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions and anything that contacts someone are approved one at a time.");
+  if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions, tag changes that could start a message, and anything that contacts someone are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
   return { sent: true, items: list.length };
 }
@@ -124,7 +133,7 @@ async function apApproveList(env) {
   let rows = [];
   if (client && (l.ids || []).length) {
     // v268 (red team R3) on a client copy, if we can't see every card's type, approve nothing: never a customer message in bulk
-    try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40"); } catch { rows = null; }
+    try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type,params&limit=40"); } catch { rows = null; }
     if (!Array.isArray(rows) || l.ids.some((id) => !rows.some((r) => r.id === id))) return "⚠️ Nothing approved: I couldn't check which of these are messages to your customers. Approve them one at a time in Approvals, or try again in a minute.";
   }
   const skip = new Set(client ? (rows || []).filter((a) => !apBulkOk(a)).map((a) => a.id) : []);
