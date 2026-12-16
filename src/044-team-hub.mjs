@@ -165,6 +165,11 @@ async function teamScheduled(event, env) {
   const e = teamEnv(env);
   // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
   if (event && event.cron === TEAM_CRON.voice) return voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
+  return cronRun(e, await teamJobList(e, event));
+}
+// v311 the hourly job list on its own, so one job can be run again by name (an approved "Run again" card, BLOCKER 59a3)
+// with exactly the same gates as the hourly run (AI paused, weekends, plan, Studio-only jobs left out on a client copy).
+async function teamJobList(e, event) {
   const inst = (await instGet(e).catch(() => null)) || {};
   const instMods = inst.modules || { outreach: true, receptionist_product: true };
   if (inst.custom) instSpecSwap();
@@ -185,7 +190,7 @@ async function teamScheduled(event, env) {
   const k = (fn) => (key ? fn : () => CRON_NOT_DUE);
   // v287 (R7, SHOULD 59) Studio's own jobs never run on a client copy: their code isn't there, so they would only show as broken
   const studio = (fn) => (inst.custom ? hide() : fn);
-  return cronRun(e, ([
+  return ([
     // 1. Keep promises to clients and leads (fast, mostly no AI cost).
     ["AI job recovery", () => recoverCommandJobs(e)],
     ["Update announcer", () => releaseAnnounce(e)],
@@ -250,7 +255,32 @@ async function teamScheduled(event, env) {
     ["Memory index", k(() => memBackfill(e))],
     ["Archive index", () => backfillExistingArchive(e)],
     ["Telegram digest", k(() => cronNotify(e)), { always: true, ms: 60000 }]
-  ]).filter(([, fn]) => !fn.hide287));
+  ]).filter(([, fn]) => !fn.hide287);
+}
+// v311 (BLOCKER 59a3) run one hourly job again now, by its name in the job list, and record only that job's result in
+// the job health record (the rest of the last run is left as it was). A job that can't run here (not on this Command,
+// AI paused, not due) runs nothing. A failed run keeps its streak; a good run clears it.
+async function cronRerun(env, name) {
+  const e = teamEnv(env);
+  const step = (await teamJobList(e, { scheduledTime: Date.now() })).find(([n]) => n === name);
+  if (!step) return { ok: false, error: "There's no background job called \"" + String(name).slice(0, 80) + "\" on this Command, so nothing ran." };
+  const [, fn, o = {}] = step, ms = o.ms || CRON_STEP_MS, t0 = Date.now();
+  let res, timer;
+  try {
+    const r = await Promise.race([Promise.resolve().then(fn), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("still running after " + Math.round(ms / 1000) + "s, stopped waiting")), ms); })]);
+    const rerr = r && typeof r === "object" && !Array.isArray(r) && typeof r.error === "string" && r.error.trim() ? r.error : "";
+    res = r === CRON_NOT_DUE ? { s: "idle" } : rerr ? { s: "fail", ms: Date.now() - t0, err: rerr.slice(0, 200) } : { s: "ok", ms: Date.now() - t0 };
+  } catch (x) { res = { s: "fail", ms: Date.now() - t0, err: String((x && x.message) || x).slice(0, 200) }; } finally { clearTimeout(timer); }
+  if (res.s === "idle") return { ok: false, ran: false, error: name + " isn't due or is paused on this Command right now (for example the AI is paused or it only runs at a set time), so nothing ran." };
+  // only write back over a record we could read: a failed read must never wipe the streaks and history
+  const cur = await secGetStrict(e, "cron_health").catch(() => ({ ok: false }));
+  if (cur.ok && cur.value && typeof cur.value === "object") {
+    const v = cur.value, streaks = { ...(v.streaks || {}) };
+    if (res.s === "ok") delete streaks[name];
+    await secPut(e, "cron_health", { ...v, steps: { ...(v.steps || {}), [name]: { ...res, rerun_at: new Date().toISOString() } }, streaks }).catch(() => {});
+  }
+  if (res.s === "fail") return { ok: false, ran: true, error: name + " ran again and failed: " + res.err };
+  return { ok: true, ran: true, job: name, took_ms: res.ms };
 }
 // v142 CEO home: one call with the numbers the new home screen shows (money vs target, calls vs goal, warm leads,
 // done for you today, waiting on you, team status, pipeline, a short feed). Every part is optional: a copy without

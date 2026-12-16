@@ -6,6 +6,8 @@
 // is saved as a normal waiting approval card for the owner, and still nothing happens until they tap Approve.
 // v310 (BLOCKER 59a2) the same switch lets Claude log a call with one contact: a waiting note card, written to
 // GoHighLevel only when the owner approves.
+// v311 (BLOCKER 59a3) the same switch lets Claude ask to run a failing hourly job again: a waiting "Run again" card, and the
+// job runs only when the owner approves.
 // On Studio's own Command one extra tool shows client Commands' health and usage numbers, never their customers or messages.
 var CL_NOPE = "Not available on this Command.";
 async function clHash(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
@@ -70,12 +72,13 @@ var CL_TOOLS = [
 // Telegram. Nothing goes out until the owner taps Approve; these cards are never routed to autopilot or the charter.
 var CL_ACTION_TOOLS = [
   { name: "draft_reply", description: "Draft a text (sms) or email to one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval). It is saved as a waiting approval card and sent to the owner on Telegram; nothing is sent until they tap Approve. People who opted out, bounced or are on do-not-disturb can't be drafted to.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, channel: { type: "string", enum: ["sms", "email"] }, message: { type: "string", description: "The words to send, written as the business" }, subject: { type: "string", description: "Email only" }, reason: { type: "string", description: "One line on why, shown on the card" } }, required: ["contact_id", "channel", "message"] } },
+  { name: "rerun_job", description: "Ask to run one failing background job again now (the job's exact name, as listed under failing by system_health). It is saved as a waiting approval card for the owner and sent on Telegram; the job runs only when they tap Approve. Only jobs that are failing right now can be asked for.", inputSchema: { type: "object", properties: { job: { type: "string", description: "The job's name, e.g. Inbox sweep" }, reason: { type: "string", description: "One line on why, e.g. what was fixed, shown on the card" } }, required: ["job"] } },
   { name: "log_call", description: "Log a phone call with one customer or contact in GoHighLevel (contact_id as shown by recent_replies or waiting_for_approval): what was said and how it ended. It is saved as a waiting note card for the owner and written onto the contact in GoHighLevel only when they tap Approve. Nothing is sent to the customer.", inputSchema: { type: "object", properties: { contact_id: { type: "string" }, summary: { type: "string", description: "What was said on the call" }, outcome: { type: "string", description: "Short: booked, call back, not interested, left a message..." }, when: { type: "string", description: "When the call was, if not just now" } }, required: ["contact_id", "summary"] } }
 ];
 var clActionsOn = (c) => Boolean(c && c.hash && c.actions === true);
 var CL_DRAFTS_MAX = 20;
 // v310 every card type Claude can make counts towards the same cap of waiting cards
-var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note";
+var CL_CARD_TYPES = "ghl_sms,ghl_email,ghl_note,rerun_job";
 async function clDraftReply(env, a) {
   const id = String(a.contact_id || "").trim(), ch = a.channel === "email" ? "email" : a.channel === "sms" ? "sms" : "";
   const msg = String(a.message || "").replace(/\r/g, "").trim();
@@ -135,6 +138,33 @@ async function clLogCall(env, a) {
   if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_call_log", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
   if (typeof askTy === "function") await askTy(env, row).catch(() => null);
   return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting note card for the owner. It is added to the contact in GoHighLevel only when they tap Approve." };
+}
+// v311 (BLOCKER 59a3) ask to run a failing hourly job again: a waiting rerun_job card for the owner, never automatic
+// (inserted pending, never routed to autopilot or the charter). Only a job in this Command's own job list (Studio's jobs
+// aren't on a client copy) that is failing in the job health record can be asked for; an unreadable record saves nothing.
+async function clRerunJob(env, a) {
+  const job = String(a.job || "").replace(/\s+/g, " ").trim();
+  if (!job || job.length > 80) return { error: "Give the name of one failing job, as system_health lists it. Nothing was saved." };
+  if (typeof cronRerun !== "function" || typeof teamJobList !== "function") return { error: CL_NOPE };
+  const ch = await secGetStrict(env, "cron_health").catch(() => ({ ok: false }));
+  if (!ch.ok) return { error: "Couldn't read the job health record just now. Nothing was saved; try again in a minute." };
+  const names = (await teamJobList(teamEnv(env), { scheduledTime: Date.now() }).catch(() => [])).map(([n]) => n);
+  if (!names.includes(job)) return { error: "There's no background job called \"" + job + "\" on this Command. Use the names system_health lists. Nothing was saved." };
+  const v = ch.value || {};
+  if (!(+(v.streaks || {})[job] > 0) && (v.steps || {})[job]?.s !== "fail") return { refused: true, error: job + " isn't failing right now, so there's nothing to run again. Nothing was saved." };
+  const waiting = await select(env, "team_actions", "status=eq.pending&type=in.(" + CL_CARD_TYPES + ")&select=id,type,params&limit=500").catch(() => null);
+  if (!Array.isArray(waiting)) return { error: "Couldn't check the approvals list just now. Nothing was saved; try again in a minute." };
+  const mine = waiting.filter((r) => r.params?.source === "claude_link");
+  const same = mine.find((r) => r.type === "rerun_job" && r.params?.job === job);
+  if (same) return { saved_for_approval: true, already_waiting: true, action_id: same.id, note: "Running " + job + " again is already waiting for the owner's yes." };
+  if (mine.length >= CL_DRAFTS_MAX) return { error: CL_DRAFTS_MAX + " cards from Claude are already waiting for the owner. Nothing was saved; ask them to go through Approvals first." };
+  const why = String(a.reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const last = String((v.steps || {})[job]?.err || "").slice(0, 200);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_systems", type: "rerun_job", title: ("Run again (asked in Claude): " + job).slice(0, 200), reason: ("Claude asked to run this background job again through the Claude link. It runs only when you approve." + (last ? " Last error: " + last : "") + (why ? " Claude's note: " + why : "")).slice(0, 500), params: { job, source: "claude_link" }, status: "pending" }]);
+  if (!row?.id) return { error: "Couldn't save the card just now. Nothing was saved; try again in a minute." };
+  if (typeof audit === "function") await audit(env, { actor: "Claude link", action: "claude_rerun_ask", target_type: "action", target_id: row.id, summary: row.title }).catch(() => {});
+  if (typeof askTy === "function") await askTy(env, row).catch(() => null);
+  return { saved_for_approval: true, action_id: row.id, note: "Saved as a waiting \"Run again\" card and sent to the owner on Telegram. The job runs only when they tap Approve." };
 }
 async function clTool(env, name, a) {
   const custom = Boolean((await instGet(env).catch(() => null))?.custom);
@@ -220,7 +250,7 @@ async function claudeLink(request, env, url) {
     if (id === null || id === undefined) return null; // notifications get no reply
     if (method === "initialize") {
       const inst = await instGet(env).catch(() => null);
-      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply and log_call save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
+      return { jsonrpc: "2.0", id, result: { protocolVersion: q.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: (inst?.business_name || "Studio AI") + " Command", version: String(typeof APP !== "undefined" && APP?.v || "1") }, instructions: clActionsOn(c) ? "This Command. Start with command_today. draft_reply, log_call and rerun_job save a waiting approval card for the owner; nothing here can send, approve, delete or change anything by itself." : "Read-only view of this Command. Start with command_today. Nothing here can send, approve or change anything." } };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") {
@@ -235,7 +265,7 @@ async function claudeLink(request, env, url) {
       if (CL_ACTION_TOOLS.some((t) => t.name === name)) {
         const now309 = await clGet(env);
         if (!clActionsOn(now309) || now309.hash !== c.hash) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };
-        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
+        let out309; try { out309 = name === "log_call" ? await clLogCall(env, args) : name === "rerun_job" ? await clRerunJob(env, args) : await clDraftReply(env, args); } catch (e) { out309 = { error: String(e?.message || e).slice(0, 300) }; }
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out309) }], isError: Boolean(out309?.error) } };
       }
       if (!CL_TOOLS.some((t) => t.name === name) || (custom280 && (name === "client_commands" || name === "todays_calls" || name === "outreach_numbers"))) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown tool" } };

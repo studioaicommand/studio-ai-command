@@ -5,6 +5,12 @@ async function execute(env, type, p) {
   switch (type) {
     case "mac_task":
       return macApprove(env, p);
+    case "rerun_job": { // v311 (BLOCKER 59a3) an approved "Run again" card from the Claude link runs that one hourly job now
+      if (typeof cronRerun !== "function") throw new Error("Running a job again isn't part of this Command.");
+      const r = await cronRerun(env, String(p.job || ""));
+      if (!r.ok) throw new Error(r.error || "The job didn't run.");
+      return r;
+    }
     case "winback_campaign":
       return wbApprove(env, p);
     case "ghl_change":
