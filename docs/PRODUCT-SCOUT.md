@@ -14,6 +14,35 @@ Effort: small / medium / large. Value: low / medium / high. Ideas that made the 
 - Housecall Pro: 16 Dec 2026
 - Fresha: 16 Dec 2026
 - Cliniko: 16 Dec 2026
+- Boulevard: 17 Dec 2026
+- Hatch: 17 Dec 2026
+- Rosie: 17 Dec 2026
+
+## 17 Dec 2026
+
+### New this week
+- **HighLevel: internal notifications can go to whoever owns the contact (15 Dec).** https://highlevel.canny.io/announcements/internal-notifications-now-notify-users-dynamically . For clients with staff: Command's alerts (urgent words, new lead) could later go to the staff member assigned to that customer, not only the owner. Effort small, Value medium. Later.
+- **HighLevel: block a whole calendar with a note (16 Dec).** https://highlevel.canny.io/announcements/block-whole-calendars-add-a-note-and-use-blocked-slots-in-field-services . Easier closed days (holidays) for clients; Command's booking already reads free times. Value low.
+- **Cloudflare: Workers can call Anthropic and OpenAI without a stored API key (16 Dec).** https://developers.cloudflare.com/changelog/post/2026-12-16-federated-credential-bindings/ . For Studio: a leaked worker setting couldn't expose the AI keys. Worth a look once it's out of beta. Effort medium, Value medium.
+- **ElevenLabs (14 Dec): spot a robot caller and hang up; recording link in the after-call webhook; follow-up step after voicemail.** https://elevenlabs.io/docs/changelog . For clients: fewer junk calls eating voice minutes. Command's phones run on GHL Voice AI and OpenAI, so only useful if ElevenLabs agents are used. Value low.
+- **Claude API (16 Dec): "Sign in with Claude" beta; OpenTelemetry tracing out of beta; Rust SDK.** https://platform.claude.com/docs/en/release-notes/overview . Nothing for clients now. Value low.
+- **Meta: general-purpose AI assistants blocked from the WhatsApp Business API from 14 Dec.** https://247wallst.com/investing/2026/12/11/meta-is-closing-whatsapp-to-outside-ai-assistants-who-loses-and-what-meta-gains/ . Aimed at consumer chatbots, not a business answering its own customers, so the WhatsApp idea under Needs Ty still stands. Check the rule again before building it.
+- **Google Business Profile API (15 Dec): deadline to re-verify Pub/Sub topics moved to 31 Jan 2027.** https://developers.google.com/my-business/content/latest-updates . Command doesn't use those notifications. Value low.
+- Nothing new found for OpenAI realtime, Telegram Bot API, Stripe, Supabase or Australian rules this week.
+
+### Competitors
+**Boulevard** (premium salons/spas; Capterra 4.6, 402 reviews; G2 4.5, 147). Loved: easy, fast support, smooth onboarding, client records in one place. Complaints: glitches, rigid appointment changes, campaign fees of $2 per booked appointment plus per-message charges. Pricing: US$143-328+/month per location; AI Receptionist ("Beau") US$149/month with 100 minutes, then US$0.50/min. Premium: AI that books, moves and cancels by phone and now by text, including replies to reminders ("can I move this to Friday?"); one client profile with preferences and per-client prices; waitlist, deposits, loyalty and referrals built in. Sources: https://www.capterra.com/p/180087/Boulevard/ , https://www.joinblvd.com/pricing , https://intercom.help/joinboulevard/en/articles/18517012-ai-receptionist-for-texts
+**Hatch** (trades; bought by Yelp Jan 2026; Capterra 3.4, 43). Loved: fast lead follow-up, flexible campaigns. Complaints: 1-year contracts, overage and cancellation fees, oversold, support worse since the takeover. Pricing: not published (platform fee plus usage, per location). Premium: estimate follow-up started by the CRM status "quote sent" (texts, email and calls; the AI answers questions about the quote, then hands back to staff; claims 10% higher close rate); "rehash" agent re-contacting old leads; done-for-you setup. Sources: https://usehatchapp.com/solutions/estimate-follow-up , https://www.usehatchapp.com/pricing , https://capterra.com/p/174914/Hatch/reviews/
+**Rosie** (AI phone answering; very few independent reviews: Shopify 5.0 from 4, iOS 3.5 from 11). Loved: cheaper than a call centre, good after hours. Complaints: kept answering with a "subscription problem" message after a trial was cancelled, so calls were lost; English and Spanish only. Pricing: US$49/month for 250 minutes up to US$299 for 2,000. Premium: sets itself up from the Google profile and website; texts a booking link during the call; warm transfer that briefs staff first. Now links to GoHighLevel calendars. Sources: https://heyrosie.com/pricing , https://apps.apple.com/us/app/id6757593086
+
+Lessons for Command: no lock-in contracts or cancellation fees; a cancelled or paused client's phone must never answer with an error message; per-booking campaign fees annoy owners.
+
+### Ideas from this run
+1. **Customer notes the AI remembers** (Boulevard client profiles). After each conversation or call Command saves lasting facts the customer said (who they like to see, usual service, best days, allergies or sensitivities, kids' or pets' names) as one tidy note on the GHL contact. Replies and phone scripts use them, so regulars feel known. Effort medium, Value high. → build list.
+2. **Follow up quotes that went quiet** (Hatch estimate follow-up). Was idea 5 on 14 Dec (Value medium); Hatch's results move it to Value high for trades clients. The owner picks the GHL pipeline stage that means "quote sent"; quotes untouched for 2, 5 and 10 days get a friendly follow-up draft for approval; a "yes, go ahead" reply is flagged to the owner. Effort medium, Value high. → build list.
+3. Text a booking link mid-call (Rosie). Covered once the call sorter (build list 3b) drafts a text-back for callers who didn't book. Not new.
+4. AI answers replies to reminder texts (Boulevard). Command's inbox already handles "can I move my booking". Nothing new.
+5. Send alerts to the staff member who owns the customer (HighLevel 15 Dec). Effort small, Value medium. Later.
 
 ## 16 Dec 2026
 
