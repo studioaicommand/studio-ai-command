@@ -251,6 +251,11 @@ async function voiceStart(request, env, url, c, ctx) {
   const month = await select(env, "client_conversations", `client_id=eq.${c.id}&session=like.v*&started_at=gte.${ms}&select=cost_aud&limit=5000`).catch(() => []);
   const cap2 = Number.isFinite(+env.VOICE_MONTHLY_CAP_AUD) ? +env.VOICE_MONTHLY_CAP_AUD : VOICE_MONTHLY_CAP_AUD;
   if (month.reduce((a, x) => a + (+x.cost_aud || 0), 0) >= cap2) return jerr2("Voice is resting for now: please type your message and I'll help straight away.", 429);
+  // v303 (red team R12b) the caps above only see calls whose browser said goodbye. The receptionist's own call records
+  // count every call that started: at most 3 at once, 20 a day, and its month's voice cap (each call's real minutes).
+  const daily = Number.isFinite(+env.VOICE_DAILY_CALLS) && +env.VOICE_DAILY_CALLS >= 1 ? Math.floor(+env.VOICE_DAILY_CALLS) : CLIENT_VOICE_DAILY;
+  const cl = await voiceClaim(env, { ...wVoiceOpts(c), daily, dayStart: Date.parse(dayStartIso()), monthStart: Date.parse(ms), monthCapAud: cap2, audPerMin: COST.voice_per_min }).catch(() => ({ ok: false, why: "busy" }));
+  if (!cl.ok) return jerr2(cl.why === "month" ? "Voice is resting for now: please type your message and I'll help straight away." : cl.why === "busy" ? "Voice is busy right now: please try again or type instead." : "Voice is very busy right now: please type your message instead.", cl.why === "busy" ? 503 : 429);
   const form2 = new FormData();
   form2.set("sdp", sdp);
   form2.set("session", JSON.stringify({
@@ -263,9 +268,10 @@ async function voiceStart(request, env, url, c, ctx) {
     audio: { input: realtimeInput(env, { transcription: { model: (globalThis.__SF_TRANSCRIBE || "gpt-transcribe") } }), output: { voice: await clientVoiceFor(env, c) } }
   }));
   const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(() => null);
+  if (!r || !r.ok || r.headers.get("x-sf-ai") === "limit") await cl.release(); // v303 no call started: it holds no place
   if (r && r.headers.get("x-sf-ai") === "limit") return jerr2("Voice is resting for now: please type your message and I'll help straight away.", 429);
   if (!r || !r.ok) return jerr2("Voice is busy right now: please try again or type instead.", 502);
-  const callId = c.id ? await voiceLiveStart(env, r, env.CLIENT_VOICE_MODEL || "gpt-realtime-2.1", wVoiceOpts(c)) : null;
+  const callId = c.id ? await voiceLiveStart(env, r, env.CLIENT_VOICE_MODEL || "gpt-realtime-2.1", { ...wVoiceOpts(c), claim: cl.claim }) : null;
   return new Response(await r.text(), { headers: { ...cors(), "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
 }
 async function voiceLead(request, env, url, c, ctx) {

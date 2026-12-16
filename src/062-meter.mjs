@@ -245,7 +245,7 @@ async function voiceLiveStart(env, res, model, o = {}) {
   if (!id) return null;
   const key = o.key || VOICE_LIVE_KEY;
   try {
-    await voiceCallSave(env, key, { id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60) });
+    await voiceCallSave(env, key, { id, at: Date.now(), billed: voiceNum(env.REALTIME_CALL_COST_USD, 0.3), model: String(model || "gpt-realtime").slice(0, 60), ...(typeof o.claim === "string" ? { claim: o.claim } : {}) });
     // tidy: records of calls that never said goodbye (closed tab) are dropped after 3 hours
     await remove(env, "team_settings", "key=like." + encodeURIComponent(key + ":rtc_") + "*&updated_at=lt." + encodeURIComponent(new Date(Date.now() - 3 * 36e5).toISOString())).catch(() => {});
     // v290 every new call also ends and bills this scope's calls that ran past their limit without the app ticking
@@ -281,6 +281,7 @@ async function voiceLiveTick(env, id, end, o = {}) {
   }
   if (stop) await voiceHangup(env, id);
   const done = !!(end || stop);
+  if (done) await voiceClaimEnd(env, c, mins); // v303 its place is free again; its minutes count toward the month
   if (legacy) await voiceLiveSave(env, done ? legacy.filter((x) => x.id !== id) : legacy, key).catch(() => {});
   else if (done) await remove(env, "team_settings", "key=eq." + encodeURIComponent(voiceRowKey(key, id))).catch(() => {});
   else await voiceCallSave(env, key, c).catch(() => {});
@@ -319,7 +320,7 @@ async function voiceSweep(env, o = {}) {
       if (!hard && ran < maxMin) { keep.push(c); continue; }
       const owed = Math.round(Math.min(maxMin, Math.max(0, ran)) * rate * 1e4) / 1e4, extra = Math.round((owed - (+c.billed || 0)) * 1e4) / 1e4;
       if (extra >= 0.001) { try { meterPush({ ...meterStage(), model: c.model || "gpt-realtime", usd: extra, stage }); } catch {} c.billed = owed; out.billed_usd = Math.round((out.billed_usd + extra) * 1e4) / 1e4; changed = true; }
-      if (await voiceHangup(env, c.id)) { out.ended++; changed = true; }
+      if (await voiceHangup(env, c.id)) { out.ended++; changed = true; await voiceClaimEnd(env, c, Math.min(maxMin, Math.max(0, ran))); }
       else { out.hangup_failed++; keep.push(c); }
     }
     if (!changed) continue;
@@ -329,6 +330,57 @@ async function voiceSweep(env, o = {}) {
     } else await voiceLiveSave(env, keep, scope).catch(() => {});
   }
   return out;
+}
+// v303 (red team R12b, R18) Voice calls are counted and capped when they start, from the server's own records, never
+// from what a browser reports later. Every call start first saves its own claim row (key vstart:<scope>:<time>:<random>,
+// scope "cmd" for Command's own voice, "w_<receptionist id>" for each website receptionist) before OpenAI is called,
+// then counts the claims up to its own: so calls started all at once can't all read "nobody on". At most
+// VOICE_CALLS_AT_ONCE (default 3) calls are on at once per scope; a website receptionist also refuses the 21st call of
+// the day and any call once this month's calls come to its A$ voice cap, counted from the claims (a call that never
+// said goodbye counts its real minutes up to its limit). A claim that can't be saved or read refuses the call (fail
+// closed). A refused claim, or one whose OpenAI start failed, is removed so it holds no place. Ending a call (the app's
+// last tick, the limit, or the server's sweep) marks its claim ended with its minutes. Old claims are tidied away.
+var VOICE_AT_ONCE = 3;
+const vClaimScope = (key) => key === VOICE_LIVE_KEY ? "cmd" : "w_" + String(key || "").replace(/^voice_live_w_/, "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+const vClaimTs = (t) => String(Math.max(0, Math.floor(t))).padStart(15, "0");
+const vClaimRe = /^vstart:(cmd|w_[A-Za-z0-9-]{0,60}):(\d{15}):[0-9a-f]{12}$/;
+// o: key (voice_live scope), maxMin, daily (max calls a day, website only), dayStart (ms), monthStart (ms),
+// monthCapAud and audPerMin (website only). Returns { ok, claim } or { ok:false, why: "busy"|"at_once"|"daily"|"month" }.
+async function voiceClaim(env, o = {}) {
+  const scope = vClaimScope(o.key || VOICE_LIVE_KEY), pre = "vstart:" + scope + ":", t = Date.now();
+  const atOnce = Math.max(1, Math.floor(voiceNum(env.VOICE_CALLS_AT_ONCE, VOICE_AT_ONCE)) || VOICE_AT_ONCE);
+  const maxMin = +o.maxMin > 0 ? +o.maxMin : voiceNum(env.VOICE_CALL_MAX_MIN, 16);
+  const mine = pre + vClaimTs(t) + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const drop = () => remove(env, "team_settings", "key=eq." + encodeURIComponent(mine)).catch(() => {});
+  try { await call(env, "POST", "team_settings", [{ key: mine, value: { at: t }, updated_at: new Date(t).toISOString() }], "return=minimal"); }
+  catch { return { ok: false, why: "busy" }; }
+  let rows;
+  const from = Math.min(t - (maxMin + 1) * 6e4, Number.isFinite(o.dayStart) ? o.dayStart : t, Number.isFinite(o.monthStart) ? o.monthStart : t);
+  try { rows = await select(env, "team_settings", "select=key,value&key=like." + encodeURIComponent(pre) + "*&key=gte." + encodeURIComponent(pre + vClaimTs(from - 6e4)) + "&key=lte." + encodeURIComponent(mine) + "&limit=5000"); }
+  catch { await drop(); return { ok: false, why: "busy" }; }
+  // places are taken in order of the claim's own key (time, then random), so two starts at once never both count the other
+  const mineRows = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.key === "string" && vClaimRe.test(r.key) && r.key.startsWith(pre) && r.key <= mine);
+  if (!mineRows.some((r) => r.key === mine)) mineRows.push({ key: mine, value: { at: t } }); // its own place always counts
+  const at = (r) => { const v = r.value && Number.isFinite(+r.value.at) ? +r.value.at : +r.key.split(":")[2]; return v; };
+  const minsOf = (r) => r.value && r.value.ended && Number.isFinite(+r.value.mins) ? Math.max(0, +r.value.mins) : Math.min(maxMin, Math.max(0, (t - at(r)) / 6e4));
+  const live = mineRows.filter((r) => !(r.value && r.value.ended) && t - at(r) < (maxMin + 1) * 6e4).length;
+  let why = "";
+  if (live > atOnce) why = "at_once";
+  else if (Number.isFinite(o.daily) && Number.isFinite(o.dayStart) && mineRows.filter((r) => at(r) >= o.dayStart).length > o.daily) why = "daily";
+  else if (+o.monthCapAud > 0 && +o.audPerMin > 0 && Number.isFinite(o.monthStart)) {
+    const spent = mineRows.filter((r) => r.key !== mine && at(r) >= o.monthStart).reduce((a, r) => a + minsOf(r) * o.audPerMin, 0);
+    if (spent >= +o.monthCapAud) why = "month";
+  }
+  if (why) { await drop(); return { ok: false, why }; }
+  // tidy: a receptionist's claims are kept for the month (32 days), Command's only for a day (it has no day or month cap)
+  await remove(env, "team_settings", "key=like." + encodeURIComponent(pre) + "*&key=lt." + encodeURIComponent(pre + vClaimTs(t - (scope === "cmd" ? 1 : 32) * 864e5))).catch(() => {});
+  return { ok: true, claim: mine, release: drop };
+}
+// A call has ended (hung up, or the app said goodbye): its claim stops counting as on, and keeps its minutes for the month.
+async function voiceClaimEnd(env, c, mins) {
+  const k = c && typeof c.claim === "string" ? c.claim : "";
+  if (!vClaimRe.test(k)) return;
+  await upsert(env, "team_settings", [{ key: k, value: { at: +k.split(":")[2], ended: true, mins: Math.round(Math.max(0, +mins || 0) * 100) / 100 }, updated_at: new Date().toISOString() }], "key").catch(() => {});
 }
 // Install once per isolate, inside any other fetch wrapper (so it sees the original call either way).
 async function meterHardStop() {

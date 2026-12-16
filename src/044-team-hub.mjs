@@ -508,6 +508,9 @@ async function commandRoute(request, env, ctx, url) {
       if (!env.OPENAI_API_KEY) return jerr("OPENAI_API_KEY is missing in Cloudflare Production.", 503);
       const sdp = await operatorBody(request);
       if (!sdp.startsWith("v=0") || !sdp.includes("m=audio")) return jerr("Invalid voice connection offer.");
+      // v303 (red team R18) at most 3 voice calls with Command at once, counted from its own call records at the start
+      const cl = await voiceClaim(e, { key: VOICE_LIVE_KEY }).catch(() => ({ ok: false, why: "busy" }));
+      if (!cl.ok) return cl.why === "busy" ? jerr("Couldn't start voice just now (the database didn't answer). Try again in a minute.", 503) : jerr("Three voice calls with Command are already on. End one first, then try again.", 429);
       const vcfg = await voiceCfg(e).catch(() => VOICE_DEFAULT);
       const snap2 = await Promise.race([commandSnapshot(e).catch(() => ({})), new Promise((r2) => setTimeout(() => r2({ note: "snapshot still loading; call command_status" }), 4500))]);
       const form2 = new FormData();
@@ -521,11 +524,12 @@ async function commandRoute(request, env, ctx, url) {
         max_output_tokens: 1400,
         audio: { input: realtimeInput(env, { transcription: { model: (globalThis.__SF_TRANSCRIBE || "gpt-transcribe") } }), output: { voice: vcfg.command_voice || env.STUDIO_VOICE || "marin" } }
       }));
-      const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) });
+      const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(async (err) => { await cl.release(); throw err; });
+      if (!r.ok || r.headers.get("x-sf-ai") === "limit") await cl.release(); // v303 no call started: it holds no place
       if (r.headers.get("x-sf-ai") === "limit") return jerr(METER_LIMIT_MSG, 429);
       if (!r.ok) return jerr("OpenAI voice returned HTTP " + r.status + ". Check API billing and model access.", 502);
       // v233 remember the call so the app's once-a-minute tick meters its real length
-      const callId = await voiceLiveStart(e, r, env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1");
+      const callId = await voiceLiveStart(e, r, env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1", { claim: cl.claim });
       return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
     }
     if (url.pathname === "/api/v1/operator/voice-tick") {
