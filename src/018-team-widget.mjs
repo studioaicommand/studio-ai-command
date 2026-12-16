@@ -1,5 +1,6 @@
 // src/team/widget.js
 var CLIENT_DAILY_LIMIT = 800;
+var CHAT_PER_IP_MINUTE = 12; // v307 (red team R6b) website chats one visitor address can send in a minute
 var SESSION_LIMIT = 40;
 var ACTIVE = /* @__PURE__ */ new Set(["onboarding", "live"]);
 var model = (env) => env.FRONT_DESK_MODEL || env.DEMO_MODEL || "claude-haiku-5-5";
@@ -142,6 +143,35 @@ async function chat(request, env, url, c, ctx) {
   // v256 the daily chat cap resets at midnight in this Command's own time zone (Brisbane on Studio's own Command)
   const day = zoneNow(await localTz(env)).date, used = c.day === day ? c.day_count || 0 : 0;
   if (used >= CLIENT_DAILY_LIMIT) return json2({ ok: true, reply: "Sorry, our online assistant is very busy right now. Please call us and the team will help." });
+  // v307 (red team R6b) one visitor address (Cloudflare's CF-Connecting-IP, which a visitor can't set) gets at most
+  // CHAT_PER_IP_MINUTE chats a minute, so one script can't use up the day's 800 chats or the AI allowance in seconds by
+  // rotating session ids. Counted like v292: each chat saves its own row (the address is stored only as a short hash) and
+  // counts this address's rows in the last minute up to its own (keys wchat:ip-<receptionist>:..., so the settings loader
+  // already skips them and they never count toward v292's daily rows), so chats sent all at once still count. Past the limit it
+  // gets a "please wait a minute" answer with no AI call, and its row is removed (rejected chats never pile up rows, and an
+  // earlier chat's count never depends on a later one). When the count can't be saved, no AI is called (the no-AI fallback).
+  const cid307 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), ip307 = String(request.headers.get("CF-Connecting-IP") || "").trim().slice(0, 64);
+  let ipOk307 = true, ipPre307 = "", ipT307 = 0;
+  if (ip307) {
+    let n307 = null, mine307 = "";
+    try {
+      const h307 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cid307 + "|" + ip307)))].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
+      ipPre307 = "wchat:ip-" + cid307 + ":" + day + ":" + h307 + ":";
+      ipT307 = Date.now();
+      mine307 = ipPre307 + String(ipT307).padStart(15, "0") + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      await call(env, "POST", "team_settings", [{ key: mine307, value: { at: ipT307 } }], "return=minimal");
+      const rows307 = await select(env, "team_settings", "select=key&key=like." + ipPre307 + "*&key=gte." + ipPre307 + String(ipT307 - 6e4).padStart(15, "0") + "&key=lte." + mine307 + "&limit=" + (CHAT_PER_IP_MINUTE + 1));
+      n307 = Array.isArray(rows307) ? rows307.length : null;
+    } catch {
+    }
+    if (n307 !== null && n307 > CHAT_PER_IP_MINUTE) {
+      const gone307 = remove(env, "team_settings", "key=eq." + mine307).catch(() => {
+      });
+      ctx?.waitUntil ? ctx.waitUntil(gone307) : await gone307;
+      return json2({ ok: false, error: "You're sending messages very quickly. Please wait a minute, then try again.", reply: "You're sending messages very quickly. Please wait a minute, then try again." }, 429);
+    }
+    if (n307 === null) ipOk307 = false;
+  }
   const [conv] = await select(env, "client_conversations", `client_id=eq.${c.id}&session=eq.${session}&limit=1`).catch(() => []);
   if ((conv?.messages || []).length >= SESSION_LIMIT * 2) return json2({ ok: true, reply: "We've covered a lot! To keep things simple, please call us or leave your name and number and the team will get back to you." });
   // v292 (red team R6) the daily cap is counted one row per chat, written before the AI is called: chats sent all at once
@@ -161,6 +191,7 @@ async function chat(request, env, url, c, ctx) {
   let out;
   try {
     if (n292 === null) throw new Error("chat count unavailable");
+    if (!ipOk307) throw new Error("visitor chat count unavailable"); // v307
     out = await frontDeskReply(env, c, msgs);
   } catch (e) {
     // v213 the AI is down or out of credit: don't lose the visitor. Ask for a name and number, and pass whatever
@@ -180,6 +211,10 @@ async function chat(request, env, url, c, ctx) {
     });
     if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:" + cid292 + ":*&key=lt." + wk292).catch(() => {
     }); // v292 the first chat of a day clears earlier days' count rows
+    if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:ip-" + cid307 + ":*&key=lt.wchat:ip-" + cid307 + ":" + day + ":").catch(() => {
+    }); // v307 ...and earlier days' per-address rows
+    if (ipPre307) await remove(env, "team_settings", "key=like." + ipPre307 + "*&key=lt." + ipPre307 + String(ipT307 - 6e4).padStart(15, "0")).catch(() => {
+    }); // v307 this address's rows older than a minute are no longer needed
     // v295 (red team R23) one alert per chat: a later message in the same chat with the same name and contact details
     // doesn't text and email the owner again (the first alert already named them).
     const leadKey = (l) => [l?.name, String(l?.phone || "").replace(/[^\d+]/g, ""), String(l?.email || "").toLowerCase()].join("|");
