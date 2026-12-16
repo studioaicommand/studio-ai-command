@@ -144,8 +144,23 @@ async function chat(request, env, url, c, ctx) {
   if (used >= CLIENT_DAILY_LIMIT) return json2({ ok: true, reply: "Sorry, our online assistant is very busy right now. Please call us and the team will help." });
   const [conv] = await select(env, "client_conversations", `client_id=eq.${c.id}&session=eq.${session}&limit=1`).catch(() => []);
   if ((conv?.messages || []).length >= SESSION_LIMIT * 2) return json2({ ok: true, reply: "We've covered a lot! To keep things simple, please call us or leave your name and number and the team will get back to you." });
+  // v292 (red team R6) the daily cap is counted one row per chat, written before the AI is called: chats sent all at once
+  // each read day_count before any of them saved it, so 1,000 at once all got an AI answer. Each chat now saves its own
+  // time-stamped row for today and counts today's rows up to its own (its place in the day); past the cap it gets "very busy". If the row can't be saved the visitor gets
+  // the no-AI fallback (asks for a name and number), so an unreadable count never means unlimited AI.
+  const cid292 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), wk292 = "wchat:" + cid292 + ":" + day + ":";
+  let n292 = null;
+  try {
+    const mine292 = wk292 + String(Date.now()).padStart(15, "0") + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await call(env, "POST", "team_settings", [{ key: mine292, value: { at: Date.now() } }], "return=minimal");
+    const rows292 = await select(env, "team_settings", "select=key&key=like." + wk292 + "*&key=lte." + mine292 + "&limit=" + (CLIENT_DAILY_LIMIT + 1));
+    n292 = Array.isArray(rows292) ? rows292.length : null;
+  } catch {
+  }
+  if (n292 !== null && Math.max(n292, used + 1) > CLIENT_DAILY_LIMIT) return json2({ ok: true, reply: "Sorry, our online assistant is very busy right now. Please call us and the team will help." });
   let out;
   try {
+    if (n292 === null) throw new Error("chat count unavailable");
     out = await frontDeskReply(env, c, msgs);
   } catch (e) {
     // v213 the AI is down or out of credit: don't lose the visitor. Ask for a name and number, and pass whatever
@@ -161,8 +176,10 @@ async function chat(request, env, url, c, ctx) {
     });
     else await insert(env, "client_conversations", [{ ...row, started_at: now() }]).catch(() => {
     });
-    await update(env, "agent_clients", `id=eq.${c.id}`, { day, day_count: used + 1, last_chat_at: now() }).catch(() => {
+    await update(env, "agent_clients", `id=eq.${c.id}`, { day, day_count: Math.max(used + 1, n292 || 0), last_chat_at: now() }).catch(() => {
     });
+    if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:" + cid292 + ":*&key=lt." + wk292).catch(() => {
+    }); // v292 the first chat of a day clears earlier days' count rows
     if (out.lead) {
       const alert = preview2 ? { email: "preview: not sent", sms: "preview: not sent" } : await sendLeadAlert(env, c, out.lead).catch((e) => ({ email: String(e.message).slice(0, 100), sms: null }));
       await update(env, "client_conversations", `client_id=eq.${c.id}&session=eq.${session}`, { lead: { ...out.lead, alert }, lead_at: now(), escalated: !!out.lead.urgent }).catch(() => {

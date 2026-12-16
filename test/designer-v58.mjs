@@ -56,5 +56,5 @@ const dna = box.wsdDnaPick ? null : null;
 assert(/wsdDnaPick\(demo\.token \+ bizName, \(brain\.recent \|\| \[\]\)\.slice\(-4\)/.test(src) && /dna-k-glass/.test(src), "Every demo gets its own design DNA, different from the last 4");
 // settings no longer load every demo and image
 const gs = src.slice(src.indexOf("async function getSettings(env)"), src.indexOf("async function getSettings(env)") + 400);
-assert(gs.includes('select=key,value&key=not.like.wsd*:*").catch(() => select(env, "team_settings", "select=key,value"))'), "Settings skip demo pages and images (faster everywhere)");
+assert(gs.includes('select=key,value&key=not.like.wsd*:*&key=not.like.wchat:*").catch(() => select(env, "team_settings", "select=key,value"))'), "Settings skip demo pages and images, and website chat count rows (v292) (faster everywhere)");
 console.log("v58 designer OK");

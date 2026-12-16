@@ -173,7 +173,7 @@ var DEFAULT_SETTINGS = {
 async function getSettings(env) {
   let rows = [];
   try {
-    rows = await select(env, "team_settings", "select=key,value&key=not.like.wsd*:*").catch(() => select(env, "team_settings", "select=key,value"));
+    rows = await select(env, "team_settings", "select=key,value&key=not.like.wsd*:*&key=not.like.wchat:*").catch(() => select(env, "team_settings", "select=key,value"));
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
