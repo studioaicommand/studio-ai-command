@@ -276,7 +276,8 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     while ((n = w.nextNode())) {
       const t = n.nodeValue;
       if (!t || !re.test(t) || (n.parentNode && (/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.parentNode.nodeName) || (n.parentNode.closest && n.parentNode.closest('[data-nobrand]'))))) continue;
-      n.nodeValue = t.replace(/@?studioflowandsystems/gi, INST.business_name).replace(/Studio AI Command/g, INST.product_name).replace(/Studio AI/g, INST.product_name).replace(/Studio Flow (&|and) Systems/g, INST.business_name).replace(/Studio Flow/g, INST.business_name).replace(/Access key/g, 'Access key').replace(/access key/g, 'access key').replace(/\\bStudio\\b/g, INST.product_name).replace(/\\bTy\\b/g, INST.owner_first);
+      // v296 where Studio Flow is the provider (support access, switching things on), a client reads "your support team"; replies are written as the business itself
+      n.nodeValue = t.replace(/Studio Flow support access/g, 'Support access').replace(/Studio Flow (switches|can only see|can see|is asking|just opened|will|sets)/g, 'Your support team $1').replace(/\\b(the reply as|replies as|reply as) Studio AI( Command)?\\b/g, '$1 ' + INST.business_name).replace(/@?studioflowandsystems/gi, INST.business_name).replace(/Studio AI Command/g, INST.product_name).replace(/Studio AI/g, INST.product_name).replace(/Studio Flow (&|and) Systems/g, INST.business_name).replace(/Studio Flow/g, INST.business_name).replace(/Access key/g, 'Access key').replace(/access key/g, 'access key').replace(/\\bStudio\\b/g, INST.product_name).replace(/\\bTy\\b/g, INST.owner_first);
     }
     document.querySelectorAll('img[alt*="Studio Flow"]').forEach((im) => { im.alt = INST.business_name; });
     document.querySelectorAll('input[placeholder*="Studio"]').forEach((i2) => { i2.placeholder = i2.placeholder.replace(/access key/g, 'access key').replace(/Studio/g, INST.product_name); });

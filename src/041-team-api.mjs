@@ -244,7 +244,7 @@ async function route2(request, env, url, ctx) {
     // v276 a client's Command only lists the shifts made for client businesses, never Studio's own (prospect hunts, imports, industry research)
     const st276 = await getSettings(env); const ic276 = await instGet(env).catch(() => null);
     if (ic276?.custom) st276.shifts = st276.shifts.filter((s) => INST_SHIFTS_ON.includes(s.id));
-    return json({ ok: true, settings: st276, autopilot_types: AUTOPILOT_TYPES, always_ask: ALWAYS_ASK, now: brisbaneNow(), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")), inbox_key: await inboxKey(env) });
+    return json({ ok: true, settings: st276, autopilot_types: AUTOPILOT_TYPES, always_ask: ic276?.custom ? Object.fromEntries(Object.entries(ALWAYS_ASK).filter(([k]) => k !== "outreach_email" && k !== "campaign_enrol")) : ALWAYS_ASK /* v295 Studio's outreach rules never show on a client */, now: brisbaneNow(), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")), inbox_key: await inboxKey(env) });
   }
   if (p === "/settings" && m === "POST") {
     const cur = await getSettings(env);

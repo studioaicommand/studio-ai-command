@@ -892,7 +892,7 @@ async function fleetGate(request, env, ctx) {
     const by = String(b.by || "Studio Flow").slice(0, 60), reason = String(b.reason || "").slice(0, 300);
     await secPut(env, "support", { status: "pending", requested_at: new Date().toISOString(), by, reason });
     await secLog(env, { actor: by, action: "support_requested", summary: `${by} asked for 24-hour support access${reason ? ": " + reason : ""}` });
-    await secTg(env, "🛟 <b>Studio Flow is asking for 24-hour support access</b>" + (reason ? "\nWhy: " + memEsc(reason) : "") + "\nApprove or decline in Command › Settings › Security. They can't send messages, take payments or delete anything.").catch(() => {});
+    await secTg(env, "🛟 <b>" + ((await instGet(env).catch(() => null))?.custom ? "Your support team" : "Studio Flow") + " is asking for 24-hour support access</b>" + (reason ? "\nWhy: " + memEsc(reason) : "") + "\nApprove or decline in Command › Settings › Security. They can't send messages, take payments or delete anything.").catch(() => {});
     return secJson({ ok: true, status: "pending" });
   }
   if (p === "support-session" && request.method === "GET") {
@@ -904,7 +904,7 @@ async function fleetGate(request, env, ctx) {
     const exp = s.until, gen = u.gen || 1;
     const token = ["m1", u.id, exp, gen, await memSig(env, "session", u.id + "|" + exp + "|" + gen)].join(".");
     await secLog(env, { actor: "Studio Flow support", action: "support_opened", summary: "Studio Flow opened Command with support access" });
-    await secTg(env, "\uD83D\uDEDF <b>Studio Flow just opened your Command with support access</b> (ends " + new Date(exp).toLocaleString("en-AU", { timeZone: await localTz(env), weekday: "short", hour: "numeric", minute: "2-digit" }) + "). End it any time in Settings \u203A Security.").catch(() => {});
+    await secTg(env, "\uD83D\uDEDF <b>" + ((await instGet(env).catch(() => null))?.custom ? "Your support team" : "Studio Flow") + " just opened your Command with support access</b> (ends " + new Date(exp).toLocaleString("en-AU", { timeZone: await localTz(env), weekday: "short", hour: "numeric", minute: "2-digit" }) + "). End it any time in Settings \u203A Security.").catch(() => {});
     return secJson({ ok: true, url: origin + "/command-next#support=" + token, until: new Date(exp).toISOString() });
   }
   return secJson({ ok: false, error: "Not found." }, 404);
