@@ -1,0 +1,60 @@
+# Lead import (v298). Duet's lead-research saves each batch as leads/inbox/<name>.json on main.
+# This workflow posts each file to Command (proved with GitHub's signed OIDC token, audience "studio-command",
+# so no secret is stored here) and moves it to leads/imported/ once Command has saved it.
+# File format: {"batch": "salons-inner-west-2026-12-17", "leads": [{"business_name": "...", "phone": "...",
+#   "website": "...", "email": "...", "email_source_url": "page where the business published that email",
+#   "location": "...", "niche": "...", "decision_maker": "...", "leak": "...", "evidence": "...", "source_url": "..."}]}
+name: Lead import
+on:
+  push:
+    branches: [main]
+    paths: ["leads/inbox/**"]
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: lead-import
+  cancel-in-progress: false
+env:
+  ORIGIN: https://studioflowandsystems.app
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Anything to import?
+        id: check
+        run: |
+          shopt -s nullglob
+          files=(leads/inbox/*.json)
+          echo "count=${#files[@]}" >> "$GITHUB_OUTPUT"
+          echo "${#files[@]} file(s) waiting"
+      - name: Get the signed GitHub token for Command
+        if: steps.check.outputs.count != '0'
+        run: |
+          T=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=studio-command" | jq -r .value)
+          echo "::add-mask::$T"
+          echo "OIDC=$T" >> "$GITHUB_ENV"
+      - name: Send each file to Command
+        if: steps.check.outputs.count != '0'
+        run: |
+          shopt -s nullglob
+          git config user.name "Studio AI Command"
+          git config user.email "noreply@anthropic.com"
+          mkdir -p leads/imported
+          for f in leads/inbox/*.json; do
+            if ! jq -e . "$f" >/dev/null 2>&1; then echo "$f: not valid JSON, left in the inbox"; continue; fi
+            res=$(curl -s -X POST -H "Authorization: Bearer $OIDC" -H "Content-Type: application/json" --data-binary @"$f" "$ORIGIN/api/v1/bridge/leads")
+            echo "$f: $res"
+            if echo "$res" | jq -e '.ok == true' >/dev/null 2>&1; then
+              git mv "$f" "leads/imported/$(basename "$f")"
+              echo "$(date -u +%FT%TZ) $(basename "$f") $(echo "$res" | jq -c '{added,duplicates,skipped,with_email,call_only}')" >> leads/imported/log.txt
+            fi
+          done
+          git add -A leads
+          git diff --cached --quiet && exit 0
+          git commit -qm "Leads imported into Command"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin main && break; sleep 5; done

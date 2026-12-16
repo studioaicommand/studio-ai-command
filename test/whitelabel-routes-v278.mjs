@@ -15,7 +15,7 @@ for (const f of fs.readdirSync(path.join(ROOT, "src")).filter((x) => x.endsWith(
 const src = fs.readFileSync(path.join(ROOT, "src/045-team-members.mjs"), "utf8");
 const list = (n) => new Set(JSON.parse(src.match(new RegExp("var " + n + " = new Set\\((\\[[^\\]]*\\])\\)"))[1]));
 const C = list("CLIENT_TEAM_ROUTES"), S = list("STUDIO_TEAM_ROUTES");
-const NOT_TEAM = new Set(["api", "admin", "deliver", "queue", "run", "link", "w", "demo", "leak", "leak-report", "demo-assets", "app", "command", "command-next", "command-classic", "experience-next"]);
+const NOT_TEAM = new Set(["api", "admin", "deliver", "queue", "leads" /* v298 bridge door, Studio-only like deliver/queue */, "run", "link", "w", "demo", "leak", "leak-report", "demo-assets", "app", "command", "command-next", "command-classic", "experience-next"]);
 const unknown = [...segs].filter((r) => !C.has(r) && !S.has(r) && !NOT_TEAM.has(r));
 ok(!unknown.length, "Every team route is classified as client or Studio" + (unknown.length ? " (unclassified: " + unknown.join(", ") + ")" : ""));
 ok(![...C].some((r) => S.has(r)), "No route is on both lists");
