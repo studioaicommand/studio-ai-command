@@ -51,7 +51,7 @@ function teamFetch(request, env, ctx) {
       approveAction,
       rejectAction,
       digest,
-      command: async (en, text, history, o = {}) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, agent: true, runAny: (name, args) => commandTool(en, name, args, ctx, { owner: o.owner === true, via: o.via }) })).reply
+      command: async (en, text, history, o = {}) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, agent: true, conv: o.via === "telegram" ? "tg" : null, runAny: (name, args) => commandTool(en, name, args, ctx, { owner: o.owner === true, via: o.via }) })).reply
     });
   }
   if (SITE_PATHS.has(url.pathname)) {
@@ -603,6 +603,7 @@ async function commandRoute(request, env, ctx, url) {
       message: note355 ? "[" + note355 + "]\n\n" + message : message,
       yesText: message, // v355 (R36) the yes check reads the person's own words, not the role note in front of them
       person: who.key || who.role === "owner" ? null : who.id, // v355 (R36) a team member's read-backs are their own
+      conv: JOB_UUID.test(b.session_id || "") ? "app-" + b.session_id : null, // v356 (R35) a yes counts only in the chat that showed the read-back
       learn: !note355,
       agent: !note355,
       files: Array.isArray(b.files) ? b.files : null,
@@ -1141,6 +1142,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 // v339 (58b8b1) Notes about Studio's own machine (outreach, prices, senders, Ty) live in 043d-studio-release-notes, which a
 // client's build leaves out (there STUDIO_RELEASE_NOTES is []). Studio's own Command gets every note, its own after these.
 var RELEASE_NOTES = [
+  { v: 356, title: "The yes counts only in the chat that showed the read-back", rules: [
+    { rule: "A yes counts only in the conversation that showed the read-back (the app chat and Telegram are separate), and each yes uses up what was waiting. Command adds any read-back you got but didn't show to the end of your reply itself, with the question, so always read the read-back back in your own words too and never hide one behind \"Done.\"; anything not acted on in that yes needs a fresh read-back.", applies_to: ["command"] }] },
   { v: 345, title: "The yes covers exactly what was read back", rules: [
     { rule: "When approving with a confirm_code, send exactly the edits (or none) that were in the read-back the owner said yes to. Any change to the words after the read-back gets a new read-back: read it to the owner and ask again. Who a message goes to (contact, email, phone) can never be changed through the chat; to send to someone else, draft a new message to them.", applies_to: ["command"] }] },
   { v: 346, title: "The yes has to be the owner's very next message", rules: [

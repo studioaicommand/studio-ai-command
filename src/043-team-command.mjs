@@ -735,22 +735,45 @@ var cmdCodeHash = async (code) => (await sha("cmdcode|" + code)).slice(0, 24);
 // v355 (red team R36) each team member has their own record (wsdcc:pending:<their id>): a manager's message never cancels the
 // owner's read-backs, the owner's yes never covers one read back to a manager, and the yes check sees only the person's own
 // words (the role note Command adds for a team member is passed apart from the message, so a manager's "yes" is a plain yes).
-var cmdCodesKey = (person) => "wsdcc:pending" + (person && /^[a-z0-9_-]{1,40}$/i.test(String(person)) ? ":" + person : "");
-async function cmdCodesStart(env, message, person) {
-  const key = cmdCodesKey(person);
+// v356 (red team R35) the yes is tied to the conversation and to the reply the owner actually saw. Each conversation has its own
+// record (the app chat by its session, Telegram its own, wsdcc:pending[:person]@conv), so a read-back shown in the app is never
+// approved by a "yes" on Telegram. The record is emptied by every message as it arrives (a yes uses up what was waiting), and at
+// the end of the turn the server itself adds every read-back handed out in it to the reply it returns (after the AI's words, ending
+// with the question), so only what that reply showed waits for the owner's next plain yes. A turn that ends without a reply (an
+// error) leaves nothing waiting.
+var cmdCodesKey = (person, conv) => {
+  const c = conv ? String(conv).replace(/[^a-z0-9_-]/gi, "").slice(0, 48) : "";
+  return "wsdcc:pending" + (person && /^[a-z0-9_-]{1,40}$/i.test(String(person)) ? ":" + person : "") + (c ? "@" + c : "");
+};
+async function cmdCodesStart(env, message, person, conv) {
+  const key = cmdCodesKey(person, conv);
   const rows = await select(env, "team_settings", "select=key,value&key=eq." + key + "&limit=1").catch(() => null);
-  if (!Array.isArray(rows)) return { ok: false, key, accepted: new Set(), seen: new Set() };
+  if (!Array.isArray(rows)) return { ok: false, key, accepted: new Set(), handed: new Map() };
   const prev = Array.isArray(rows[0]?.value?.codes) ? rows[0].value.codes.filter((h) => typeof h === "string").slice(-20) : [];
   const yes = cmdPlainYes(message);
-  const st = { ok: true, key, accepted: new Set(yes ? prev : []), seen: new Set(yes ? prev : []) };
-  if (prev.length && !yes) st.ok = await cmdCodesSave(env, st); // cancel every waiting read-back straight away
+  const st = { ok: true, key, accepted: new Set(yes ? prev : []), handed: new Map() };
+  if (prev.length) st.ok = await cmdCodesSave(env, key, []); // every message uses up or cancels what was waiting, straight away
   if (!st.ok) st.accepted = new Set();
   return st;
 }
-async function cmdCodesSave(env, st) {
-  return !!await upsert(env, "team_settings", [{ key: st.key || "wsdcc:pending", value: { codes: [...st.seen].slice(-20), at: Date.now() } }], "key").then(() => true).catch(() => false);
+async function cmdCodesSave(env, key, codes) {
+  if (!codes.length && /@/.test(key)) return !!await remove(env, "team_settings", "key=eq." + enc(key)).then(() => true).catch(() => false);
+  const ok = !!await upsert(env, "team_settings", [{ key: key || "wsdcc:pending", value: { codes: codes.slice(-20), at: Date.now() }, updated_at: new Date().toISOString() }], "key").then(() => true).catch(() => false);
+  if (ok && codes.length && Math.random() < 0.2) await remove(env, "team_settings", "key=like.wsdcc:pending*@*&updated_at=lt." + new Date(Date.now() - 6 * 36e5).toISOString()).catch(() => null); // old conversations
+  return ok;
 }
-async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null }) {
+var cmdNorm = (s) => String(s || "").toLowerCase().replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+async function cmdCodesFinish(env, st, reply) {
+  if (!st) return reply;
+  const waiting = [...st.handed.values()];
+  const add = [...new Set(waiting.map((w) => w.read_back))].filter((rb) => !cmdNorm(reply).includes(cmdNorm(rb)));
+  let out = reply;
+  if (add.length === 1) out += "\n\nWaiting for your yes. This is exactly what would happen:\n" + add[0] + "\n\nShall I go ahead? Reply yes, or tell me to leave it.";
+  else if (add.length) out += "\n\nWaiting for your yes. This is exactly what would happen:\n" + add.map((rb, i) => i + 1 + ". " + rb).join("\n") + "\n\nShall I go ahead with all " + add.length + "? Reply yes, or tell me which to leave.";
+  if (waiting.length && st.ok) st.ok = await cmdCodesSave(env, st.key, [...st.handed.keys()]);
+  return out;
+}
+async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null, conv = null }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
     { type: "text", text: commandSnapshotText(snapshot2) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT)) + "\n\n" + await memoryBlock(env, "command", message).catch(() => "") + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." + CMD_WORKSTYLE + (agent ? CMD_AGENT_STYLE : "") }
@@ -776,7 +799,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   const used = [], displays = [], evidence = [];
   let checked = false;
   const fresh337 = new Set(); // v337 (R32)
-  const codes346 = scheduled ? null : await cmdCodesStart(env, yesText != null ? yesText : message, person); // v346 (R33), v355 (R36)
+  const codes346 = scheduled ? null : await cmdCodesStart(env, yesText != null ? yesText : message, person, conv); // v346 (R33), v355 (R36), v356 (R35)
   for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
@@ -830,14 +853,16 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
       }
       const fallback = used.length ? "I ran " + [...new Set(used)].join(", ") + " but didn't write a result. Please check Approvals / AI Jobs before treating it as done." : "I didn't take any action on that. Can you say it another way?";
       const ln = learnNote(await learnP);
-      return { reply: (reply || fallback) + (ln ? "\n\n" + ln : ""), tools_used: used, displays, ...(ln ? { learned: ln } : {}) };
+      const shown = await cmdCodesFinish(env, codes346, (reply || fallback) + (ln ? "\n\n" + ln : "")); // v356 (R35)
+      return { reply: shown, tools_used: used, displays, ...(ln ? { learned: ln } : {}) };
     }
     const results = [];
     for (const c of calls) {
-      let out;
+      let out, ok356 = null;
       try {
         const code337 = String(c.input?.confirm_code || "").trim().toLowerCase();
         const ok346 = code337 && !scheduled && codes346.accepted.has(await cmdCodeHash(code337));
+        if (ok346) ok356 = await cmdCodeHash(code337); // v356 (R35) a code that did its job no longer waits
         const no337 = scheduled ? cmdSchedRefuse(c.name, c.input) : code337 && !ok346 && (fresh337.has(code337) || !codes346.ok) ? { ok: false, error: "That code was only just given to you, in this same message. Read the read-back to the owner and stop: it works once they say yes in their next message." } : null;
         // v346 (R33) a code from before the owner's last message (or one they didn't answer with a plain yes) counts as no code:
         // the tool runs without it, so it can only hand back a fresh read-back, never act.
@@ -853,15 +878,15 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         out = { ...out, display: "shown on Ty's screen" };
       }
       const txt = JSON.stringify(out).slice(0, 2e4);
-      if (!scheduled) { let more = false; // v346 (R33) every code handed out in this message waits for the owner's next message
-        for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(), h = await cmdCodeHash(k); fresh337.add(k); if (!codes346.seen.has(h)) { codes346.seen.add(h); more = true; } }
-        if (more && codes346.ok) codes346.ok = await cmdCodesSave(env, codes346);
-        if (!codes346.ok) codes346.accepted = new Set(); }
+      if (!scheduled) { // v346 (R33), v356 (R35) every code handed out in this message waits for the owner's next message, with its read-back
+        for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(); fresh337.add(k);
+          codes346.handed.set(await cmdCodeHash(k), { read_back: String((out && out.confirm_code && String(out.confirm_code).trim().toLowerCase() === k && out.read_back) || (out && out.title) || "That change").slice(0, 1500) }); }
+        if (ok356 && out && typeof out === "object" && !out.needs_confirmation) codes346.handed.delete(ok356); }
       evidence.push(c.name + ": " + txt.slice(0, 6e3));
       results.push({ type: "tool_result", tool_use_id: c.id, content: txt });
     }
     messages.push({ role: "user", content: results });
   }
-  return { reply: "I've hit my step limit on that one. Can you narrow it down?", tools_used: used, displays };
+  return { reply: await cmdCodesFinish(env, codes346, "I've hit my step limit on that one. Can you narrow it down?"), tools_used: used, displays };
 }
 

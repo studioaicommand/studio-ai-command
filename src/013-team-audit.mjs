@@ -190,7 +190,7 @@ async function executeCommandJob(env,id,deps={}) {
   }
 }
 function telegramCommandDeps(env,ctx) {
-  return {approveAction,rejectAction,digest,command:async(en,text,history,o={})=>(await commandChat(en,{message:text,history,snapshot:await commandSnapshot(en).catch(()=>({})),allTools:COMMAND_TOOLS,runAny:(name,args)=>commandTool(en,name,args,ctx,{owner:o.owner===true,via:o.via})})).reply};
+  return {approveAction,rejectAction,digest,command:async(en,text,history,o={})=>(await commandChat(en,{message:text,history,snapshot:await commandSnapshot(en).catch(()=>({})),allTools:COMMAND_TOOLS,conv:o.via==='telegram'?'tg':null,runAny:(name,args)=>commandTool(en,name,args,ctx,{owner:o.owner===true,via:o.via})})).reply};
 }
 async function backfillExistingArchive(env) {
   const [stored]=await select(env,'team_settings','key=eq.archive_progress&limit=1');const progress=stored?.value||{};

@@ -94,6 +94,9 @@ try {
   c = await chat(client, envC, "yes", [["decide_approval", { id: E1, decision: "approve", confirm_code: code, edits: { subject: "Your account" } }]]);
   ok(c.res[0]?.needs_confirmation === true && sent.length === 0, "Changing only the subject after the read-back also needs a new read-back");
 
+  // v356 (R35) each yes uses up what was waiting, so the unchanged email is read back again before the yes that sends it
+  c = await chat(client, envC, "read me the email to Mia again", [["decide_approval", { id: E1, decision: "approve" }]]);
+  ok(c.res[0]?.needs_confirmation === true && c.res[0]?.confirm_code === code && sent.length === 0, "The unchanged email is read back again with the same code");
   c = await chat(client, envC, "yes send it", [["decide_approval", { id: E1, decision: "approve", confirm_code: code }]]);
   ok(c.res[0]?.ok === true && card(H, E1).status === "done" && sent.length === 1, "A yes with the code and no edits sends it once (" + JSON.stringify(c.res[0]).slice(0, 120) + ")");
   ok(sent[0]?.contactId === "c-mia1" && /Thursday 6pm is yours/.test(JSON.stringify(sent[0])) && !/evil/.test(JSON.stringify(sent[0])), "…to Mia, with exactly the words that were read back");
