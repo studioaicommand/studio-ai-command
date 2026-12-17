@@ -47,7 +47,10 @@ var METER_STAGES = [
   // v262 these use the quick structured ask (wsdAsk) too, so they must come before the template_demo rule
   [/\b(spokenBrief|voiceBriefing|awayTick)\b/, "voice", "chief_of_staff"],
   [/\b(mailPitchCheck)\b/, "replies", "head_of_sales"],
-  [/\b(wsd\w+|demoDirector\w*)\b/, "template_demo", "head_of_sales"],
+  // v352 the shared quick-ask helpers (wsdAsk, wsdLog…, moved to 022b in v333 and used by the DM desk, Google search
+  // check, owner finder, social screen and more) no longer count as template_demo on their own: only real website demo
+  // steps do, so AI costs by job show where the money actually goes.
+  [/\b(wsd(?!(?:Ask|Log|Usage|Aud|Now|Id)\b)\w+|demoDirector\w*)\b/, "template_demo", "head_of_sales"],
   [/\b(finder\w*|idealClient\w*|hunt\w*|prospectHunt\w*|nosite\w*|noSite\w*|findBusinesses\w*)\b/i, "lead_finding", "head_of_sales"],
   [/\b(ah[A-Z]\w*)\b/, "after_hours", "head_of_sales"],
   [/\b(outreach\w*|campaign\w*|enrol\w*|dm[A-Z]\w*|writeEmail\w*|coldEmail\w*|sequence\w*)\b/, "outreach_writing", "head_of_sales"],

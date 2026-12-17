@@ -435,8 +435,17 @@ async function clTool(env, name, a) {
     case "value_this_month": return typeof valueSummary === "function" ? await valueSummary(env).catch((e) => ({ error: String(e?.message || e) })) : { note: CL_NOPE };
     case "client_commands": {
       if (custom) return { note: CL_NOPE };
+      // v352 the saved client list only holds how to reach each Command, so every client showed version, health and
+      // approvals as null. Ask each client Command for its status live (as the Clients screen does), counts only.
       const items = await fleetList(env).catch(() => []);
-      return { clients: items.map((c) => ({ name: c.name || c.business || c.id, plan: c.tier || null, version: c.version || c.v || null, health: c.health || c.status?.health || null, last_seen: c.last_seen || c.status?.at || null, approvals_waiting: c.status?.approvals_waiting ?? null, channels: c.status?.channels || null })) };
+      const live = await Promise.all(items.map((it) => fleetCall(env, it, "status", { timeout: 6e3 }).catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }))));
+      return { my_version: APP.v, clients: items.map((c, i) => {
+        const s = live[i] || {}, up = !!s.ok, h = (up && s.health) || {};
+        const failing = Array.isArray(h.failing) ? h.failing.slice(0, 10) : [];
+        const stale = up && h.last_run_at && Date.now() - Date.parse(h.last_run_at) > 2 * 36e5;
+        const problems = up ? [failing.length ? failing.length + " hourly job(s) failing" : "", stale || (up && !h.last_run_at) ? "hourly run not seen in 2 hours" : "", h.ai_stopped ? "AI stopped at its monthly limit" : "", h.ai_credit_out ? "AI out of credit" : "", s.version && s.version !== APP.v ? "not on the newest version" : ""].filter(Boolean) : ["not reachable: " + String(s.error || "no answer").slice(0, 120)];
+        return { name: (up && s.business) || c.business || c.name || c.id, plan: planNorm((up && s.tier) || c.tier) || "core", reachable: up, version: up ? s.version || null : null, up_to_date: up && s.version ? s.version === APP.v : null, health: up ? (problems.length ? "needs attention" : "ok") : "down", problems, failing_jobs: failing, last_hourly_run: h.last_run_at || null, api_errors_24h: up ? +h.api_errors_24h || 0 : null, approvals_waiting: up ? s.approvals_waiting ?? null : null, last_activity: up ? s.last_activity_at || null : null, people: up ? s.people ?? null : null, ai_spend_month_aud: up ? s.ai_spend_month_aud ?? null : null };
+      }) };
     }
   }
   return { error: "Unknown tool." };
