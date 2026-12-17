@@ -134,6 +134,13 @@ async function sha(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
+// v345 (R34) recipient fields a chat edit may never change, and a key-order-proof JSON for the code
+var CMD_RECIPIENT_KEY = /^(to|cc|bcc|from|reply_?to|id|type|status|department|source)$|contact|e_?mail|phone|conversation|location|customer|recipient|prospect|target|calendar/i;
+function cmdStableJson(v) {
+  if (Array.isArray(v)) return "[" + v.map(cmdStableJson).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + cmdStableJson(v[k])).join(",") + "}";
+  return JSON.stringify(v === void 0 ? null : v);
+}
 async function confirmCode(env, id, hourOffset = 0) {
   const bucket = Math.floor(Date.now() / 36e5) - hourOffset;
   return (await sha(`${id}|${bucket}|${env.TEAM_API_KEY || env.STUDIO_TEST_KEY || ""}`)).slice(0, 6);
@@ -480,12 +487,18 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
         else if (!t && CONFIRM_TYPES.has(a.params?.target_type)) return { ok: false, error: "The card this suggestion would approve is gone, so nothing was done." };
       }
     }
+    // v345 (red team R34) the owner's yes covers exactly what was read back: who it goes to can never be changed through the chat,
+    // and the code is made from the card's id plus the exact words that will be sent (the card with any edits), so an edit made
+    // after the read-back (in the yes message or later) gets a new read-back and a new code instead of being sent.
+    const badKeys = edits ? Object.keys(edits).filter((k) => CMD_RECIPIENT_KEY.test(k)) : [];
+    if (badKeys.length) return { ok: false, error: "Who this goes to can't be changed through the chat (" + badKeys.join(", ") + "). Nothing was sent. To send to someone else, ask for a new draft to them." };
     if (conf) {
+      const merged = conf === a ? { ...a, params: { ...a.params, ...edits || {} } } : conf;
+      const ckey = conf.id + "|" + (await sha(cmdStableJson(merged.params || {}))).slice(0, 16);
       const code = String(args.confirm_code || "").trim().toLowerCase();
-      const valid = code && (code === await confirmCode(env, conf.id) || code === await confirmCode(env, conf.id, 1));
+      const valid = code && (code === await confirmCode(env, ckey) || code === await confirmCode(env, ckey, 1));
       if (!valid) {
-        const merged = conf === a ? { ...a, params: { ...a.params, ...edits || {} } } : conf;
-        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, conf.id), read_back: lead + preview(merged), say: "Read this back to Ty and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes." };
+        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: lead + preview(merged), say: "Read this back to Ty and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
       }
     }
     const row = await approveAction(env, a.id, edits);

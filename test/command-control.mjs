@@ -1,5 +1,9 @@
 // v21 Command control tests: propose -> Telegram card -> approve (voice code or Telegram tap) -> real GHL call.
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
+// v345: the Telegram cards below are checked in daytime; outside 7am-9pm Brisbane they are held for quiet hours, which made this
+// test fail whenever the suite ran at night. The clock runs as normal, moved to the same moment on a Brisbane afternoon.
+{ const RD = Date, d = new RD(), off = RD.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 3, 0, 0) - RD.now();
+  globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + off); } static now() { return RD.now() + off; } }; }
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const DB = { team_actions: [], team_settings: [{ key: "telegram", value: { chat_id: 42, bot: "b", username: "studioflowandsystems" } }, { key: "command", value: { auto: true } }], team_audit: [], team_memory: [] };
 const ghl = [], tg = [];
