@@ -178,7 +178,7 @@ async function executeCommandJob(env,id,deps={}) {
     } else if(job.kind==='shift') {
       const settings=await getSettings(env),shift=settings.shifts.find(x=>x.id===job.params.shift_id);if(!shift)throw Error('The saved shift no longer exists.');
       const r=await runShiftLegacy(env,shift,settings,job.params.slot);if(r?.failed){const error=Error(r.error||'The shift stopped; read its failure report.');error.report_id=r.id;throw error;}result={report_id:r?.id||null,...r};
-    } else {await handleUpdate(env,job.params.update,deps);result={handled:true};}
+    } else {/* v326 a Telegram job is Ty's own chat (checked again in handleUpdate); a retry someone else queued is not the owner asking */await handleUpdate(env,job.params.update,job.source==='telegram'?deps:{...deps,owner:false});result={handled:true};}
     const changed=await update(env,'studio_command_jobs','id=eq.'+id+'&status=eq.running',{status:result.hunt_id?'waiting':'completed',result,finished_at:result.hunt_id?null:now(),updated_at:now()});
     if(changed[0]?.status==='completed'&&job.kind!=='telegram'&&job.source!=='schedule')await notify(env,'<b>AI job completed</b>\n'+esc2(job.title)+'\nJob: '+id+'\nThe saved result is in AI jobs and Reports.',{urgent:false}).catch(e=>console.error('Job notification:',e.message));
     return {ok:true,job_id:id,status:changed[0]?.status||'needs_review',result};
@@ -190,7 +190,7 @@ async function executeCommandJob(env,id,deps={}) {
   }
 }
 function telegramCommandDeps(env,ctx) {
-  return {approveAction,rejectAction,digest,command:async(en,text,history)=>(await commandChat(en,{message:text,history,snapshot:await commandSnapshot(en).catch(()=>({})),allTools:COMMAND_TOOLS,runAny:(name,args)=>commandTool(en,name,args,ctx)})).reply};
+  return {approveAction,rejectAction,digest,command:async(en,text,history,o={})=>(await commandChat(en,{message:text,history,snapshot:await commandSnapshot(en).catch(()=>({})),allTools:COMMAND_TOOLS,runAny:(name,args)=>commandTool(en,name,args,ctx,{owner:o.owner===true,via:o.via})})).reply};
 }
 async function backfillExistingArchive(env) {
   const [stored]=await select(env,'team_settings','key=eq.archive_progress&limit=1');const progress=stored?.value||{};

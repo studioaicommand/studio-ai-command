@@ -407,11 +407,11 @@ async function cbChatStart(env, body, o = {}) {
   const cur = await browserGet(env).catch(() => undefined);
   if (cur === undefined) return { ok: false, where: "cloud", error: "The Mac is offline and I couldn't check the cloud browser just now (the database didn't answer). Nothing was started. Try again in a minute." };
   if (browserLive(cur)) return { ok: false, where: "cloud", error: "I'm already working on a browser task: “" + String(cur.goal || "").slice(0, 120) + "”. Say stop first, or wait for it to finish." };
-  const t = { id: linkRand(8), goal, start_url: start, where: "cloud", from: "chat", status: "running", steps: [], created_at: new Date().toISOString(), result: null, ask: null, pending: null };
+  const t = { id: linkRand(8), goal, start_url: start, where: "cloud", from: o.via === "telegram" ? "telegram" : "chat", status: "running", steps: [], created_at: new Date().toISOString(), result: null, ask: null, pending: null };
   await browserSave(env, t).catch(() => {});
   const chk = await browserGet(env).catch(() => null);
   if (!chk || chk.id !== t.id) return { ok: false, where: "cloud", error: "The Mac is offline and I couldn't save the cloud browser task just now (the database didn't answer). Nothing was started. Try again in a minute." };
-  await audit(env, { actor: "Owner", action: "cloud_browser_task", target_type: "browser", target_id: t.id, summary: "Cloud browser task (asked in Command chat, Mac offline): " + goal.slice(0, 140) }).catch(() => {});
+  await audit(env, { actor: "Owner", action: "cloud_browser_task", target_type: "browser", target_id: t.id, summary: "Cloud browser task (asked " + (o.via === "telegram" ? "on Telegram" : "in Command chat") + ", Mac offline): " + goal.slice(0, 140) }).catch(() => {});
   cbBg(o.ctx, (async () => {
     if (start) { const r = await cbOpen(env, { url: start }); if (r.status !== 200) { await browserFinish(env, t, "failed", "Couldn't open " + cbHost(start) + " in the cloud browser: " + String(r.body?.error || "").slice(0, 200)); return; } }
     return cbAuto(env, { task_id: t.id, short: true });

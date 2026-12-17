@@ -51,7 +51,7 @@ function teamFetch(request, env, ctx) {
       approveAction,
       rejectAction,
       digest,
-      command: async (en, text, history) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, agent: true, runAny: (name, args) => commandTool(en, name, args, ctx) })).reply
+      command: async (en, text, history, o = {}) => (await commandChat(en, { message: text, history, snapshot: await commandSnapshot(en).catch(() => ({})), allTools: COMMAND_TOOLS, agent: true, runAny: (name, args) => commandTool(en, name, args, ctx, { owner: o.owner === true, via: o.via }) })).reply
     });
   }
   if (SITE_PATHS.has(url.pathname)) {

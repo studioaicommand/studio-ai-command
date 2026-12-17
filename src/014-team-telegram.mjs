@@ -359,7 +359,8 @@ async function handleUpdate(env, u, deps) {
   const hist = (t.history || []).slice(-12);
   let reply;
   try {
-    reply = await deps.command(env, text + "\n\n(Telegram reply: keep it short and sharp. Plain sentences and short lines, at most one short list, no tables, no markdown headings.)", hist);
+    // v326 only Ty's own linked chat gets this far, so the owner is asking (a job someone else re-queued passes owner: false)
+    reply = await deps.command(env, text + "\n\n(Telegram reply: keep it short and sharp. Plain sentences and short lines, at most one short list, no tables, no markdown headings.)", hist, { owner: deps.owner !== false, via: "telegram" });
   } catch (e) {
     reply = "I hit an error: " + String(e.message).slice(0, 200);
   }

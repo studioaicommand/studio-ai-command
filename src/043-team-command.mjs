@@ -408,7 +408,7 @@ async function teamControl(env, args = {}) {
   }
   return { ok: false, error: "Actions: overview, shift_on, shift_off, shift_time, pause_background, resume_background, lean_mode, list_rules, retire_rule, cancel_job." };
 }
-// v325 opts.owner: the person asking is the owner in the app (chat, voice or a tool call with the Studio key); only then may browser_task use the cloud browser
+// v325 opts.owner: the person asking is the owner in the app (chat, voice or a tool call with the Studio key), and v326 on Ty's own linked Telegram chat (opts.via "telegram"); only then may browser_task use the cloud browser
 async function commandTool(env, name, args = {}, ctx, opts = {}) {
   const settings = await getSettings(env).catch(() => null);
   if (name === "system_check") return systemCheck(env, String(args.page || ""));
@@ -526,7 +526,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   }
   if (name === "todays_priorities") return todaysPriorities(env, settings);
   if (name === "email_rules") return mailRulesTool(env, args);
-  if (name === "browser_task") return browserStart(env, args, { cloud: opts?.owner === true, ctx });
+  if (name === "browser_task") return browserStart(env, args, { cloud: opts?.owner === true, ctx, via: opts?.via === "telegram" ? "telegram" : undefined });
   if (name === "browser_task_status") {
     const r = await browserStatus(env, args);
     if (r && r.continued && opts?.owner === true && typeof cbChatContinue === "function") await Promise.resolve(cbChatContinue(env, { cloud: true, ctx })).catch(() => {});
