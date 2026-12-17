@@ -1399,9 +1399,12 @@ async function sfClientKeys(env) {
   }
   return Object.keys(keys).length ? { ...env, ...keys } : env;
 }
+// v324 background work started inside a request (a cloud browser task carrying on after an approval) is kept alive past
+// the answer: every promise in globalThis.__sfBg is handed to waitUntil when the request ends
+function bgSettle(ctx) { const bg = globalThis.__sfBg; if (bg && bg.size && ctx && ctx.waitUntil) for (const p of bg) ctx.waitUntil(p); }
 export default {
   ...SF_APP,
-  async scheduled(event, env, ctx) { meterInstall(env); aigInstall(env); env = await sfClientKeys(env); globalThis.__sfMeterEnv = teamEnv(env); try { return await SF_APP.scheduled(event, env, ctx); } finally { meterSettle(ctx); } },
+  async scheduled(event, env, ctx) { meterInstall(env); aigInstall(env); env = await sfClientKeys(env); globalThis.__sfMeterEnv = teamEnv(env); try { return await SF_APP.scheduled(event, env, ctx); } finally { meterSettle(ctx); bgSettle(ctx); } },
   async queue(batch, env, ctx) { meterInstall(env); aigInstall(env); env = await sfClientKeys(env); globalThis.__sfMeterEnv = teamEnv(env); try { return await SF_APP.queue(batch, env, ctx); } finally { meterSettle(ctx); } },
   async fetch(request, env, ctx) {
     meterInstall(env);
@@ -1416,6 +1419,6 @@ export default {
     // staff roles, because those gates matched the raw path while the router splits on "/". An API path with a doubled
     // slash is refused before any gate runs; a page is sent to its tidy address (same site), where every gate applies.
     { const pp = new URL(request.url).pathname; if (/^\/api\/v1\/team[^/]/.test(pp)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "That address isn't valid." }), { status: 400, headers: { "Content-Type": "application/json" } }), request); if (pp.includes("//")) { const tidy = pp.replace(/\/{2,}/g, "/"); if (/^\/api\//.test(tidy)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "That address isn't valid." }), { status: 400, headers: { "Content-Type": "application/json" } }), request); const tu = new URL(request.url); tu.pathname = tidy; return Response.redirect(tu.toString(), 308); } }
-    return await tyRemember(request, env, ctx, sfHarden(await SF_APP.fetch(request, env, ctx), request));
+    try { return await tyRemember(request, env, ctx, sfHarden(await SF_APP.fetch(request, env, ctx), request)); } finally { bgSettle(ctx); }
   }
 };

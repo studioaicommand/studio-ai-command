@@ -91,7 +91,7 @@ async function cbStop(env) {
 // the planner holds for approval waits for the owner's Approve card exactly as on the Mac; this driver also refuses, on its
 // own, a click on a send/submit/pay/delete-style button, an Enter, or a click by position on one, unless the planner marks the
 // step as approved; it never types into password, code or card fields and only opens http(s) pages. One tab only here.
-// A run does a few steps per tap (Run / Carry on); 59b2b will carry on by itself after an approval or the owner's bit.
+// A run does a few steps per tap (Run / Carry on); since v324 (59b2b1) it also carries on by itself after an approval and on the 5-minute trigger.
 var CB_RUN_STEPS = 8;
 var CB_RUN_MS = 50000;
 var CB_KEYS = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, PageDown: 34, PageUp: 33 };
@@ -191,6 +191,14 @@ async function cbKey(cdp, ps, key) {
   await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code }, ps);
 }
 // does one planned step; throws with a plain reason when it won't or can't
+// v324 an approved step only goes ahead on the element that was approved: the page is read again before each step (and an
+// approval can come much later), so if what is at that place now reads differently, nothing is clicked or typed
+var cbNorm = (x) => String(x || "").replace(/\s+/g, " ").trim().toLowerCase();
+function cbSame(a, k) {
+  if (!a.allow_risky || a.want == null || !["click", "type", "select"].includes(a.kind)) return;
+  const now = String(k || "").split("|").slice(2).join("|");
+  if (cbNorm(now) !== cbNorm(a.want)) throw new Error("The page changed since that was approved (it now says “" + now.slice(0, 60) + "”), so I didn't do it.");
+}
 async function cbAct(cdp, ps, a) {
   const ok = !!a.allow_risky;
   if (a.kind === "goto") {
@@ -201,6 +209,7 @@ async function cbAct(cdp, ps, a) {
     const r = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref });
     if (!r) throw new Error("That element is no longer on the page.");
     if (cbRisky(r.kind) && !ok) throw new Error("That's a button that needs Ty's approval first.");
+    cbSame(a, r.kind);
     await cbClick(cdp, ps, r.x, r.y);
   } else if (a.kind === "click_xy") {
     const x = Number(a.x), y = Number(a.y);
@@ -210,7 +219,7 @@ async function cbAct(cdp, ps, a) {
     await cbClick(cdp, ps, x, y);
   } else if (a.kind === "type" || a.kind === "type_focused") {
     let k;
-    if (a.kind === "type") { const r = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref }); if (!r) throw new Error("That element is no longer on the page."); k = r.kind; }
+    if (a.kind === "type") { const r = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref }); if (!r) throw new Error("That element is no longer on the page."); k = r.kind; cbSame(a, k); }
     else k = (await cbEval(cdp, ps, { cmd: "focused" }))?.kind;
     if (cbSecret(k)) throw new Error("Command never types passwords, codes or card details.");
     if (a.enter && !ok && !/search|find|query|\bq\b/i.test(String(k || ""))) throw new Error("Pressing Enter there needs Ty's approval first.");
@@ -218,6 +227,7 @@ async function cbAct(cdp, ps, a) {
     await cdp.send("Input.insertText", { text: String(a.text || "").slice(0, 4000) }, ps);
     if (a.enter) await cbKey(cdp, ps, "Enter");
   } else if (a.kind === "select") {
+    if (a.allow_risky && a.want != null) { const r0 = await cbEval(cdp, ps, { cmd: "rect", ref: a.ref }); if (!r0) throw new Error("That element is no longer on the page."); cbSame(a, r0.kind); }
     const r = await cbEval(cdp, ps, { cmd: "select", ref: a.ref, text: a.text });
     if (!r || !r.ok) throw new Error("Couldn't choose that option.");
   } else if (a.kind === "key") {
@@ -237,12 +247,44 @@ function cbTaskView(t) {
   if (!t || t.where !== "cloud") return null;
   return { id: t.id, goal: String(t.goal || "").slice(0, 200), status: t.status, steps: (t.steps || []).length, recent: (t.steps || []).slice(-4).map((s) => String(s.desc || "").slice(0, 160) + (s.result ? " (" + String(s.result).slice(0, 80) + ")" : "")), ask: t.status === "needs_ty" ? t.ask : t.pending ? "Approve: " + t.pending.summary : null, result: t.result || null };
 }
-// runs the cloud task for a few steps, or until it waits for the owner or finishes
-async function cbTaskRun(env) {
+// v324 (BLOCKER 59b2b1) one run at a time per task. Every run (a Carry on tap, an approval, the 5-minute trigger) first saves
+// its own claim row (cbrun:<task>:<time>:<random>), then reads the task's claims: if any other claim younger than
+// CB_LOCK_MS is there, another run is (or may be) stepping the task, so this one takes its claim back and does nothing.
+// Each run saves before it reads, so two runs can never both miss each other (at worst both step back and the next
+// trigger carries on). A claim that can't be saved or read means no run (fail closed). A run removes its claim when it
+// ends; one cut off by the runtime expires after CB_LOCK_MS.
+var CB_LOCK_MS = 90000;
+var cbLockTs = (t) => String(Math.max(0, Math.floor(t))).padStart(15, "0");
+var cbLockRe = /^cbrun:[0-9a-f]{4,40}:\d{15}:[0-9a-f]{12}$/;
+async function cbLock(env, taskId) {
+  const id = String(taskId || "");
+  if (!/^[0-9a-f]{4,40}$/.test(id)) return null;
+  const pre = "cbrun:" + id + ":", t = Date.now(), mine = pre + cbLockTs(t) + ":" + linkRand(6);
+  try { await call(env, "POST", "team_settings", [{ key: mine, value: { at: t }, updated_at: new Date(t).toISOString() }], "return=minimal"); } catch { return null; }
+  const release = () => remove(env, "team_settings", "key=eq." + encodeURIComponent(mine)).catch(() => {});
+  let rows;
+  try { rows = await select(env, "team_settings", "select=key&key=like." + encodeURIComponent(pre) + "*&key=gte." + encodeURIComponent(pre + cbLockTs(t - CB_LOCK_MS)) + "&limit=50"); } catch { rows = null; }
+  if (!Array.isArray(rows)) { await release(); return null; }
+  if (rows.some((r) => r && typeof r.key === "string" && cbLockRe.test(r.key) && r.key.startsWith(pre) && r.key !== mine)) { await release(); return { busy: true }; }
+  await remove(env, "team_settings", "key=like." + encodeURIComponent("cbrun:") + "*&key=lt." + encodeURIComponent(pre + cbLockTs(t - CB_LOCK_MS))).catch(() => {});
+  return { key: mine, release };
+}
+// runs the cloud task for a few steps, or until it waits for the owner or finishes (o.steps and o.ms make a shorter run)
+async function cbTaskRun(env, o = {}) {
   const c = cbCfg(env);
   if (!c) return { status: 400, body: { ok: false, error: CB_SETUP } };
-  let t = await browserGet(env);
+  const t = await browserGet(env);
   if (!cbTaskLive(t)) return { status: 400, body: { ok: false, error: "There's no cloud browser task to carry on.", task: cbTaskView(t) } };
+  const lock = await cbLock(env, t.id);
+  if (!lock) return { status: 503, body: { ok: false, error: "Couldn't check whether Command is already working on this task (the database didn't answer). Nothing was done. Try Carry on in a minute.", task: cbTaskView(t) } };
+  if (lock.busy) return { status: 409, body: { ok: false, busy: true, error: "Command is already working on this task right now. Give it a minute, then tap Refresh.", task: cbTaskView(t) } };
+  try { return await cbTaskRunLocked(env, c, t, o); } finally { await lock.release(); }
+}
+async function cbTaskRunLocked(env, c, t, o) {
+  const maxSteps = Math.max(1, Math.min(CB_RUN_STEPS, Number(o.steps) || CB_RUN_STEPS)), maxMs = Math.max(5000, Math.min(CB_RUN_MS, Number(o.ms) || CB_RUN_MS));
+  // the task may have moved on while this run waited for its claim
+  t = await browserGet(env);
+  if (!cbTaskLive(t)) return { status: 200, body: { ok: true, ran: 0, why: "finished", more: false, task: cbTaskView(t) } };
   let rec = await secGetStrict(env, CB_KEY);
   if (!rec.ok) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now (the database didn't answer). Nothing was done." } };
   if (!cbSid(rec.value?.session_id)) {
@@ -252,7 +294,17 @@ async function cbTaskRun(env) {
     if (!rec.ok || !cbSid(rec.value?.session_id)) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now. Try Carry on in a minute." } };
   }
   const cdp = await cbCdp(c, rec.value.session_id);
-  if (!cdp) return { status: 502, body: { ok: false, error: "Couldn't connect to the cloud browser just now. Try Carry on in a minute.", task: cbTaskView(t) } };
+  if (!cdp) {
+    // v324 the session closed by itself (20 minutes without use, e.g. while an approval waited): the page and anything
+    // approved on it are gone, so the task stops here rather than redo anything on a fresh page
+    const g = await cbApi(env, c, "GET", "/" + rec.value.session_id + "/json/list");
+    if (!g.ok && (g.status === 404 || g.status === 410)) {
+      await clPut(env, { closed_at: new Date().toISOString(), why: "ended" }, CB_KEY);
+      await browserFinish(env, t, "stopped", "The cloud browser closed by itself after 20 minutes without use, so I stopped before doing anything more (nothing else was clicked). Start the task again when you're ready.");
+      return { status: 200, body: { ok: true, ran: 0, why: "closed", more: false, task: cbTaskView(await browserGet(env)) } };
+    }
+    return { status: 502, body: { ok: false, error: "Couldn't connect to the cloud browser just now. Try Carry on in a minute.", task: cbTaskView(t) } };
+  }
   const t0 = Date.now();
   let did = 0, last = null, why = "steps";
   try {
@@ -267,7 +319,7 @@ async function cbTaskRun(env) {
       ps = at2 && at2.sessionId;
       if (!ps) return { status: 502, body: { ok: false, error: "The cloud browser has no page open. Close it and try again.", task: cbTaskView(t) } };
     }
-    for (let loops = 0; did < CB_RUN_STEPS && loops < CB_RUN_STEPS * 3 && Date.now() - t0 < CB_RUN_MS; loops++) {
+    for (let loops = 0; did < maxSteps && loops < maxSteps * 3 && Date.now() - t0 < maxMs; loops++) {
       const page = await cbSnap(cdp, ps);
       const a = await browserStep(env, { task_id: t.id, page, last, via: "cloud" });
       last = null;
@@ -283,6 +335,43 @@ async function cbTaskRun(env) {
   } finally { cdp.close(); }
   t = await browserGet(env);
   return { status: 200, body: { ok: true, ran: did, why, more: why === "steps", task: cbTaskView(t) } };
+}
+// v324 (BLOCKER 59b2b1) Carry on by itself. The 5-minute trigger, and the owner's approval of one of a cloud task's cards
+// (Telegram, Command or Approve all), carry the task on without a tap: a task that is running, or whose waiting card was
+// just decided, gets another run (with the claim above, so it never runs twice at once). A task waiting on the owner's own
+// bit (a sign-in, a check) is left for their Carry on, except to stop it once it has waited 20 minutes; a card still
+// waiting is left alone (no browser is opened) until it has waited an hour, when the task stops; a task that hasn't moved
+// for 30 minutes is left alone. The owner's approval answers at once; the run after it does a short first stretch.
+var CB_AUTO_IDLE_MS = 30 * 6e4;
+var CB_KICK = { steps: 3, ms: 20000 };
+async function cbAuto(env, o = {}) {
+  if (!cbCfg(env)) return { skipped: "not set up" };
+  // the same test studioOnlyGate uses: a client's Command never drives the Studio cloud browser
+  if ((env.FLEET_TOKEN && !sfStudioHost(env)) || (await instGet(env).catch(() => ({ custom: !!env.FLEET_TOKEN }))).custom) return { skipped: "client copy" };
+  const t = await browserGet(env).catch(() => null);
+  if (!cbTaskLive(t)) return { skipped: "no cloud task" };
+  if (o.task_id && t.id !== o.task_id) return { skipped: "another task" };
+  const age = (x) => Date.now() - Date.parse(x || 0);
+  if (t.status === "needs_ty") { if (!(age(t.ask_at || t.updated_at) > 20 * 6e4)) return { skipped: "waiting on the owner" }; }
+  else if (t.pending) {
+    let st = null;
+    for (let i = 0; i < (o.action_id ? 12 : 1); i++) {
+      const [a] = await select(env, "team_actions", "id=eq." + encodeURIComponent(t.pending.action_id) + "&select=status&limit=1").catch(() => [null]);
+      st = a ? a.status : null;
+      if (st && st !== "pending" && st !== "running") break;
+      if (o.action_id) await cbSleep(700);
+    }
+    if ((!st || st === "pending" || st === "running") && !(age(t.pending.at) > 60 * 6e4)) return { skipped: "card still waiting" };
+  } else if (age(t.updated_at || t.created_at) > CB_AUTO_IDLE_MS) return { skipped: "not moving" };
+  const r = await cbTaskRun(env, o.short ? CB_KICK : {});
+  return { ran: r.body.ran || 0, why: r.body.why || (r.body.busy ? "busy" : "error"), status: r.status };
+}
+// after an approval: carry on in the background, so the approval itself answers at once
+function cbKick(env, taskId, actionId) {
+  const p = cbAuto(env, { task_id: taskId, action_id: actionId, short: true }).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
+  const bg = globalThis.__sfBg || (globalThis.__sfBg = new Set());
+  bg.add(p); p.finally(() => bg.delete(p));
+  return true;
 }
 async function cbTaskStart(env, body) {
   const c = cbCfg(env);

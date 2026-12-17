@@ -148,8 +148,12 @@ async function execute(env, type, p) {
     case "business_update":
       if (!(await planHas(env, "biz_updates"))) throw new Error(planNeedMsg("biz_updates"));
       return bizUpdateApply(env, p);
-    case "browser_step":
+    case "browser_step": {
+      // v324 (BLOCKER 59b2b1) a cloud browser task carries on by itself once its card is approved (Studio's own Command only)
+      const bt = await browserGet(env).catch(() => null);
+      if (bt && bt.where === "cloud" && bt.id === p.task_id && cbKick(env, p.task_id, true) === true) return { ok: true, note: "Approved: Command does this step in the cloud browser now and carries on by itself." };
       return { ok: true, note: "Approved: Command does this step in the Command Chrome window now." };
+    }
     case "dm_reply":
       return apApproved(env, p);
     case "team_rule": {

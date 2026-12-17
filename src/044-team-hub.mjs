@@ -164,7 +164,12 @@ var CRON_NOT_DUE = Symbol("not due");
 async function teamScheduled(event, env) {
   const e = teamEnv(env);
   // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
-  if (event && event.cron === TEAM_CRON.voice) return voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
+  if (event && event.cron === TEAM_CRON.voice) {
+    const vs = await voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
+    // v324 (BLOCKER 59b2b1) a cloud browser task carries on by itself (Studio's own Command; a client copy has no cloud browser)
+    await Promise.resolve().then(() => cbAuto(e)).catch((x) => console.error("Cloud browser (5-minute carry on):", String((x && x.message) || x).slice(0, 200)));
+    return vs;
+  }
   return cronRun(e, await teamJobList(e, event));
 }
 // v311 the hourly job list on its own, so one job can be run again by name (an approved "Run again" card, BLOCKER 59a3)

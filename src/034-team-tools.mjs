@@ -2696,7 +2696,7 @@ async function browserStep(env, body) {
     }
   }
   const risky = a.needs_approval || (a.kind === "click_xy" && (BROWSER_RISKY.test(label) || !a.target)) || (a.kind === "type_focused" && a.enter) || (a.kind === "click" && BROWSER_RISKY.test(label)) || (a.kind === "key" && a.key === "Enter") || (a.kind === "type" && a.enter && !/search|find|query|\bq\b/i.test((el.type || "") + " " + (el.label || "")));
-  const act = { kind: a.kind, ref: a.ref, text: a.text, enter: !!a.enter, url: a.url, key: a.key, dir: a.dir, x: a.x, y: a.y, tab: a.tab, say: desc, allow_risky: !!risky, ms: 3000 };
+  const act = { kind: a.kind, ref: a.ref, text: a.text, enter: !!a.enter, url: a.url, key: a.key, dir: a.dir, x: a.x, y: a.y, tab: a.tab, say: desc, allow_risky: !!risky, ms: 3000, ...(el && risky ? { want: String(el.label || "") } : {}) };
   if (risky) {
     const typed = t.steps.filter((x) => x.kind === "type" && x.url === String(pg.url || "").slice(0, 200)).map((x) => x.desc.replace(/^Type into /, "")).slice(-6);
     const summary = String(a.approval_summary || desc + " on " + (pg.title || pg.url || "the page")).slice(0, 300);
