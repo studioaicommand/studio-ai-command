@@ -4186,6 +4186,7 @@ async function runTool(name, input, ctx) {
     }
     case "leak_scan": {
       const { rep, leak } = await leakScan({ ...input, env });
+      if (!rep) return { error: "Not part of this Command." }; // v328: the leak report is Studio's own (a stub on a client copy)
       ctx.run.scans ||= {};
       for (const k of [siteKey(input.url), siteKey(rep.url || "")]) if (k) ctx.run.scans[k] = leak;
       return leakForAgent(rep, leak);

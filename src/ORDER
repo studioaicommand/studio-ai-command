@@ -8,6 +8,7 @@
 007-team-business.mjs
 008-team-settings.mjs
 009-team-growth.mjs
+009b-shared-helpers.mjs
 010-team-leak.mjs
 011-team-scan.mjs
 012-team-costs.mjs
