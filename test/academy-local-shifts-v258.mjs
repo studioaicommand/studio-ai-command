@@ -104,7 +104,11 @@ const say = async (w, env, chat, text, steps) => { script = steps; results = [];
   await drain(w, env);
   script = []; saying = false; return results; };
 for (const env of [envS, envT]) { const box = []; env.COMMAND_QUEUE = { box, send: async (b) => { box.push(b); } }; }
-let r = await say(syd, envS, 7, "move the finance check to Sunday 9am", [{ action: "shift_time", shift_id: "finance_check", hour: 9, days: ["Sun"] }, () => ({ action: "shift_time", shift_id: "finance_check", hour: 9, days: ["Sun"], confirm_code: results[0].confirm_code })]);
+// v337 (R32) the owner's yes is its own message: a code only works in a later message than the one that produced it.
+let r = await say(syd, envS, 7, "move the finance check to Sunday 9am", [{ action: "shift_time", shift_id: "finance_check", hour: 9, days: ["Sun"] }]);
+const rb0 = r[0];
+r = await say(syd, envS, 7, "yes", [() => ({ action: "shift_time", shift_id: "finance_check", hour: 9, days: ["Sun"], confirm_code: rb0.confirm_code })]);
+r = [rb0, r[0]];
 const [w2, env2, db2, chat2, place] = [syd, envS, "sb-syd.test", 7, "Sydney"];
 assert(r[0]?.needs_confirmation && new RegExp("09:00 " + place + " time on Sun").test(r[0].read_back), "The read-back names the business's own place: " + r[0]?.read_back);
 assert(r[1]?.ok, "After the owner's yes the shift moves");

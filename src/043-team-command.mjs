@@ -694,6 +694,29 @@ async function cmdSearchLoc(env) {
   const country = /^Australia\//.test(tz) ? "AU" : tz === "Pacific/Auckland" || tz === "Pacific/Chatham" ? "NZ" : null;
   return { type: "approximate", ...(country ? { country } : {}), city: tzPlace(tz), timezone: tz };
 }
+// v337 (red team R32) nobody can say yes inside a scheduled or background job, and a yes has to come from a person after the
+// read-back. So a scheduled run is never allowed to approve a card, reject cards in bulk, change autopilot or pass any
+// confirm_code; and in a live chat a confirm_code only works in a later message than the one that first produced it (each code
+// is remembered with the chat turn that first got it, in a short-lived team_settings row kept out of the settings read). Codes
+// the AI was given in this same turn are refused, so a customer message read by a tool can't make the AI approve and send.
+var CMD_SCHED_BLOCKED = new Set(["clear_approvals", "set_autopilot"]);
+function cmdSchedRefuse(name, input) {
+  const i = input || {};
+  if ((name === "decide_approval" && i.decision !== "reject") || CMD_SCHED_BLOCKED.has(name) || String(i.confirm_code || "").trim())
+    return { ok: false, error: "Not in a scheduled or background job: approving, sending and switching things need the owner's own yes. Leave it in Approvals and say so in the result." };
+  return null;
+}
+async function cmdCodeEarlier(env, code, turn) {
+  const h = (await sha("cmdcode|" + code)).slice(0, 24);
+  const rows = await select(env, "team_settings", "select=key,value&key=like.wsdcc:*:" + h + "&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return false;
+  const r = rows.find((x) => String(x?.key || "").startsWith("wsdcc:") && String(x.key).endsWith(":" + h));
+  if (r) return !!r.value?.turn && r.value.turn !== turn;
+  const t = Date.now();
+  await call(env, "POST", "team_settings", [{ key: "wsdcc:" + String(t).padStart(15, "0") + ":" + h, value: { turn, at: t } }], "return=minimal").catch(() => {});
+  await remove(env, "team_settings", "key=like.wsdcc:*&key=lt.wsdcc:" + String(t - 3 * 36e5).padStart(15, "0")).catch(() => {});
+  return false;
+}
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
@@ -719,6 +742,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   messages.push({ role: "user", content: fileBlocks.length ? [...fileBlocks, { type: "text", text: message }] : message });
   const used = [], displays = [], evidence = [];
   let checked = false;
+  const turn337 = crypto.randomUUID(), fresh337 = new Set(); // v337 (R32)
   for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
@@ -778,8 +802,10 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
     for (const c of calls) {
       let out;
       try {
-        out = agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}, { scheduled }) : await runAny(c.name, c.input || {});
-        used.push(c.name);
+        const code337 = String(c.input?.confirm_code || "").trim().toLowerCase();
+        const no337 = scheduled ? cmdSchedRefuse(c.name, c.input) : code337 && fresh337.has(code337) ? { ok: false, error: "That code was only just given to you, in this same message. Read the read-back to the owner and stop: it works once they say yes in their next message." } : null;
+        out = no337 || (agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}, { scheduled }) : await runAny(c.name, c.input || {}));
+        if (!no337) used.push(c.name);
       } catch (e) {
         out = { ok: false, error: String(e.message || e).slice(0, 300) };
       }
@@ -788,6 +814,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         out = { ...out, display: "shown on Ty's screen" };
       }
       const txt = JSON.stringify(out).slice(0, 2e4);
+      for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(); if (!fresh337.has(k) && !await cmdCodeEarlier(env, k, turn337).catch(() => false)) fresh337.add(k); } // v337
       evidence.push(c.name + ": " + txt.slice(0, 6e3));
       results.push({ type: "tool_result", tool_use_id: c.id, content: txt });
     }

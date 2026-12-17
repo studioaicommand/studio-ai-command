@@ -37,29 +37,38 @@ const ov = r[0];
 assert(ov.ok && ov.departments.length >= 6 && ov.shifts.length >= 10 && ov.shifts.every((s) => "on" in s && /\d\d:00/.test(s.time)) && ov.background_ai === "running" && ov.queued_jobs.some((j) => /brand radar/.test(j.title)) && ov.rulebook_rules === 2, "Overview: every department, every shift with on/off and time, background AI state, queued jobs, rulebook");
 const pick = ov.shifts.find((s) => s.on && s.id === "brand_radar") || ov.shifts.find((s) => s.on);
 
+// v337 (R32) a code only works in a later message than the one that produced it, so the yes is its own message.
 r = await say("turn off " + pick.label, [{ action: "shift_off", shift_id: pick.id }, () => ({ action: "shift_off", shift_id: pick.id, confirm_code: results[0].confirm_code })]);
-assert(r[0].needs_confirmation && /Turn OFF/.test(r[0].read_back) && r[1].ok && /now off/.test(r[1].done), "Turning a shift off reads back first, then does it after Ty's yes");
+assert(r[0].needs_confirmation && r[1].ok === false && (shifts() || []).find((s) => s.id === pick.id)?.enabled !== false, "A code used in the same message that produced it is refused (v337)");
+let rb = r[0];
+r = await say("yes", [() => ({ action: "shift_off", shift_id: pick.id, confirm_code: rb.confirm_code })]);
+assert(rb.needs_confirmation && /Turn OFF/.test(rb.read_back) && r[0].ok && /now off/.test(r[0].done), "Turning a shift off reads back first, then does it after Ty's yes");
 assert(shifts().find((s) => s.id === pick.id).enabled === false, "…and the shift is really off in settings");
 r = await say("bad code", [{ action: "shift_on", shift_id: pick.id, confirm_code: "nope" }]);
 assert(r[0].needs_confirmation && shifts().find((s) => s.id === pick.id).enabled === false, "A wrong or missing code changes nothing");
 
-r = await say("move it", [{ action: "shift_time", shift_id: pick.id, hour: 14, days: ["Tue", "Thu"] }, () => ({ action: "shift_time", shift_id: pick.id, hour: 14, days: ["Tue", "Thu"], confirm_code: results[0].confirm_code })]);
+rb = (await say("move it", [{ action: "shift_time", shift_id: pick.id, hour: 14, days: ["Tue", "Thu"] }]))[0];
+r = await say("yes", [{ action: "shift_time", shift_id: pick.id, hour: 14, days: ["Tue", "Thu"] }, () => ({ action: "shift_time", shift_id: pick.id, hour: 14, days: ["Tue", "Thu"], confirm_code: results[0].confirm_code })]);
 const moved = shifts().find((s) => s.id === pick.id);
-assert(r[1].ok && moved.hour === 14 && JSON.stringify(moved.days) === "[2,4]", "Moving a shift to 2pm Tue and Thu works");
+assert(rb.needs_confirmation && r[1].ok && moved.hour === 14 && JSON.stringify(moved.days) === "[2,4]", "Moving a shift to 2pm Tue and Thu works");
 
-r = await say("pause the team for 6 hours", [{ action: "pause_background", hours: 6 }, () => ({ action: "pause_background", hours: 6, confirm_code: results[0].confirm_code }), { action: "overview" }]);
-assert(r[1].ok && /paused by Ty/.test(r[2].background_ai), "Pausing background AI works and shows in the overview");
+rb = (await say("pause the team for 6 hours", [{ action: "pause_background", hours: 6 }]))[0];
+r = await say("yes", [() => ({ action: "pause_background", hours: 6, confirm_code: rb.confirm_code }), { action: "overview" }]);
+assert(rb.needs_confirmation && r[0].ok && /paused by Ty/.test(r[1].background_ai), "Pausing background AI works and shows in the overview");
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 assert(/key=eq\.team_pause/.test(src.slice(src.indexOf("async function aiBackgroundPaused"), src.indexOf("async function aiBackgroundPaused") + 400)), "The pause really stops background AI (the hourly run checks it)");
 r = await say("resume", [{ action: "resume_background" }, { action: "overview" }]);
 assert(r[1].background_ai === "running", "Resume puts it back");
 
-r = await say("lean off", [{ action: "lean_mode", mode: "off" }, () => ({ action: "lean_mode", mode: "off", confirm_code: results[0].confirm_code })]);
-assert(r[1].ok && DB.team_settings.find((x) => x.key === "ai_lean").value.mode === "off", "Lean mode can be switched with Ty's yes");
+rb = (await say("lean off", [{ action: "lean_mode", mode: "off" }]))[0];
+r = await say("yes", [() => ({ action: "lean_mode", mode: "off", confirm_code: rb.confirm_code })]);
+assert(rb.needs_confirmation && r[0].ok && DB.team_settings.find((x) => x.key === "ai_lean").value.mode === "off", "Lean mode can be switched with Ty's yes");
 
-r = await say("drop the tuesday rule", [{ action: "list_rules", search: "tuesday" }, { action: "retire_rule", rule_id: "r1" }, () => ({ action: "retire_rule", rule_id: "r1", confirm_code: results[1].confirm_code })]);
+r = await say("drop the tuesday rule", [{ action: "list_rules", search: "tuesday" }, { action: "retire_rule", rule_id: "r1" }]);
+const found = r[0];
+r = await say("yes", [{ action: "retire_rule", rule_id: "r1" }, () => ({ action: "retire_rule", rule_id: "r1", confirm_code: results[0].confirm_code })]);
 const rules = DB.team_settings.find((x) => x.key === "team_rules").value.rules;
-assert(r[0].count === 1 && r[2].ok && rules.length === 1 && rules[0].id === "r2", "Finds a rule in the rulebook and retires it for every agent, others kept");
+assert(found.count === 1 && r[1].ok && rules.length === 1 && rules[0].id === "r2", "Finds a rule in the rulebook and retires it for every agent, others kept");
 
 r = await say("cancel brand radar", [{ action: "cancel_job", job_id: "11111111-1111-4111-8111-111111111111" }]);
 assert(r[0].ok && DB.studio_command_jobs[0].status === "cancelled", "A queued job can be cancelled");
