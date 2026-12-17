@@ -4213,6 +4213,7 @@ async function runTool(name, input, ctx) {
       return manualImports(env, ctx.settings, clamp(input.limit, 1, 40, 15));
     case "find_replies": {
       const r = await findReplies(env, ctx.settings);
+      if (!Array.isArray(r)) return { error: r?.error || "Couldn't read replies." };
       return { replies: r.map((x) => ({ prospect_id: x.prospect.id, business_name: x.prospect.business_name, contact_id: x.contact_id, channel: x.channel, at: new Date(x.at).toISOString(), their_message: x.text, our_observation: x.prospect.leak, report_url: x.prospect.report_token ? `${env.PUBLIC_ORIGIN || DEFAULT_ORIGIN}/leak-report/${x.prospect.report_token}` : null })) };
     }
     case "acquisition_costs":

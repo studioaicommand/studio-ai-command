@@ -143,7 +143,8 @@ try {
   ok(t?.where === "cloud" && t.from === "chat" && t.id === r.j?.result?.task_id && (t.steps || []).length === 0, "It answers before any step is taken (the steps run in the background)");
   ok(await until(() => setting("browser_task")?.status === "needs_ty"), "In the background it works up to the owner's own bit (the password box) (" + setting("browser_task")?.status + ")");
   ok(!P.typed.some((x) => x.text === "hunter2"), "Nothing is typed into the password box");
-  ok(tgs.some((x) => /cloud browser/i.test(x)), "The owner is told on Telegram to do that bit in the cloud browser");
+  // v331 the note follows the saved "needs_ty" (save first, then Telegram), so wait for it like the status (check unchanged)
+  ok(await until(() => tgs.some((x) => /cloud browser/i.test(x))), "The owner is told on Telegram to do that bit in the cloud browser");
   ok((S.DB.team_audit || []).some((a) => a.action === "cloud_browser_task" && /Command chat/.test(a.summary || "")), "The cloud task is in the audit log as asked in Command chat");
   ok(CF.calls.some((c) => c.m === "PUT" && /json\/new/.test(c.path) && /gohighlevel/.test(decodeURIComponent(c.q))), "The start page opened in the cloud browser");
 
