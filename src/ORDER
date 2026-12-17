@@ -45,6 +45,7 @@
 035-team-charter.mjs
 036-team-runner.mjs
 037-team-site-public.mjs
+037a-studio-site-public.mjs
 038-app-assets.mjs
 039-app-serve.mjs
 047-command-demo.mjs
