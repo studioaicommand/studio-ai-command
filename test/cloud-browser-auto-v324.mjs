@@ -79,12 +79,12 @@ function fakeWs() {
     },
   };
 }
-const asks = []; let slow = 0, failClaims = false;
+const asks = []; let slow = 0, failClaims = false, tgSlow = 0;
 const use = (input) => Response.json({ content: [{ type: "tool_use", id: "t" + asks.length, name: "browser_action", input }], stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20 } });
 const tgs = [];
 hooks.before = async (u, m, init) => {
   if (failClaims && u.includes("sb-academy.test") && m === "POST" && /team_settings/.test(u) && String(init.body || "").includes("cbrun:")) return new Response("down", { status: 503 });
-  if (u.includes("api.telegram.org")) { try { tgs.push(JSON.parse(init.body).text || ""); } catch {} return Response.json({ ok: true, result: { message_id: 1 } }); }
+  if (u.includes("api.telegram.org")) { if (tgSlow) await sleep(tgSlow); try { tgs.push(JSON.parse(init.body).text || ""); } catch {} return Response.json({ ok: true, result: { message_id: 1 } }); }
   if (u.includes("api.anthropic.com")) {
     const body = JSON.parse(init.body); if (!(body.tools || []).some((t) => t.name === "browser_action")) return null;
     const txt = body.messages[0].content.find((x) => x.type === "text").text; asks.push(txt);
@@ -144,14 +144,20 @@ try {
   ok(CF.ws === ws0 && !P.clicks.includes("Publish") && setting("browser_task").status === "waiting", "The 5-minute trigger leaves a task whose card still waits alone (no browser opened, nothing clicked)");
 
   // 3. the owner approves the card: the approval answers at once and the task carries on by itself, no tap
+  // (Q3: Telegram answers slowly here, like the deploy's slower runner, so the "done" note and the freed claim land a
+  // moment after the task is saved as done)
+  tgSlow = 400;
   r = await raw("POST", "/api/v1/team/actions/" + card.id + "/approve", {});
   ok(r.s === 200 && r.j?.ok && /cloud browser/.test(JSON.stringify(r.j.action?.result || r.j)), "The approval answers at once and says it carries on in the cloud browser (" + r.s + ")");
   await until(() => setting("browser_task").status === "done");
+  // the owner's note and the freed claim come just after the task is saved as done (Q3), so wait for them too
+  await until(() => tgs.some((x) => /Browser task done/.test(x)) && !claims().length);
   t = setting("browser_task");
   ok(P.clicks.includes("Publish") && t.status === "done" && /published/.test(t.result || ""), "After the approval it clicks Publish and finishes by itself (" + t.status + ")");
   ok(t.steps.some((s) => /Ty approved: .*Publish/.test(s.desc)), "The step shows the owner approved it");
   ok(tgs.some((x) => /Browser task done/.test(x)), "The owner hears it's done");
   ok(!claims().length, "...and its claim is gone");
+  tgSlow = 0;
 
   // 4. the 5-minute trigger carries a running task on (a run that stopped after its 8 steps, or a Carry on that timed out)
   P.url = "https://slow.example/"; CF.sessions.get(setting("cloud_browser").session_id).push({ id: "TSLOW", type: "page", url: P.url });
