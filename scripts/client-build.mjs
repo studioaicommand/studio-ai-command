@@ -23,22 +23,57 @@ export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\""
 // leak reports, rankings, the website builder, Studio's call lists) never ships to a client at all. build.py marks every
 // module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
 // none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
-export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos"];
+export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render"];
 // v328 (58b1) 010 leak left once its shared helpers moved to 009b-shared-helpers.
 // v331 (58b2) 032 acquisition (prospect reply watch, manual imports) left once the automatic-reply check moved to 031b-auto-reply.
 // v332 (58b3) 029 hunt left once the outreach industry list, email tidy-up and do-not-contact check moved to 028b-outreach-shared.
 // v333 (58b4) 023 website demos left once the quick AI ask (wsdAsk, wsdLog, wsdUsage, WSD_FAST/SMART) moved to 022b-quick-ask.
-// Next (58b): 022 website demo renderer, 026 demo and 030 campaign still share helpers with
+// v334 (58b5) 022 website demo renderer (Studio's booking link, showcase work, page motion code) left: only 023 (a stub on a
+// client) builds pages with it, and Studio's demo tools in 034 read its style lists, which are empty on a client.
+// Next (58b): 026 demo and 030 campaign still share helpers with
 // client features (money/esc, the receptionist prompt, the offers page, the finder); split those helpers out, then add them here.
 const NOPE = "Not part of this Command.";
-function stubModule(name, text) {
-  const out = ["// " + name + ": Studio Flow's own module, not part of a client's Command."], seen = new Set();
+// v334 (58b5) The top-level names of a module are looked for in its code only, never inside a string, a template, a
+// comment or a regex: 022's page motion code is a template whose own lines start with "var R=" or "function split(",
+// and those must not become real (and clashing) names in a client's build. Same length as the text, newlines kept.
+const KW_BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await", "instanceof"]);
+export function codeMask(text) {
+  const s = String(text), n = s.length, out = s.split("");
+  const blank = (a, b) => { for (let k = a; k < b && k < n; k++) if (out[k] !== "\n") out[k] = " "; };
+  let prev = "", word = "";
+  const quoted = (i, q) => { let j = i + 1; while (j < n && s[j] !== q && s[j] !== "\n") j += s[j] === "\\" ? 2 : 1; blank(i + 1, j); return j + 1; };
+  const regex = (i) => { let j = i + 1, cls = false; while (j < n && s[j] !== "\n") { const c = s[j]; if (c === "\\") { j += 2; continue; } if (c === "[") cls = true; else if (c === "]") cls = false; else if (c === "/" && !cls) break; j++; } blank(i + 1, j); j++; while (j < n && /[a-z]/i.test(s[j])) j++; return j; };
+  const template = (i) => { let j = i + 1; while (j < n) { const c = s[j]; if (c === "\\") { j += 2; continue; } if (c === "`") break; if (c === "$" && s[j + 1] === "{") { j = code(j + 2, true); continue; } j++; } blank(i + 1, j); return j + 1; };
+  function code(i, inBrace) {
+    let depth = 0;
+    while (i < n) {
+      const c = s[i];
+      if (c === "/" && s[i + 1] === "/") { const e = s.indexOf("\n", i); const j = e < 0 ? n : e; blank(i, j); i = j; continue; }
+      if (c === "/" && s[i + 1] === "*") { const e = s.indexOf("*/", i + 2); const j = e < 0 ? n : e + 2; blank(i, j); i = j; continue; }
+      if (c === "'" || c === '"') { i = quoted(i, c); prev = "a"; word = ""; continue; }
+      if (c === "`") { i = template(i); prev = "a"; word = ""; continue; }
+      if (c === "/") { if (!prev || "(,=:[!&|?{};+-*%<>~^".includes(prev) || KW_BEFORE_REGEX.has(word)) { i = regex(i); prev = "a"; word = ""; continue; } prev = c; word = ""; i++; continue; }
+      if (/\s/.test(c)) { i++; continue; }
+      if (/[A-Za-z0-9_$]/.test(c)) { let j = i; while (j < n && /[A-Za-z0-9_$]/.test(s[j])) j++; word = s.slice(i, j); prev = "a"; i = j; continue; }
+      if (c === "{") depth++;
+      if (c === "}") { if (inBrace && depth === 0) return i + 1; depth--; }
+      prev = c; word = ""; i++;
+    }
+    return i;
+  }
+  code(0, false);
+  return out.join("");
+}
+export function stubModule(name, text) {
+  const out = ["// " + name + ": Studio Flow's own module, not part of a client's Command."], seen = new Set(), raw = text;
+  text = codeMask(raw);
   for (const m of text.matchAll(/^(async\s+)?function\s*(\*?)\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
     const n = m[3]; if (seen.has(n)) continue; seen.add(n);
     out.push(m[1] ? "async function " + n + "() { return { ok: false, error: " + JSON.stringify(NOPE) + " }; }" : "function " + n + "() { return \"\"; }");
   }
-  for (const m of text.matchAll(/^(var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*([^\n]{0,40})/gm)) {
-    const [, kw, n, rhs] = m; if (seen.has(n)) continue; seen.add(n);
+  for (const m of text.matchAll(/^(var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*/gm)) {
+    const [whole, kw, n] = m; if (seen.has(n)) continue; seen.add(n);
+    const at = m.index + whole.length, rhs = raw.slice(at, at + 40).split("\n")[0]; // the value is read from the real text
     let v = "{}";
     if (/^(async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(rhs) || /^(async\s+)?function\b/.test(rhs)) v = /^async/.test(rhs) ? "async () => ({ ok: false, error: " + JSON.stringify(NOPE) + " })" : "() => \"\"";
     else if (/^\[/.test(rhs)) v = "[]";
