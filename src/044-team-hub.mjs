@@ -562,7 +562,7 @@ async function commandRoute(request, env, ctx, url) {
       form2.set("session", JSON.stringify({
         type: "realtime",
         model: env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1",
-        instructions: await instText(env, commandInstructions(memStripSnapshot(snap2, who), "voice") + (memRoleNote(who) ? "\n\n" + memRoleNote(who) : "") + await missionBlock(env).catch(() => "") + brainRulesText(await brainRules(env).catch(() => []), "command") + personaBlock(vcfg, "voice")),
+        instructions: await instText(env, commandInstructions(memStripSnapshot(snap2, who, await instOwnerFirst(e)), "voice") + (memRoleNote(who) ? "\n\n" + memRoleNote(who, await instOwnerFirst(e)) : "") + await missionBlock(env).catch(() => "") + brainRulesText(await brainRules(env).catch(() => []), "command") + personaBlock(vcfg, "voice")),
         tools: cmdToolsFor(e, OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name))),
         tool_choice: "auto",
         max_output_tokens: 1400,
@@ -598,13 +598,16 @@ async function commandRoute(request, env, ctx, url) {
     await saveRecord(e,{source:'command',external_key:requestId+':user',conversation_id:conversationId,role:'user',actor:who.key?'Ty':who.name,content:message});
     if(!e.ANTHROPIC_API_KEY){const response=await operatorRoute(new Request(request.url,{method:'POST',headers:request.headers,body:raw}),env,url);const data=await response.clone().json().catch(()=>({}));if(data.reply)await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:data.reply});return response;}
     const snap = await commandSnapshot(e).catch(() => ({}));
+    const own355 = await instOwnerFirst(e), note355 = memRoleNote(who, own355); // v355 (R36) the client's own owner, never Ty
     const out = await commandChat(e, {
-      message: memRoleNote(who) ? "[" + memRoleNote(who) + "]\n\n" + message : message,
-      learn: !memRoleNote(who),
-      agent: !memRoleNote(who),
+      message: note355 ? "[" + note355 + "]\n\n" + message : message,
+      yesText: message, // v355 (R36) the yes check reads the person's own words, not the role note in front of them
+      person: who.key || who.role === "owner" ? null : who.id, // v355 (R36) a team member's read-backs are their own
+      learn: !note355,
+      agent: !note355,
       files: Array.isArray(b.files) ? b.files : null,
       history: Array.isArray(b.history) ? b.history : [],
-      snapshot: memStripSnapshot(snap, who),
+      snapshot: memStripSnapshot(snap, who, own355),
       allTools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),
       runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx, { owner: who.role === "owner" }) : operatorTool(request, env, name, args)
     });

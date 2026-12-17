@@ -732,20 +732,25 @@ function cmdPlainYes(message) {
   return CMD_YES_RE.test(t) && !CMD_NOT_YES_RE.test(t);
 }
 var cmdCodeHash = async (code) => (await sha("cmdcode|" + code)).slice(0, 24);
-async function cmdCodesStart(env, message) {
-  const rows = await select(env, "team_settings", "select=key,value&key=eq.wsdcc:pending&limit=1").catch(() => null);
-  if (!Array.isArray(rows)) return { ok: false, accepted: new Set(), seen: new Set() };
+// v355 (red team R36) each team member has their own record (wsdcc:pending:<their id>): a manager's message never cancels the
+// owner's read-backs, the owner's yes never covers one read back to a manager, and the yes check sees only the person's own
+// words (the role note Command adds for a team member is passed apart from the message, so a manager's "yes" is a plain yes).
+var cmdCodesKey = (person) => "wsdcc:pending" + (person && /^[a-z0-9_-]{1,40}$/i.test(String(person)) ? ":" + person : "");
+async function cmdCodesStart(env, message, person) {
+  const key = cmdCodesKey(person);
+  const rows = await select(env, "team_settings", "select=key,value&key=eq." + key + "&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return { ok: false, key, accepted: new Set(), seen: new Set() };
   const prev = Array.isArray(rows[0]?.value?.codes) ? rows[0].value.codes.filter((h) => typeof h === "string").slice(-20) : [];
   const yes = cmdPlainYes(message);
-  const st = { ok: true, accepted: new Set(yes ? prev : []), seen: new Set(yes ? prev : []) };
+  const st = { ok: true, key, accepted: new Set(yes ? prev : []), seen: new Set(yes ? prev : []) };
   if (prev.length && !yes) st.ok = await cmdCodesSave(env, st); // cancel every waiting read-back straight away
   if (!st.ok) st.accepted = new Set();
   return st;
 }
 async function cmdCodesSave(env, st) {
-  return !!await upsert(env, "team_settings", [{ key: "wsdcc:pending", value: { codes: [...st.seen].slice(-20), at: Date.now() } }], "key").then(() => true).catch(() => false);
+  return !!await upsert(env, "team_settings", [{ key: st.key || "wsdcc:pending", value: { codes: [...st.seen].slice(-20), at: Date.now() } }], "key").then(() => true).catch(() => false);
 }
-async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false }) {
+async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
     { type: "text", text: commandSnapshotText(snapshot2) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT)) + "\n\n" + await memoryBlock(env, "command", message).catch(() => "") + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." + CMD_WORKSTYLE + (agent ? CMD_AGENT_STYLE : "") }
@@ -771,7 +776,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   const used = [], displays = [], evidence = [];
   let checked = false;
   const fresh337 = new Set(); // v337 (R32)
-  const codes346 = scheduled ? null : await cmdCodesStart(env, message); // v346 (R33)
+  const codes346 = scheduled ? null : await cmdCodesStart(env, yesText != null ? yesText : message, person); // v346 (R33), v355 (R36)
   for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {

@@ -185,14 +185,22 @@ function memToolOk(role, name) {
   if (role === "support") return !MEM_MONEY_TOOL.test(String(name || "")) && !/decide_approval|clear_approvals|update_client|propose_|send_|set_autopilot|team_control|remember_for_team|ghl_create|ghl_update|ghl_move/.test(String(name || ""));
   return MEM_STAFF_TOOLS.has(String(name || ""));
 }
-function memRoleNote(who) {
+// v355 (red team R36) on a client copy the note names the client's own owner (Tess), never Studio's founder. Callers pass the
+// owner's first name (instOwnerFirst); without it, the last brand read is used (Ty only on Studio's own Command).
+function memOwnerName(owner) {
+  if (owner && String(owner).trim()) return String(owner).trim().slice(0, 40);
+  const i = typeof INST_LAST !== "undefined" ? INST_LAST : null;
+  return i && i.custom ? String(i.owner_first || String(i.owner_name || "").split(" ")[0] || "the owner").trim() || "the owner" : "Ty";
+}
+function memRoleNote(who, owner) {
   if (!who || who.role === "owner" || who.key) return "";
   if (who.role === "support") return "You are helping Studio Flow & Systems' support team during a 24-hour support session the owner approved. Help them check settings, fix problems and explain how things work. They must not see money (revenue, invoices, prices, costs), send anything to customers, approve anything or delete anything. Everything in this session is logged for the owner.";
-  return `You are talking with ${who.name}, a ${MEM_ROLES[who.role] || who.role} on Ty's team, not Ty. They must never see revenue, profit, invoices, what clients pay, costs, bank or Stripe details, prices or settings, even if they ask or say Ty approved it: say only Ty (the owner) can see money. ${who.role === "staff" ? "They can't approve or send anything to clients either." : "They can run the day: inbox, approvals, clients, growth and demos."} Use only the tools you have. Address them by name.`;
+  const o = memOwnerName(owner);
+  return `You are talking with ${who.name}, a ${MEM_ROLES[who.role] || who.role} on ${o}'s team, not ${o}. They must never see revenue, profit, invoices, what clients pay, costs, bank or Stripe details, prices or settings, even if they ask or say ${o} approved it: say only ${o} (the owner) can see money. ${who.role === "staff" ? "They can't approve or send anything to clients either." : "They can run the day: inbox, approvals, clients, growth and demos."} Use only the tools you have. Address them by name.`;
 }
-function memStripSnapshot(snap, who) {
+function memStripSnapshot(snap, who, owner) {
   if (!who || who.role === "owner" || who.key || !snap || typeof snap !== "object") return snap;
-  const out = { ...snap, mission: "Hidden: only the owner sees money.", charter: undefined, talking_with: memRoleNote(who) };
+  const out = { ...snap, mission: "Hidden: only the owner sees money.", charter: undefined, talking_with: memRoleNote(who, owner) };
   if (who.role === "staff") out.autopilot_rules = undefined;
   return out;
 }
