@@ -2446,15 +2446,19 @@ var BROWSER_HUMAN = /captcha|i'?m not a robot|verify (that )?you are (a )?human|
 async function browserGet(env) { return (await linkGet(env, "browser_task")) || null; }
 async function browserSave(env, t) { t.updated_at = new Date().toISOString(); await saveSetting(env, "browser_task", t); return t; }
 var browserLive = (t) => t && ["queued", "running", "waiting", "needs_ty"].includes(t.status) && Date.now() - Date.parse(t.updated_at || t.created_at) < 20 * 6e4;
-async function browserStart(env, args) {
+// v325 (BLOCKER 59b2b2) o.cloud: the caller is the owner in the app (Command chat or voice), so when the Mac can't take the
+// task the cloud browser may (Studio's own Command only; cbChatStart checks that again). Background jobs never pass it.
+async function browserStart(env, args, o = {}) {
   const goal = String(args.goal || "").trim().slice(0, 1200);
   if (goal.length < 6) return { ok: false, error: "Say what you want done in the browser." };
   let start = null;
   if (args.start_url) { try { const u = normaliseUrl(args.start_url); if (/^https?:$/.test(u.protocol)) start = u.href; } catch {} }
   const cfg = await linkGet(env, "mac_link");
-  if (!cfg?.token_hash) return { ok: false, error: "Command Link isn't set up on Ty's Mac yet (Settings > Brand & features > Command Link)." };
-  if (!linkOnline(cfg)) return { ok: false, error: "Ty's Mac is asleep or offline, so I can't use the browser right now." };
-  if (!(cfg.agent >= 2)) return { ok: false, error: "Command Link on Ty's Mac needs a one-time update for browser tasks: Settings > Brand & features > Command Link > Set up again." };
+  const macNo = !cfg?.token_hash ? "Command Link isn't set up on Ty's Mac yet (Settings > Brand & features > Command Link)." : !linkOnline(cfg) ? "Ty's Mac is asleep or offline, so I can't use the browser right now." : !(cfg.agent >= 2) ? "Command Link on Ty's Mac needs a one-time update for browser tasks: Settings > Brand & features > Command Link > Set up again." : null;
+  if (macNo) {
+    if (o.cloud === true && typeof cbChatStart === "function") { const c = await cbChatStart(env, { goal, start_url: start }, o).catch(() => null); if (c && c.where === "cloud") return c; }
+    return { ok: false, error: macNo };
+  }
   const cur = await browserGet(env);
   if (browserLive(cur)) return { ok: false, error: "I'm already working on a browser task: “" + cur.goal.slice(0, 120) + "”. Say stop first, or wait for it to finish." };
   const t = { id: linkRand(8), goal, start_url: start, status: "queued", steps: [], created_at: new Date().toISOString(), result: null, ask: null, pending: null };

@@ -90,7 +90,7 @@ var COMMAND_TOOLS = [
     "Put something on Ty's holo screen in the command centre while you talk. Give ONE of: url (opens a live browser snapshot of that website, plus its title and a short read of the page), view (switches the command centre to that page), or items (a titled list, e.g. today's priorities). Use whenever Ty says show me, bring up, open, pull up, let me see. With url, set open_in_chrome true when Ty wants it opened in his browser / on his computer / in Chrome (it opens in Chrome on his Mac through Command Link).",
     { url: { type: "string", description: "A public website, e.g. moonmane.com or a demo link." }, open_in_chrome: { type: "boolean", description: "Also open this page in Chrome on Ty's Mac." }, view: { type: "string", enum: ["jobs", "records", "offers", "today", "business", "home", "approvals", "clients", "growth", "goals", "team", "reports", "autopilot", "memory", "connections", "systems"] }, title: { type: "string" }, items: { type: "array", items: { type: "string" } }, note: { type: "string", description: "One short line shown under the title." } }
   ),
-  fn("browser_task", "Do a job in a real Chrome window on Ty's Mac (the Command Chrome window, where Ty is logged in to his tools): research sites, look things up in GHL, Gmail, Google Business, Stripe dashboards and so on, collect information, fill in drafts. Use when Ty asks you to go into a website or app and do or find something that your other tools can't. It runs step by step on its own; anything that sends, submits, pays, books or deletes waits for Ty's Approve. Ty gets a message when it's done; check with browser_task_status.", { goal: { type: "string", description: "The job, specific and complete, in Ty's words plus what to report back." }, start_url: { type: "string", description: "Optional https:// page to start on." } }, ["goal"]),
+  fn("browser_task", "Do a job in a real Chrome window on Ty's Mac (the Command Chrome window, where Ty is logged in to his tools): research sites, look things up in GHL, Gmail, Google Business, Stripe dashboards and so on, collect information, fill in drafts. Use when Ty asks you to go into a website or app and do or find something that your other tools can't. It runs step by step on its own; anything that sends, submits, pays, books or deletes waits for Ty's Approve. Ty gets a message when it's done; check with browser_task_status. If the Mac is asleep or offline it may run in the cloud browser instead (same approvals; tell Ty where it's running).", { goal: { type: "string", description: "The job, specific and complete, in Ty's words plus what to report back." }, start_url: { type: "string", description: "Optional https:// page to start on." } }, ["goal"]),
   fn("browser_task_status", "Check the current or last browser task (progress, what it's waiting on, the result), or stop it (stop: true), or carry on after Ty has logged in / done the CAPTCHA (continue: true).", { stop: { type: "boolean" }, continue: { type: "boolean" } }),
   fn("email_rules", "Ty's GHL email inbox rules. Block a sender or keyword so their emails are deleted from GHL Conversations automatically (e.g. American Express phishing); turn the AI filter for cold sales pitches and phishing on or off; see what was deleted (log); or sweep emails already in the inbox (ALWAYS run sweep with dry_run true first, show Ty the list, and only delete with dry_run false after he says yes). Clients, prospects and outreach replies are never touched.", { action: { type: "string", enum: ["list", "add", "remove", "pitch_filter_on", "pitch_filter_off", "log", "sweep"] }, kind: { type: "string", enum: ["sender", "keyword"], description: "sender = name, email or domain; keyword = words in the subject or body." }, match: { type: "string", description: "e.g. American Express, americanexpress.com, or a phrase." }, id: { type: "string" }, note: { type: "string" }, dry_run: { type: "boolean" } }, ["action"]),
   fn("send_telegram_to_ty", "Send Ty a message on his own Telegram (only Ty, never anyone else). Use when Ty asks you to send, text or Telegram him something: a task list, a summary, a reminder, a link. Plain text, short lines, up to ~25 lines.", { text: { type: "string" } }, ["text"]),
@@ -408,7 +408,8 @@ async function teamControl(env, args = {}) {
   }
   return { ok: false, error: "Actions: overview, shift_on, shift_off, shift_time, pause_background, resume_background, lean_mode, list_rules, retire_rule, cancel_job." };
 }
-async function commandTool(env, name, args = {}, ctx) {
+// v325 opts.owner: the person asking is the owner in the app (chat, voice or a tool call with the Studio key); only then may browser_task use the cloud browser
+async function commandTool(env, name, args = {}, ctx, opts = {}) {
   const settings = await getSettings(env).catch(() => null);
   if (name === "system_check") return systemCheck(env, String(args.page || ""));
   if (name === "fix_demo_photos") return wsdPhotoFixAll(env, { force: true });
@@ -525,8 +526,12 @@ async function commandTool(env, name, args = {}, ctx) {
   }
   if (name === "todays_priorities") return todaysPriorities(env, settings);
   if (name === "email_rules") return mailRulesTool(env, args);
-  if (name === "browser_task") return browserStart(env, args);
-  if (name === "browser_task_status") return browserStatus(env, args);
+  if (name === "browser_task") return browserStart(env, args, { cloud: opts?.owner === true, ctx });
+  if (name === "browser_task_status") {
+    const r = await browserStatus(env, args);
+    if (r && r.continued && opts?.owner === true && typeof cbChatContinue === "function") await Promise.resolve(cbChatContinue(env, { cloud: true, ctx })).catch(() => {});
+    return r;
+  }
   if (name === "show_on_screen") {
     if (args.url) {
       let u;

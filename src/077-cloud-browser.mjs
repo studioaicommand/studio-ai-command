@@ -391,6 +391,48 @@ async function cbTaskStart(env, body) {
   if (start) { const o = await cbOpen(env, { url: start }); if (o.status !== 200) { await browserFinish(env, t, "failed", "Couldn't open " + cbHost(start) + " in the cloud browser.", false); return o; } }
   return cbTaskRun(env);
 }
+// v325 (BLOCKER 59b2b2) Command's chat tool browser_task (app chat or voice, the owner only; not Telegram yet) uses the cloud
+// browser when the Mac can't take the task (Command Link not set up, Mac asleep or offline, helper too old). Same task,
+// same rules as Settings › Cloud browser › Let Command do it here: every step the planner holds waits for an Approve card,
+// the driver refuses risky clicks on its own, sign-ins and checks go to the owner. The chat answers at once; the first
+// steps run in the background and the 5-minute trigger carries on. Never on a client copy, never without the token,
+// never for a team member or a background job (browserStart only asks when the caller is the owner).
+// Answers with where: "cloud" when it handled the ask; null leaves the Mac's own answer.
+async function cbStudio(env) { return !((env.FLEET_TOKEN && !sfStudioHost(env)) || (await instGet(env).catch(() => ({ custom: !!env.FLEET_TOKEN }))).custom); }
+async function cbChatStart(env, body, o = {}) {
+  if (o.cloud !== true || !cbCfg(env) || !(await cbStudio(env))) return null;
+  const goal = String(body?.goal || "").trim().slice(0, 1200);
+  if (goal.length < 6) return null;
+  const start = body?.start_url ? cbUrl(body.start_url) : null;
+  const cur = await browserGet(env).catch(() => undefined);
+  if (cur === undefined) return { ok: false, where: "cloud", error: "The Mac is offline and I couldn't check the cloud browser just now (the database didn't answer). Nothing was started. Try again in a minute." };
+  if (browserLive(cur)) return { ok: false, where: "cloud", error: "I'm already working on a browser task: “" + String(cur.goal || "").slice(0, 120) + "”. Say stop first, or wait for it to finish." };
+  const t = { id: linkRand(8), goal, start_url: start, where: "cloud", from: "chat", status: "running", steps: [], created_at: new Date().toISOString(), result: null, ask: null, pending: null };
+  await browserSave(env, t).catch(() => {});
+  const chk = await browserGet(env).catch(() => null);
+  if (!chk || chk.id !== t.id) return { ok: false, where: "cloud", error: "The Mac is offline and I couldn't save the cloud browser task just now (the database didn't answer). Nothing was started. Try again in a minute." };
+  await audit(env, { actor: "Owner", action: "cloud_browser_task", target_type: "browser", target_id: t.id, summary: "Cloud browser task (asked in Command chat, Mac offline): " + goal.slice(0, 140) }).catch(() => {});
+  cbBg(o.ctx, (async () => {
+    if (start) { const r = await cbOpen(env, { url: start }); if (r.status !== 200) { await browserFinish(env, t, "failed", "Couldn't open " + cbHost(start) + " in the cloud browser: " + String(r.body?.error || "").slice(0, 200)); return; } }
+    return cbAuto(env, { task_id: t.id, short: true });
+  })());
+  return { ok: true, started: true, where: "cloud", task_id: t.id, note: "The Mac is offline, so I'm doing this in the cloud browser instead. Anything that sends, submits, pays or deletes comes to you as an Approve card first, and a sign-in or check comes to you on Telegram. Watch it in Settings > Brand & features > Cloud browser (Open the live view); you get a message when it's done." };
+}
+// runs p after the answer has gone (the request hands every promise in __sfBg to waitUntil when it ends)
+function cbBg(ctx, p) {
+  p = Promise.resolve(p).catch((e) => console.error("Cloud browser (background):", String(e && e.message || e).slice(0, 200)));
+  const bg = globalThis.__sfBg || (globalThis.__sfBg = new Set());
+  bg.add(p); p.finally(() => bg.delete(p));
+  if (ctx && typeof ctx.waitUntil === "function") { try { ctx.waitUntil(p); } catch {} }
+  return true;
+}
+// browser_task_status continue from the owner's chat: a cloud task carries on straight away rather than at the next trigger
+async function cbChatContinue(env, o = {}) {
+  if (o.cloud !== true || !cbCfg(env) || !(await cbStudio(env))) return false;
+  const t = await browserGet(env).catch(() => null);
+  if (!cbTaskLive(t) || t.status !== "running") return false;
+  return cbBg(o.ctx, cbAuto(env, { task_id: t.id, short: true }));
+}
 async function cbRoute(p, m, body, env) {
   let r = null;
   if (p === "/cloud-browser/task" && m === "POST") r = await cbTaskStart(env, body || {});

@@ -539,7 +539,7 @@ async function commandRoute(request, env, ctx, url) {
         return operatorRoute(new Request(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(b2) }), env, url);
       }
       try {
-        return Response.json({ ok: true, result: await commandTool(e, b2.name, b2.arguments || {}, ctx) }, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ ok: true, result: await commandTool(e, b2.name, b2.arguments || {}, ctx, { owner: who.role === "owner" }) }, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
         return Response.json({ ok: true, result: { ok: false, error: String(err.message || err).slice(0, 300) } });
       }
@@ -602,7 +602,7 @@ async function commandRoute(request, env, ctx, url) {
       history: Array.isArray(b.history) ? b.history : [],
       snapshot: memStripSnapshot(snap, who),
       allTools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),
-      runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx) : operatorTool(request, env, name, args)
+      runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx, { owner: who.role === "owner" }) : operatorTool(request, env, name, args)
     });
     await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:out.reply,metadata:{tools_used:out.tools_used}});
     return Response.json({ ok: true, reply: out.reply, tools_used: out.tools_used, displays: (out.displays || []).slice(-3) }, { headers: { "Cache-Control": "no-store" } });
@@ -1130,6 +1130,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 325, studio_only: true, title: "Browser tasks run in the cloud browser when the Mac is off", rules: [
+    { rule: "When Ty asks for a browser task and his Mac is asleep, offline or not set up, browser_task runs it in the cloud browser instead (Ty asking in the app only, never a team member or a background job). Tell Ty it is running in the cloud browser, that anything that sends, submits, pays or deletes still waits for his Approve card, and that he can watch it in Settings > Brand & features > Cloud browser. When he has done a sign-in or check there, browser_task_status with continue carries it on.", applies_to: ["all"] }] },
   { v: 270, title: "GoHighLevel care", rules: [
     { rule: "When the owner asks you to change something in their GoHighLevel (a contact's details or custom fields, a tag on several people, a calendar's opening hours), find the ids first, then use propose_ghl_change with every change in one card. Command reads what's there now and shows the owner each change as before -> after; nothing changes until they approve, and every applied change can be undone (GET /team/ghl-care lists them). Tell the owner it's waiting for their approval and that they can undo it. Pages, funnels, forms and website text can't be changed this way: say plainly that Studio Flow looks after those under their care package. This is part of every plan." }
   ] },
