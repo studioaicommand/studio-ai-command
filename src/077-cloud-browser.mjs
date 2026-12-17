@@ -4,8 +4,8 @@
 // click and type in it themselves. Owner only, Studio's own Command only (a client copy never has it). Only the session id
 // and the page's host are saved; the API token and the Live View link (it carries a sign-in token) are never saved, logged
 // or sent anywhere but back to the owner who asked. One session at a time; it closes by itself after 20 minutes unused.
-// Next (59b2, 59b3): Command drives the same session itself, with every changing click as an approval card first, and
-// the GoHighLevel sign-in is kept between sessions.
+// Since then: Command drives the same session itself, every changing click an approval card first (59b2, v323-v326), and
+// the GoHighLevel sign-in is kept between sessions (59b3, v327, at the end of this file).
 var CB_KEEP_MS = 1200000;
 var CB_LIVE_MS = 300000;
 var CB_HOME = "https://app.gohighlevel.com/";
@@ -48,6 +48,8 @@ async function cbStatus(env) {
   const pages = t.j.filter((x) => x && x.type === "page");
   const pg = pages.find((x) => x.id === rec.value.target_id) || pages[pages.length - 1] || null;
   const live = pg ? await cbLive(env, c, sid, pg.id) : null;
+  // v327 (59b3) Refresh keeps the GoHighLevel sign-in the owner just did in the live view
+  await cbSigninSaveSid(env, c, sid).catch(() => false);
   return { status: 200, body: { ok: true, ready: true, on: true, task, started_at: rec.value.started_at || null, page: pg ? { title: String(pg.title || "").slice(0, 160), host: cbHost(pg.url) } : null, tabs: pages.length, live_url: live } };
 }
 async function cbOpen(env, body) {
@@ -58,13 +60,15 @@ async function cbOpen(env, body) {
   if (!url) return { status: 400, body: { ok: false, error: "Give an https:// address (or leave it empty for GoHighLevel)." } };
   const rec = await secGetStrict(env, CB_KEY);
   if (!rec.ok) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now (the database didn't answer). Nothing was opened." } };
-  let sid = cbSid(rec.value?.session_id), fresh = false, tab = null;
+  let sid = cbSid(rec.value?.session_id), fresh = false, tab = null, restored = 0;
   if (sid) { const r = await cbApi(env, c, "PUT", "/" + sid + "/json/new?url=" + encodeURIComponent(url)); if (r.ok && r.j?.id) tab = r.j; else sid = null; }
   if (!sid) {
     const s = await cbApi(env, c, "POST", "?keep_alive=" + CB_KEEP_MS);
     sid = cbSid(s.j?.sessionId);
     if (!s.ok || !sid) return { status: 502, body: { ok: false, error: s.status === 401 || s.status === 403 ? "Cloudflare refused the token. It needs the permission Browser Rendering - Edit (Cloudflare › My Profile › API Tokens)." : "Cloudflare couldn't start a cloud browser just now. Try again in a minute." } };
     fresh = true;
+    // v327 (59b3) the saved GoHighLevel sign-in goes back in before the first page opens (nothing back is no reason to stop)
+    restored = await cbSigninRestore(env, c, sid).catch(() => 0);
     const r = await cbApi(env, c, "PUT", "/" + sid + "/json/new?url=" + encodeURIComponent(url));
     if (!r.ok || !r.j?.id) { await cbClose(env, c, sid); return { status: 502, body: { ok: false, error: "The cloud browser started but couldn't open that page. Try again in a minute." } }; }
     tab = r.j;
@@ -73,7 +77,7 @@ async function cbOpen(env, body) {
   if (!saved) { if (fresh) await cbClose(env, c, sid); return { status: 503, body: { ok: false, error: "Couldn't save that just now (the database didn't answer)" + (fresh ? ", so I closed the cloud browser again" : "") + ". Try again in a minute." } }; }
   await audit(env, { actor: "Owner", action: "cloud_browser_opened", target_type: "browser", target_id: sid, summary: "Opened " + cbHost(url) + " in the cloud browser" }).catch(() => {});
   const live = await cbLive(env, c, sid, tab.id);
-  return { status: 200, body: { ok: true, on: true, page: { host: cbHost(url) }, live_url: live, ...(live ? {} : { note: "It's open, but the live view link didn't come back. Tap Refresh." }) } };
+  return { status: 200, body: { ok: true, on: true, page: { host: cbHost(url) }, live_url: live, ...(fresh ? { signin_restored: restored > 0 } : {}), ...(live ? {} : { note: "It's open, but the live view link didn't come back. Tap Refresh." }) } };
 }
 async function cbStop(env) {
   const c = cbCfg(env);
@@ -81,6 +85,8 @@ async function cbStop(env) {
   if (!rec.ok) return { status: 503, body: { ok: false, error: "Couldn't read the cloud browser just now (the database didn't answer). It closes by itself after 20 minutes without use." } };
   const sid = cbSid(rec.value?.session_id);
   if (!sid) return { status: 200, body: { ok: true, on: false } };
+  // v327 (59b3) keep the GoHighLevel sign-in before the session goes
+  if (c) await cbSigninSaveSid(env, c, sid).catch(() => false);
   if (c && !(await cbClose(env, c, sid))) return { status: 502, body: { ok: false, on: true, error: "Cloudflare didn't close it just now. Try again, or leave it: it closes by itself after 20 minutes without use." } };
   if (!(await clPut(env, { closed_at: new Date().toISOString(), why: "closed" }, CB_KEY))) return { status: 503, body: { ok: false, error: "It's closed, but Command couldn't note that just now. Refresh in a minute." } };
   await audit(env, { actor: "Owner", action: "cloud_browser_closed", target_type: "browser", target_id: sid, summary: "Closed the cloud browser" }).catch(() => {});
@@ -332,7 +338,11 @@ async function cbTaskRunLocked(env, c, t, o) {
     if (last) { const t2 = await browserGet(env); const ls = t2 && t2.id === t.id ? t2.steps[t2.steps.length - 1] : null; if (ls && !ls.result) { ls.result = last.ok ? "ok" : "failed: " + String(last.error || "").slice(0, 160); await browserSave(env, t2); } }
   } catch (e) {
     why = "error";
-  } finally { cdp.close(); }
+  } finally {
+    // v327 (59b3) keep the GoHighLevel sign-in (a sign-in the owner did in the live view while the task waited)
+    await cbSigninSave(env, cdp, rec.value.session_id).catch(() => false);
+    cdp.close();
+  }
   t = await browserGet(env);
   return { status: 200, body: { ok: true, ran: did, why, more: why === "steps", task: cbTaskView(t) } };
 }
@@ -446,9 +456,111 @@ async function cbRoute(p, m, body, env) {
     if (!cbTaskLive(t)) r = { status: 200, body: { ok: true, task: cbTaskView(t) } };
     else { await browserStatus(env, { stop: true }); const t2 = await browserGet(env); if (t2 && t2.id === t.id && t2.status !== "stopped" && t2.stop_requested) { t2.status = "stopped"; t2.result = "Stopped on Ty's say-so."; t2.pending = null; await browserSave(env, t2); } r = { status: 200, body: { ok: true, task: cbTaskView(await browserGet(env)) } }; }
   }
-  else if (p === "/cloud-browser" && m === "GET") r = await cbStatus(env);
+  else if (p === "/cloud-browser/sign-in" && m === "DELETE") r = await cbSigninForget(env);
+  else if (p === "/cloud-browser" && m === "GET") { r = await cbStatus(env); if (r.status === 200 && r.body.ready) r.body.signin = await cbSigninView(env).catch(() => null); }
   else if (p === "/cloud-browser" && m === "POST") r = await cbOpen(env, body || {});
   else if (p === "/cloud-browser" && m === "DELETE") r = await cbStop(env);
   else return json({ ok: false, error: "Not found" }, 404);
   return json(r.body, r.status);
+}
+// v327 (BLOCKER 59b3) Keep the GoHighLevel sign-in between cloud browser sessions, so Ty signs in once. While a session is
+// open, Command reads its cookies over the DevTools connection (on Refresh, on Close, at the end of every task run and on the
+// 5-minute trigger) and keeps only GoHighLevel's own (gohighlevel.com, leadconnectorhq.com, msgsndr.com): nothing from any
+// other site the owner opened is kept. They are sealed (the same AES-GCM vault as client tokens) and saved in one record with
+// only when, how many and which domains in the clear. A fresh session puts them back before its first page opens. Never
+// returned by any route, never logged, never in an audit line; never on a client copy; ignored once 30 days old or when they
+// can't be unsealed; a read or write that fails leaves the saved sign-in as it was and never stops the browser opening.
+// Settings › Cloud browser › Forget the sign-in removes it (and the next session starts signed out).
+var CB_SIGNIN_KEY = "cloud_browser_signin";
+var CB_SIGNIN_MAX_MS = 30 * 864e5;
+var CB_SIGNIN_DOMAINS = ["gohighlevel.com", "leadconnectorhq.com", "msgsndr.com"];
+function cbGhlDomain(d) {
+  const h = String(d || "").toLowerCase().replace(/^\./, "");
+  return !!h && CB_SIGNIN_DOMAINS.some((x) => h === x || h.endsWith("." + x));
+}
+// only the fields a cookie needs to be put back, only GoHighLevel's, never an expired one, at most 150
+function cbCookieList(list, now = Date.now()) {
+  const out = [];
+  for (const k of Array.isArray(list) ? list : []) {
+    if (!k || typeof k.name !== "string" || typeof k.value !== "string" || !cbGhlDomain(k.domain)) continue;
+    if (!k.name || k.name.length > 256 || k.value.length > 4096) continue;
+    const exp = Number(k.expires);
+    if (!k.session && exp > 0 && exp * 1000 <= now) continue;
+    out.push({ name: k.name, value: k.value, domain: String(k.domain).toLowerCase(), path: typeof k.path === "string" && k.path.startsWith("/") ? k.path.slice(0, 256) : "/", secure: !!k.secure, httpOnly: !!k.httpOnly, ...(["Strict", "Lax", "None"].includes(k.sameSite) ? { sameSite: k.sameSite } : {}), ...(!k.session && exp > 0 ? { expires: exp } : {}) });
+    if (out.length >= 150) break;
+  }
+  return out;
+}
+// the saved sign-in, unsealed, or [] (none, too old, unreadable or not unsealable)
+async function cbSigninLoad(env) {
+  const rec = await secGetStrict(env, CB_SIGNIN_KEY).catch(() => ({ ok: false }));
+  const v = rec.ok ? rec.value : null;
+  if (!v || typeof v.sealed !== "string" || !(Date.now() - Date.parse(v.at || 0) < CB_SIGNIN_MAX_MS)) return [];
+  let txt = null; try { txt = await unseal(env, v.sealed); } catch { txt = null; }
+  let list = null; try { list = JSON.parse(txt || "null"); } catch { list = null; }
+  return cbCookieList(list);
+}
+// reads the open session's cookies and keeps GoHighLevel's (cdp: an open browser-level connection). true when saved.
+async function cbSigninSave(env, cdp, sid) {
+  if (!(await cbStudio(env).catch(() => false))) return false;
+  const got = await cdp.send("Storage.getCookies", {}).catch(() => null);
+  const list = cbCookieList(got && got.cookies);
+  if (!list.length) return false;
+  const fp = await memSig(env, "cbsignin", JSON.stringify(list.map((k) => [k.domain, k.path, k.name, k.value]).sort()));
+  const prev = await secGetStrict(env, CB_SIGNIN_KEY).catch(() => ({ ok: false }));
+  if (!prev.ok) return false;
+  const p = prev.value;
+  // after Forget, the session that was open then is never kept again (only a new sign-in in a later session)
+  if (p && p.forgot_sid && (!sid || p.forgot_sid === sid)) return false;
+  // the same sign-in as saved: only refresh the date once a day
+  if (p && p.fp === fp && Date.now() - Date.parse(p.at || 0) < 864e5) return true;
+  const domains = [...new Set(list.map((k) => k.domain.replace(/^\./, "").split(".").slice(-2).join(".")))].sort();
+  const ok = await clPut(env, { sealed: await seal(env, JSON.stringify(list)), fp, at: new Date().toISOString(), count: list.length, domains }, CB_SIGNIN_KEY);
+  if (ok && !(p && typeof p.sealed === "string")) await audit(env, { actor: "Command", action: "cloud_browser_signin_kept", target_type: "browser", target_id: "signin", summary: "Kept the GoHighLevel sign-in for the cloud browser (sealed)" }).catch(() => {});
+  return ok;
+}
+// opens its own connection to the session to save the sign-in; never throws
+async function cbSigninSaveSid(env, c, sid) {
+  if (!c || !cbSid(sid)) return false;
+  const cdp = await cbCdp(c, sid).catch(() => null);
+  if (!cdp) return false;
+  try { return await cbSigninSave(env, cdp, sid); } catch { return false; } finally { cdp.close(); }
+}
+// a fresh session gets the saved sign-in back before its first page opens. Answers how many cookies went back.
+async function cbSigninRestore(env, c, sid) {
+  if (!(await cbStudio(env).catch(() => false))) return 0;
+  const list = await cbSigninLoad(env);
+  if (!list.length) return 0;
+  const cdp = await cbCdp(c, sid).catch(() => null);
+  if (!cdp) return 0;
+  try { const r = await cdp.send("Storage.setCookies", { cookies: list }).catch(() => null); return r ? list.length : 0; } finally { cdp.close(); }
+}
+async function cbSigninView(env) {
+  const rec = await secGetStrict(env, CB_SIGNIN_KEY).catch(() => ({ ok: false }));
+  if (!rec.ok) return null;
+  const v = rec.value;
+  if (!v || typeof v.sealed !== "string") return { kept: false };
+  const old = !(Date.now() - Date.parse(v.at || 0) < CB_SIGNIN_MAX_MS);
+  return { kept: !old, at: v.at || null, ...(old ? { note: "The saved GoHighLevel sign-in is over 30 days old, so it isn't used. Sign in again in the live view." } : {}) };
+}
+async function cbSigninForget(env) {
+  const cur = await secGetStrict(env, CB_KEY);
+  if (!cur.ok) return { status: 503, body: { ok: false, error: "Couldn't forget it just now (the database didn't answer). Try again in a minute." } };
+  const sid = cbSid(cur.value?.session_id);
+  const ok = await clPut(env, { forgotten_at: new Date().toISOString(), ...(sid ? { forgot_sid: sid } : {}) }, CB_SIGNIN_KEY);
+  if (!ok) return { status: 503, body: { ok: false, error: "Couldn't forget it just now (the database didn't answer). Try again in a minute." } };
+  await audit(env, { actor: "Owner", action: "cloud_browser_signin_forgotten", target_type: "browser", target_id: "signin", summary: "Forgot the cloud browser's saved GoHighLevel sign-in" }).catch(() => {});
+  return { status: 200, body: { ok: true, signin: { kept: false } } };
+}
+// the 5-minute trigger: an open session's sign-in is saved even if the owner signed in and walked away. While a cloud task is
+// live the trigger leaves the session alone (it only connects to carry the task on); that task's own runs keep the sign-in.
+async function cbSigninTick(env) {
+  const c = cbCfg(env);
+  if (!c || !(await cbStudio(env))) return { skipped: true };
+  const t = await browserGet(env).catch(() => undefined);
+  if (t === undefined || cbTaskLive(t)) return { skipped: true };
+  const rec = await secGetStrict(env, CB_KEY);
+  const sid = rec.ok ? cbSid(rec.value?.session_id) : null;
+  if (!sid) return { skipped: true };
+  return { saved: await cbSigninSaveSid(env, c, sid) };
 }

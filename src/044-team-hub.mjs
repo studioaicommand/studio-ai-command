@@ -168,6 +168,8 @@ async function teamScheduled(event, env) {
     const vs = await voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
     // v324 (BLOCKER 59b2b1) a cloud browser task carries on by itself (Studio's own Command; a client copy has no cloud browser)
     await Promise.resolve().then(() => cbAuto(e)).catch((x) => console.error("Cloud browser (5-minute carry on):", String((x && x.message) || x).slice(0, 200)));
+    // v327 (59b3) an open cloud browser's GoHighLevel sign-in is kept, even when the owner signed in and walked away
+    await Promise.resolve().then(() => cbSigninTick(e)).catch((x) => console.error("Cloud browser (keep sign-in):", String((x && x.message) || x).slice(0, 200)));
     return vs;
   }
   return cronRun(e, await teamJobList(e, event));
