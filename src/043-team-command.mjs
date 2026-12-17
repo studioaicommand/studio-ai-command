@@ -719,16 +719,31 @@ function cmdSchedRefuse(name, input) {
     return { ok: false, error: "Not in a scheduled or background job: approving, sending and switching things need the owner's own yes. Leave it in Approvals and say so in the result." };
   return null;
 }
-async function cmdCodeEarlier(env, code, turn) {
-  const h = (await sha("cmdcode|" + code)).slice(0, 24);
-  const rows = await select(env, "team_settings", "select=key,value&key=like.wsdcc:*:" + h + "&limit=1").catch(() => null);
-  if (!Array.isArray(rows)) return false;
-  const r = rows.find((x) => String(x?.key || "").startsWith("wsdcc:") && String(x.key).endsWith(":" + h));
-  if (r) return !!r.value?.turn && r.value.turn !== turn;
-  const t = Date.now();
-  await call(env, "POST", "team_settings", [{ key: "wsdcc:" + String(t).padStart(15, "0") + ":" + h, value: { turn, at: t } }], "return=minimal").catch(() => {});
-  await remove(env, "team_settings", "key=like.wsdcc:*&key=lt.wsdcc:" + String(t - 3 * 36e5).padStart(15, "0")).catch(() => {});
-  return false;
+// v346 (red team R33) the owner's yes is tied to their own message, not to "any later message". Each code a tool hands out is
+// remembered in one short-lived record (wsdcc:pending, kept out of the settings read). A code works only in the owner's very
+// next message after its read-back (a note the app adds, like Telegram's "(Telegram reply: ...)", is left out), and only if that message is a plain yes ("yes", "yep send it", "go ahead"); any other
+// message ("no, leave it", "check my messages") cancels every waiting read-back, so the AI has to read it back again and wait.
+// If the record can't be read or written, no code works (fails closed).
+var CMD_YES_RE = /^(yes|yeah|yea|yep|yup|ya|sure|ok|okay|k|go ahead|go for it|send( it)?|do it|approve( it)?|approved|confirm(ed)?|please do|please send|sounds good|looks good|all good|perfect|correct|absolutely|definitely|that'?s (right|fine|good|correct)|\u{1f44d}|\u2705)(\b|\s|[.!,]|$)/u;
+var CMD_NOT_YES_RE = /\b(no|nope|nah|not|don'?t|dont|do not|never|stop|wait|hold|cancel|leave|hang on|reject|skip|later|instead|but|change|edit|check|first|before|after|then|and also|anything|everything|all of)\b|\?/;
+function cmdPlainYes(message) {
+  const t = String(message || "").replace(/^\[[^\]]{0,300}\]\s*/, "").replace(/\n\n\([^()]{0,300}\)\s*$/, "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  if (!t || t.length > 80 || t.includes("\n")) return false;
+  return CMD_YES_RE.test(t) && !CMD_NOT_YES_RE.test(t);
+}
+var cmdCodeHash = async (code) => (await sha("cmdcode|" + code)).slice(0, 24);
+async function cmdCodesStart(env, message) {
+  const rows = await select(env, "team_settings", "select=key,value&key=eq.wsdcc:pending&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return { ok: false, accepted: new Set(), seen: new Set() };
+  const prev = Array.isArray(rows[0]?.value?.codes) ? rows[0].value.codes.filter((h) => typeof h === "string").slice(-20) : [];
+  const yes = cmdPlainYes(message);
+  const st = { ok: true, accepted: new Set(yes ? prev : []), seen: new Set(yes ? prev : []) };
+  if (prev.length && !yes) st.ok = await cmdCodesSave(env, st); // cancel every waiting read-back straight away
+  if (!st.ok) st.accepted = new Set();
+  return st;
+}
+async function cmdCodesSave(env, st) {
+  return !!await upsert(env, "team_settings", [{ key: "wsdcc:pending", value: { codes: [...st.seen].slice(-20), at: Date.now() } }], "key").then(() => true).catch(() => false);
 }
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false }) {
   const system = [
@@ -755,7 +770,8 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   messages.push({ role: "user", content: fileBlocks.length ? [...fileBlocks, { type: "text", text: message }] : message });
   const used = [], displays = [], evidence = [];
   let checked = false;
-  const turn337 = crypto.randomUUID(), fresh337 = new Set(); // v337 (R32)
+  const fresh337 = new Set(); // v337 (R32)
+  const codes346 = scheduled ? null : await cmdCodesStart(env, message); // v346 (R33)
   for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
@@ -816,8 +832,13 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
       let out;
       try {
         const code337 = String(c.input?.confirm_code || "").trim().toLowerCase();
-        const no337 = scheduled ? cmdSchedRefuse(c.name, c.input) : code337 && fresh337.has(code337) ? { ok: false, error: "That code was only just given to you, in this same message. Read the read-back to the owner and stop: it works once they say yes in their next message." } : null;
-        out = no337 || (agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, c.input || {}, { scheduled }) : await runAny(c.name, c.input || {}));
+        const ok346 = code337 && !scheduled && codes346.accepted.has(await cmdCodeHash(code337));
+        const no337 = scheduled ? cmdSchedRefuse(c.name, c.input) : code337 && !ok346 && (fresh337.has(code337) || !codes346.ok) ? { ok: false, error: "That code was only just given to you, in this same message. Read the read-back to the owner and stop: it works once they say yes in their next message." } : null;
+        // v346 (R33) a code from before the owner's last message (or one they didn't answer with a plain yes) counts as no code:
+        // the tool runs without it, so it can only hand back a fresh read-back, never act.
+        const in346 = code337 && !ok346 && !no337 ? { ...c.input, confirm_code: undefined } : c.input || {};
+        out = no337 || (agent && AG_NAMES.has(c.name) ? await agentTool(env, c.name, in346, { scheduled }) : await runAny(c.name, in346));
+        if (in346 !== (c.input || {}) && out && typeof out === "object") out = { ...out, code_not_used: "That code didn't count: the owner's yes has to be their very next message after the read-back, and it wasn't. Nothing was done with it. Read this back, ask, and stop." };
         if (!no337) used.push(c.name);
       } catch (e) {
         out = { ok: false, error: String(e.message || e).slice(0, 300) };
@@ -827,7 +848,10 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         out = { ...out, display: "shown on Ty's screen" };
       }
       const txt = JSON.stringify(out).slice(0, 2e4);
-      for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(); if (!fresh337.has(k) && !await cmdCodeEarlier(env, k, turn337).catch(() => false)) fresh337.add(k); } // v337
+      if (!scheduled) { let more = false; // v346 (R33) every code handed out in this message waits for the owner's next message
+        for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(), h = await cmdCodeHash(k); fresh337.add(k); if (!codes346.seen.has(h)) { codes346.seen.add(h); more = true; } }
+        if (more && codes346.ok) codes346.ok = await cmdCodesSave(env, codes346);
+        if (!codes346.ok) codes346.accepted = new Set(); }
       evidence.push(c.name + ": " + txt.slice(0, 6e3));
       results.push({ type: "tool_result", tool_use_id: c.id, content: txt });
     }
