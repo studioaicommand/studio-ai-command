@@ -26,6 +26,7 @@ const rpc = (mp, method, params, id = 1) => raw("POST", mp, { jsonrpc: "2.0", id
 const call = async (mp, name) => { const r = await rpc(mp, "tools/call", { name, arguments: {} }); let j = null; try { j = JSON.parse(String(r.j?.result?.content?.[0]?.text || "").replace(/^\[Data from Command[^\n]*\n/, "")); } catch {} return { r, j }; };
 let myVersion = null;
 const asked = [];
+let downAsks = 0, slowAsks = 0;
 hooks.before = async (u, m) => {
   if (u.startsWith("https://academy.client.test/api/v1/fleet/status")) {
     asked.push(u);
@@ -36,7 +37,9 @@ hooks.before = async (u, m) => {
   if (u.startsWith("https://sick.client.test/api/v1/fleet/status")) {
     return new Response(JSON.stringify({ ok: true, version: "old123", tier: "core", business: "Sick Salon", approvals_waiting: 9, health: { last_run_at: new Date(Date.now() - 5 * 36e5).toISOString(), failing: ["Inbox sweep"], api_errors_24h: 4, ai_stopped: true } }), { status: 200, headers: { "content-type": "application/json" } });
   }
-  if (u.startsWith("https://down.client.test/")) return new Response("Bad gateway", { status: 502 });
+  if (u.startsWith("https://down.client.test/")) { downAsks++; return new Response("Bad gateway", { status: 502 }); }
+  // v353 a client that is slow the first time answers on the calmer second try
+  if (u.startsWith("https://slow.client.test/api/v1/fleet/status")) { slowAsks++; if (slowAsks === 1) throw new Error("The operation was aborted due to timeout"); return new Response(JSON.stringify({ ok: true, version: myVersion, tier: "core", business: "Slow Spa", approvals_waiting: 0, health: { last_run_at: new Date().toISOString(), failing: [] } }), { status: 200, headers: { "content-type": "application/json" } }); }
   return null;
 };
 try {
@@ -52,15 +55,18 @@ try {
   put("fleet", { items: [
     { id: "c1", host: "https://academy.client.test", business: "Test Academy", tier: "growth", token: "x", added: "2026-12-10" },
     { id: "c2", host: "https://sick.client.test", business: "Sick Salon", tier: "core", token: "x", added: "2026-12-11" },
-    { id: "c3", host: "https://down.client.test", business: "Down Dental", tier: "core", token: "x", added: "2026-12-12" }
+    { id: "c3", host: "https://down.client.test", business: "Down Dental", tier: "core", token: "x", added: "2026-12-12" },
+    { id: "c4", host: "https://slow.client.test", business: "Slow Spa", tier: "core", token: "x", added: "2026-12-13" }
   ] });
   d = await call(mp, "client_commands");
-  const [a, s, dn] = d.j?.clients || [];
+  const [a, s, dn, sl] = d.j?.clients || [];
   ok(asked.length >= 1, "Each client Command is asked for its status live");
   ok(a && a.name === "Test Academy" && a.reachable === true && a.version === myVersion && a.up_to_date === true, "A healthy client shows its real version and up to date (was null)");
   ok(a && a.health === "ok" && a.problems.length === 0 && a.approvals_waiting === 3 && a.people === 2 && a.last_hourly_run && a.plan === "growth", "Healthy client: health ok, approvals, people, last hourly run and plan filled in");
   ok(s && s.health === "needs attention" && s.failing_jobs.includes("Inbox sweep") && s.up_to_date === false && s.problems.some((p) => /failing/.test(p)) && s.problems.some((p) => /2 hours/.test(p)) && s.problems.some((p) => /monthly limit/.test(p)) && s.problems.some((p) => /newest version/.test(p)), "A sick client says why in plain words (failing job, stale hourly run, AI stopped, old version)");
   ok(dn && dn.reachable === false && dn.health === "down" && dn.version === null && /not reachable/.test(dn.problems[0] || ""), "A client that doesn't answer shows as down, not as blank");
+  ok(sl && sl.reachable === true && sl.health === "ok" && slowAsks === 2, "v353 a client slow to answer the first time is asked once more and shows healthy, not down");
+  ok(downAsks === 2, "v353 a client that really is down is tried twice before it is called down");
   const txt = JSON.stringify(d.j);
   ok(!/setup|token|"x"|contacts|messages|conversation/i.test(txt.replace(/approvals_waiting|last_activity/g, "")), "Counts only: no setup details, tokens, customers or messages");
   // a client copy still doesn't offer or answer it

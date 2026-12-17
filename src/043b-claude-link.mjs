@@ -438,7 +438,9 @@ async function clTool(env, name, a) {
       // v352 the saved client list only holds how to reach each Command, so every client showed version, health and
       // approvals as null. Ask each client Command for its status live (as the Clients screen does), counts only.
       const items = await fleetList(env).catch(() => []);
-      const live = await Promise.all(items.map((it) => fleetCall(env, it, "status", { timeout: 6e3 }).catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }))));
+      // v353 a client's status can take longer than 8s when it has been idle: one calmer second try (20s) before it is called down
+      const ask = (it, ms) => fleetCall(env, it, "status", { timeout: ms }).catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }));
+      const live = await Promise.all(items.map(async (it) => { const a = await ask(it, cfRate(env, "CL_FLEET_MS", 8e3)); return a && a.ok ? a : ask(it, cfRate(env, "CL_FLEET_RETRY_MS", 2e4)); }));
       return { my_version: APP.v, clients: items.map((c, i) => {
         const s = live[i] || {}, up = !!s.ok, h = (up && s.health) || {};
         const failing = Array.isArray(h.failing) ? h.failing.slice(0, 10) : [];
