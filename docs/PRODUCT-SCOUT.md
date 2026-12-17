@@ -17,6 +17,34 @@ Effort: small / medium / large. Value: low / medium / high. Ideas that made the 
 - Boulevard: 17 Dec 2026
 - Hatch: 17 Dec 2026
 - Rosie: 17 Dec 2026
+- NexHealth: 18 Dec 2026
+- Broadly: 18 Dec 2026
+- Thryv: 18 Dec 2026
+
+## 18 Dec 2026
+
+### New this week
+- **HighLevel Geo Permissions (17 Dec).** https://highlevel.canny.io/announcements/geo-permissions-manage-where-your-business-can-call-and-text . The agency sets which countries sub-accounts may call and text. For clients: setting "Australia only" blocks costly overseas calls and texts if a number or key is misused. A GHL setting, nothing to build. Effort small, Value medium. → Needs Ty.
+- **HighLevel: simpler tool picking in the workflow AI Agent action (17 Dec).** https://highlevel.canny.io/announcements/a-simpler-way-to-add-tools-in-the-ai-agent-action . GHL's own agents get easier to set up; nothing for Command. Value low.
+- **HighLevel: video testimonials stitched into one branded video (16 Dec).** https://highlevel.canny.io/announcements/video-testimonials-auto-stitching . Clients who collect video reviews get a ready-made clip for social. Value low.
+- **HighLevel: WhatsApp rates change 1 Jan 2027 (17 Dec).** https://highlevel.canny.io/announcements/whatsapp-message-rates-update-for-january-1-2027 . Australia unchanged. Value low.
+- **Cloudflare AI Gateway custom domains now serve the REST API (15 Dec).** https://developers.cloudflare.com/changelog/post/2026-12-15-custom-domains-rest-api/ . Nothing for clients. Value low.
+- Claude API: nothing new since 16 Dec (already noted). Nothing new found for OpenAI realtime, ElevenLabs (last 14 Dec), Telegram Bot API, Stripe, Supabase, Meta messaging, Google reviews APIs or Australian rules.
+
+### Competitors
+**NexHealth** (US dental/medical; Capterra 4.7, 31 reviews; G2 4.8, 138). Loved: support that "knows us by name", forms that land straight in the patient record, patients book, confirm and pay from their phone. Complaints: price keeps rising, limited support hours, sync problems, cancelled appointments still getting reminders. Pricing: quote only, no trial. Premium: "Coworker" AI in messaging books, moves and cancels, and reads the photo a patient sends of their insurance card, always confirming before it changes anything; one-click recalls and a waitlist that fills cancellations; text-to-pay. Sources: https://www.capterra.com/p/182271/NexHealth/reviews/ , https://www.g2.com/products/nexhealth , https://www.nexhealth.com/llms.txt
+**Broadly** (local services reviews and messaging; Capterra 4.8, 336). Loved: easy review requests, quick onboarding, one place for messages. Complaints: kept charging after cancelling, web chat slowed one owner's website, blurry photos by text, review requests that come at the wrong time for businesses that invoice later. Pricing: from US$249/month. Premium: review requests with negative-feedback alerts so the owner can fix a problem first; review monitoring and replies in one view. Sources: https://capterra.com/p/161326/Broadly-Reviews/ , https://www.capterra.com.au/reviews/161326/broadly-reviews
+**Thryv** (all-in-one small business; Capterra 4.2, 541; G2 4.3, 2,014). Loved: one tool for invoices, bookings and messages; appointment reminders; social post planning. Complaints: contracts and billing after cancelling (Capterra: 100% negative on contracts), confusing payment status, complex. Pricing: US$99 Starter, US$399 Signature a month. Premium: AI Lead Insights (every conversation tagged by type, intent and tone, leads scored); AI review replies across 20+ sites. Sources: https://capterra.com/p/156926/Thryv/ , https://www.thryv.com/
+
+Lessons for Command: contracts and billing after cancelling are again the top complaint; Command's website widget must never slow a client's site; never remind someone about a booking they cancelled.
+
+### Ideas from this run
+1. **Read the photo the customer sends** (NexHealth Coworker reads card photos). Today Command's inbox treats photos as "just media". Instead Claude looks at the picture (a leaking tap, a hair inspo photo, a dented panel, a rash a pet has) and the draft reply uses it ("thanks for the photo, that looks like the mixer seal..."), plus a one-line note on the contact. Effort medium, Value high. → build list.
+2. **"How did we go?" before the review ask** (Broadly negative-feedback alerts). One short question after a visit; anyone who says it wasn't great alerts the owner at once with a make-it-right draft, so problems are fixed before they become a 1-star review. Everyone still gets the review link (no "happy only" gating). Effort small, Value high. → build list.
+3. **Tag every message conversation, not just calls** (Thryv AI Lead Insights). Extends the call sorter (build list 3) to SMS, DM, email and website chat so the weekly "could have been money" list covers every channel. Effort small, Value high. → build list as 3c.
+4. Intake form answers saved to the customer (NexHealth forms). GHL forms already save to the contact; Customer notes (build list 8) can read them later. Value medium. Later.
+5. AI review replies (Thryv). Already build list item 1.
+6. Studio's sales page says "Happy clients to Google, unhappy ones to you first". That may read as review gating, which review sites don't allow. → Needs Ty.
 
 ## 17 Dec 2026
 
