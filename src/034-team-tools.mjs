@@ -4193,11 +4193,13 @@ async function runTool(name, input, ctx) {
     }
     case "add_businesses_to_outreach": {
       const job = await startHunt(env, { given: input.businesses || [], vertical: input.vertical, pitch: input.pitch, note: input.note, source: "manual_add" });
+      if (!job?.id) return { error: job?.error || "Prospect hunts aren't part of this Command." }; // v332 (58b3) a stubbed hunt gives nothing back
       const first = job.status === "running" ? await huntStep(env, job.id) : job;
       return { started: !!job.candidates.length, hunt_id: job.id, pitch: job.pitch, added: job.candidates.map((c) => c.business_name), skipped: job.results.skipped, status: first.status, so_far: first.results, note: "Researching in the background (3 at a time). Emails wait in Approvals; ones with no published email go to the call list." };
     }
     case "start_clinic_hunt": {
       const job = await startHunt(env, { vertical: input.vertical, city: input.city, count: input.count, source: "prospect_hunt" });
+      if (!job?.id) return { error: job?.error || "Prospect hunts aren't part of this Command." }; // v332 (58b3) a stubbed hunt gives nothing back
       const first = job.status === "running" ? await huntStep(env, job.id) : job;
       return { started: true, hunt_id: job.id, vertical: job.vertical, city: job.city, candidates: job.candidates.length, status: first.status, so_far: first.results, note: "Running in batches of 3 in the background. Results land in Reports and Approvals; tell Ty it's under way." };
     }
