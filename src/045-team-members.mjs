@@ -612,6 +612,8 @@ var INST_STUDIO_OFFER = /(AI Front Desk|Front Desk|Leak Report|Systems Audit|Stu
 function instScrubOffers(t) { return String(t).split("\n").filter((l) => !INST_STUDIO_OFFER.test(l)).join("\n"); }
 function instSwapCharter(t) {
   const D = globalThis.__SF_DEFAULT_CHARTER, ch = INST_BRIEF_CACHE.charter;
+  // v349 (58b8b9) on a client build D is only a placeholder: with no charter of the client's own to hand, leave it out
+  if (!ch && typeof D === "string" && /^\[\[CHARTER:/.test(D)) return String(t).split(D).join("");
   if (typeof D !== "string" || !D || !ch) return t;
   t = String(t);
   if (t.includes(D)) t = t.split(D).join(ch);
