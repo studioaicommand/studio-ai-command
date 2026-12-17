@@ -3,40 +3,8 @@
 // with the AI receptionist we sell, a leak report and a "what we can switch on" section. Ty adjusts it by chat,
 // the Web Design Director learns from every change and approval. Every step's cost is tracked per lead and per demo.
 var WSD_MOTION_URL = "https://www.studioflowandsystems.com/vendor/motion.js";
-var WSD_FAST = (env) => env.DEMO_MODEL || "claude-haiku-5-5";
-var WSD_SMART = (env) => env.DESIGN_MODEL || env.TEAM_MODEL || MODEL;
-var wsdNow = () => new Date().toISOString();
-var wsdId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 function wsdSiteKey(u) { try { const x = new URL(/^https?:/i.test(u) ? u : "https://" + u); return x.hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } }
-function wsdUsage() { return { fast: emptyUsage(), smart: emptyUsage() }; }
-function wsdAud(u, settings) {
-  const pr = pricing(settings || {});
-  const cheap = { ...pr, input_per_m: pr.input_per_m / 3, output_per_m: pr.output_per_m / 3, cache_write_per_m: pr.cache_write_per_m / 3, cache_read_per_m: pr.cache_read_per_m / 3 };
-  return round(costOf(u.fast, cheap).aud + costOf(u.smart, pr).aud, 4);
-}
-async function wsdLog(env, u, source) {
-  const settings = await getSettings(env).catch(() => ({}));
-  for (const [k, m] of [["fast", WSD_FAST(env)], ["smart", WSD_SMART(env)]]) if (u[k].calls) await logUsage(env, settings, { department: "head_of_sales", source, model: m, usage: u[k] }).catch(() => {});
-  return wsdAud(u, settings);
-}
-async function wsdAsk(env, u, tier, body, toolName, nudge) {
-  if (body.free) { const { free, ...rest } = body; body = rest; const f = await freeAsk(env, body, toolName); if (f) return f; }
-  const model2 = tier === "smart" ? WSD_SMART(env) : WSD_FAST(env);
-  const convo = [...body.messages];
-  for (let i = 0; i < 5; i++) {
-    const force = toolName && (i >= 2 || !(body.tools || []).some((t) => t.type && String(t.type).startsWith("web_search")));
-    const data = await callClaude(env, { ...body, model: model2, messages: convo, ...(force ? { tool_choice: { type: "tool", name: toolName } } : {}) });
-    addUsage(u[tier], data.usage);
-    const call2 = (data.content || []).find((b) => b.type === "tool_use" && b.name === toolName);
-    if (call2) return call2.input || {};
-    const last = convo[convo.length - 1];
-    if (last.role === "assistant") last.content = [...last.content, ...(data.content || [])];
-    else convo.push({ role: "assistant", content: data.content || [] });
-    if (data.stop_reason === "pause_turn") continue;
-    convo.push({ role: "user", content: [{ type: "text", text: nudge || `Now call ${toolName} with what you have.` }] });
-  }
-  throw reqErr("The AI didn't return a result. Try again.", 502);
-}
+// v333 (58b4) WSD_FAST, WSD_SMART, wsdNow, wsdId, wsdUsage, wsdAud, wsdLog and wsdAsk moved to src/022b-quick-ask.mjs.
 // ── Reading a website's look: images, logo, colours, fonts ──
 async function wsdLook(env, website) {
   const start = normaliseUrl(website);
@@ -186,7 +154,7 @@ async function wsdBrain(env) {
   const b = await secGet(env, "design_brain").catch(() => null) || {};
   return { team: Array.isArray(b.team) ? b.team : [], reviews: Array.isArray(b.reviews) ? b.reviews : [], retro: b.retro || null, lessons: Array.isArray(b.lessons) ? b.lessons : [], styles: b.styles && typeof b.styles === "object" ? b.styles : {}, approved: Array.isArray(b.approved) ? b.approved : [], recent: Array.isArray(b.recent) ? b.recent : [] };
 }
-var wsdBrainSave = (env, b) => secPut(env, "design_brain", { team: (b.team || []).slice(-20), reviews: (b.reviews || []).slice(-40), retro: b.retro || null, lessons: b.lessons.slice(-60), styles: b.styles, approved: b.approved.slice(-40), recent: b.recent.slice(-16) });
+var wsdBrainSave = async (env, b) => secPut(env, "design_brain", { team: (b.team || []).slice(-20), reviews: (b.reviews || []).slice(-40), retro: b.retro || null, lessons: b.lessons.slice(-60), styles: b.styles, approved: b.approved.slice(-40), recent: b.recent.slice(-16) });
 function wsdLibrary(brain) {
   const built = Object.entries(WSD_STYLES).map(([id, s]) => `- ${id}: ${s.name}. ${s.mood}. Fits: ${s.fits}. Fonts like ${s.fonts.join(" + ")}. Good heroes: ${s.hero.join("/")}; features: ${s.features.join("/")}; journey: ${s.journey.join("/")}.`);
   const learned = Object.entries(brain.styles).map(([id, s]) => `- ${id} (learned from ${s.from || "a reference"}; engine base "${s.base}"): ${s.name}. ${s.mood}. Fits: ${s.fits || "any"}. Fonts like ${(s.fonts || []).join(" + ")}. Heroes: ${(s.hero || []).join("/")}; features: ${(s.features || []).join("/")}; journey: ${(s.journey || []).join("/")}. ${s.notes || ""}`);
@@ -279,7 +247,7 @@ async function wsdIndexPut(env, token, patch) {
   await secPut(env, "wsd_index", { items: items.slice(0, 2000) });
   return items;
 }
-var wsdGet = (env, token) => secGet(env, "wsd:" + token);
+var wsdGet = async (env, token) => secGet(env, "wsd:" + token);
 // v116: never store an API key or token copied from a prospect's website code inside a demo.
 var wsdPut = (env, token, rec) => { let t = JSON.stringify(rec), n = 0; for (const [, re] of SEC_SECRET_PATTERNS) t = t.replace(new RegExp(re.source, "g"), () => { n++; return "[key removed]"; }); return secPut(env, "wsd:" + token, n ? JSON.parse(t) : rec); };
 function wsdLinks(env, token) {
@@ -476,7 +444,7 @@ async function wsdLearnStyle(env, url, note) {
 // ── Finding businesses with tired websites (manual outreach list) ──
 var WSD_FIND_TOOL = { name: "submit_businesses", description: "Submit the businesses you found.", input_schema: { type: "object", properties: { businesses: { type: "array", items: { type: "object", properties: { name: { type: "string" }, website: { type: "string" }, phone: { type: "string", description: "As published by the business." }, suburb: { type: "string" }, industry: { type: "string" }, rating: { type: "number" }, reviews: { type: "integer" }, why: { type: "string", description: "What you noticed that suggests the site is dated or under-performing." } }, required: ["name", "website"] } } }, required: ["businesses"] } };
 async function wsdLeads(env) { const x = await secGet(env, "wsd_leads").catch(() => null); return { items: Array.isArray(x?.items) ? x.items : [], searches: Array.isArray(x?.searches) ? x.searches : [] }; }
-var wsdLeadsPut = (env, L) => secPut(env, "wsd_leads", { items: L.items.slice(0, 400), searches: L.searches.slice(-80) });
+var wsdLeadsPut = async (env, L) => secPut(env, "wsd_leads", { items: L.items.slice(0, 400), searches: L.searches.slice(-80) });
 async function wsdLeadSet(env, id, patch) {
   const L = await wsdLeads(env);
   const it = L.items.find((x) => x.id === id);

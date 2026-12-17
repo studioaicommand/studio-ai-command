@@ -95,7 +95,7 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "value") { const rr = await valueRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   if (seg[0] === "rankings") { const rr = await rankRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rr) return rr; }
   if (p === "/audit/verify" && m === "GET") return json({ ok: true, ...(await auditVerify(env, url.searchParams.get("limit"))) });
-  if (seg[0] === "website-demos") { const wr = await wsdRoute(p, m, body, env, url, seg); if (wr) return wr; }
+  if (seg[0] === "website-demos") { const wr = await wsdRoute(p, m, body, env, url, seg); if (wr instanceof Response) return wr; } // v333 a stub (client copy) answers no Response
   if (seg[0] === "instance") { const ir = await instRoute(p, m, body, env, request); if (ir) return ir; }
   if (seg[0] === "setup-guide") { const sg = await setupGuideRoute(p, m, body, env, request, url); if (sg) return sg; }
   if (seg[0] === "costs" && seg[1] === "budget") { const br = await aiBudgetRoute(p, m, body, env); if (br) return br; }

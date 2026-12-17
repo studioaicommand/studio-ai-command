@@ -482,7 +482,7 @@ async function demoPublic(request, env, url, ctx) {
   if (parts[0] === "demo" && Object.prototype.hasOwnProperty.call(SITE_DEMOS, parts[1] || "")) return siteDemoResponse(request, env, url, ctx, parts);
   // v164 Studio builds (hand-made pages the Web Design Director wrote) are served the same way.
   if (parts[0] === "demo" && parts[1] && !tokenOk(parts[1]) && /^[a-z0-9-]{2,60}$/.test(parts[1])) { const sb = await sbGet(env, parts[1]).catch(() => null); if (sb) return siteDemoResponse(request, env, url, ctx, parts, sb); }
-  if (parts[0] === "demo" && tokenOk(parts[1]) && (parts[2] === "site" || parts[2] === "report") && !parts[3]) return wsdPublic(request, env, url, ctx, parts);
+  if (parts[0] === "demo" && tokenOk(parts[1]) && (parts[2] === "site" || parts[2] === "report") && !parts[3]) { const r = await wsdPublic(request, env, url, ctx, parts); return r instanceof Response ? r : notFound(); } // v333 a stub (client copy) answers no page
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && !parts[3]) return packPublic(request, env, url, ctx, parts[1]);
   if (parts[0] === "demo" && tokenOk(parts[1]) && parts[2] === "pack" && parts[3] === "build" && !parts[4]) return packBuildPress(request, env, url, ctx, parts[1]);
   if (parts[0] === "demo-assets" && parts[1] === "work" && /^[a-z]+\.jpg$/.test(parts[2] || "") && !parts[3] && request.method === "GET") {

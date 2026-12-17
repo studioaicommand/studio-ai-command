@@ -701,7 +701,7 @@ async function packCosts(env) {
   const sum = (rs) => rs.reduce((a, r) => a + (+r.cost_aud || 0), 0);
   const avg = (rs) => rs.length ? sum(rs) / rs.length : null;
   const idx = await wsdIndex(env).catch(() => []);
-  const concepts = (idx || []).filter((x) => +x.cost_aud > 0);
+  const concepts = (Array.isArray(idx) ? idx : []).filter((x) => +x.cost_aud > 0);
   const hunted = of("hunt").reduce((a, r) => a + (+r.prospects || 0), 0);
   const r2 = (n) => n == null ? null : Math.round(n * 100) / 100;
   const research = hunted ? (sum(of("hunt")) + sum(of("outreach_search"))) / hunted : null;

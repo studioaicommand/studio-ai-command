@@ -99,7 +99,8 @@ async function widgetPublic(request, env, url, ctx) {
   const isApi = parts[0] === "api";
   const keyRaw = isApi ? parts[3] : parts[1] || "";
   const key = keyRaw.replace(/\.js$/, "");
-  if (/^demo-[a-z0-9-]{3,60}$/.test(key)) return wsdWidget(request, env, url, ctx, parts, isApi, keyRaw, key);
+  // v333 (58b4) on a client copy the demo studio is a stub that answers no page: a demo key is just not found there.
+  if (/^demo-[a-z0-9-]{3,60}$/.test(key)) { const r = await wsdWidget(request, env, url, ctx, parts, isApi, keyRaw, key); return r instanceof Response ? r : new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" } }); }
   const c = await clientByKey(env, key);
   const nf = (msg = "Not found") => new Response(msg, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" } });
   if (!isApi && keyRaw.endsWith(".js")) return loaderResponse(env, url, c);
