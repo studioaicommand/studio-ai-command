@@ -23,7 +23,7 @@ export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\""
 // leak reports, rankings, the website builder, Studio's call lists) never ships to a client at all. build.py marks every
 // module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
 // none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
-export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo", "030-team-campaign", "006b-studio-business", "043d-studio-release-notes", "044b-studio-site-assistant", "044c-studio-sales-test", "044a-studio-demo-desks", "043e-studio-hub-text", "015b-studio-email-brand", "037a-studio-site-public", "031a-studio-dm-text", "035a-studio-charter", "034a-studio-site-forms"];
+export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo", "030-team-campaign", "006b-studio-business", "043d-studio-release-notes", "044b-studio-site-assistant", "044c-studio-sales-test", "044a-studio-demo-desks", "043e-studio-hub-text", "015b-studio-email-brand", "037a-studio-site-public", "031a-studio-dm-text", "035a-studio-charter", "034a-studio-site-forms", "023a-studio-sales-text"];
 // v328 (58b1) 010 leak left once its shared helpers moved to 009b-shared-helpers.
 // v331 (58b2) 032 acquisition (prospect reply watch, manual imports) left once the automatic-reply check moved to 031b-auto-reply.
 // v332 (58b3) 029 hunt left once the outreach industry list, email tidy-up and do-not-contact check moved to 028b-outreach-shared.
@@ -63,6 +63,9 @@ export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-te
 // v351 (58b8b10) 034a Studio's own website forms (the Leak Calculator engine with its Leak Snapshot page, Studio's phone
 // and booking links, and the onboarding intake for paid Studio clients) left: their routes are on STUDIO_ONLY_RE and 045
 // returns only a real Response from them, so a stub is never served.
+// v354 (58b8b11) 023a Studio's own sales wording (what the cold emails sell and how the first one is written, the premium
+// positioning, the manual-import tool's sf-au-manual wording, the Case Study Writer's client wins and the design team's
+// Playball standard) left: 034 falls back to plain wording when STUDIO_SALES_TEXT is {}, and every other reader is Studio-only.
 const NOPE = "Not part of this Command.";
 // v334 (58b5) The top-level names of a module are looked for in its code only, never inside a string, a template, a
 // comment or a regex: 022's page motion code is a template whose own lines start with "var R=" or "function split(",
