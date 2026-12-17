@@ -185,7 +185,8 @@ I'll prep a call brief before it starts.`, { urgent: true, settings });
     console.error("booking watch:", e.message);
   }
   try {
-    Object.assign(next, await paymentWatch(env, stripe_exports, next));
+    const pw = await paymentWatch(env, stripe_exports, next); // v335 Studio's demo payments; a stub (client copy) changes nothing
+    if (pw && typeof pw === "object" && pw.ok !== false) Object.assign(next, pw);
   } catch (e) {
     console.error("payment watch:", e.message);
   }

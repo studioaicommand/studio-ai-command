@@ -100,7 +100,7 @@ async function instRoute(p, m, body, env, request) {
     if (body.apply_template && next.template && !next.is_studio) out.applied = await instApplyTemplate(env, next, next.template, +body.mission_target || 0);
     if (body.learn_website && next.website && !next.is_studio) {
       try {
-        const d = await buildDemo(env, { website: next.website, business_name: next.business_name, vertical: "other" }, { force: true, own: true });
+        const d = await learnOwnSite(env, { website: next.website, business_name: next.business_name, vertical: "other" }); // v335 shared (025b), never the demo builder
         if (!d || d.ok === false || !d.kb) throw new Error((d && d.error) || "Couldn't read the website."); // v287 a stub or empty result is an error, never "learned 0"
         await secPut(env, "instance_kb", { ...d.kb, built: new Date().toISOString() }); INST_BRIEF_CACHE = { at: 0, v: "" };
         out.learned = { services: (d.kb?.services || []).length, faqs: (d.kb?.faqs || []).length, quality: d.quality };

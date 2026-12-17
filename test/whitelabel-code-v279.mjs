@@ -7,9 +7,9 @@ const C = fs.readFileSync(path.join(ROOT, "worker-client.mjs"), "utf8");
 const fails = []; const count = (s) => C.split(s).length - 1;
 const ZERO = ["zen-academy", "Tom Cronin", "studioflowandsystems.com.au", "Studio Flow's senior", "salon call list"];
 for (const s of ZERO) if (count(s) > 0) fails.push("client build still contains \"" + s + "\" (" + count(s) + ")");
-const MAX = { "Ty Brazel": 18, "Growth Pack": 63, "Leak Report": 24, "Lost Revenue": 4, "ty@": 4, "Moonmane": 1, "Karinya": 1, "Playball": 4, "LeakStop": 1, "Pure Life Force": 1, "sf-au-manual": 4 };
+const MAX = { "Ty Brazel": 15, "Growth Pack": 54, "Leak Report": 24, "Lost Revenue": 0, "ty@": 4, "Moonmane": 1, "Karinya": 1, "Playball": 4, "LeakStop": 1, "Pure Life Force": 1, "sf-au-manual": 4 };
 for (const [s, n] of Object.entries(MAX)) if (count(s) > n) fails.push("client build has more \"" + s + "\" than before (" + count(s) + " > " + n + ")");
-for (const m of ["048-team-rankings", "052-nosite", "057-subcare", "060-studio-build", "064-outreach-fix", "071-lost-revenue", "065-command-showcases", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render"])
+for (const m of ["048-team-rankings", "052-nosite", "057-subcare", "060-studio-build", "064-outreach-fix", "071-lost-revenue", "065-command-showcases", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo"])
   if (!C.includes("// " + m + ": Studio Flow's own module, not part of a client's Command.")) fails.push("Studio module " + m + " is still inside the client build");
 if (fails.length) { process.stderr.write("FAIL: " + fails.join("\nFAIL: ") + "\n"); process.exit(1); }
 console.log("whitelabel code: all passed (" + Object.values(MAX).reduce((a, b) => a + b, 0) + " Studio mentions left for 58b)");

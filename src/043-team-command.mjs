@@ -203,7 +203,7 @@ async function todaysPriorities(env, settings) {
     settings ? computeMission(env, settings).catch(() => null) : null,
     select(env, "team_actions", pendingQuery).catch(() => []),
     listClients(env).catch(() => null),
-    listDemos(env, 80).catch(() => []),
+    listDemos(env, 80).then((r) => Array.isArray(r) ? r : []).catch(() => []), // v335 a stub (client copy) is no list
     runTool("ghl_list_appointments", { days_ahead: 1 }, cmdCtx(env, settings)).catch(() => null)
   ]);
   for (const c of clients?.clients || []) {

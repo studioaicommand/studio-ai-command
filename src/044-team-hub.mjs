@@ -44,7 +44,7 @@ function teamFetch(request, env, ctx) {
   if (url.pathname.startsWith("/api/v1/bridge/")) return brPublic(request, teamEnv(env), url);
   if (url.pathname === "/api/v1/topup/done" && request.method === "GET") return topupPublic(request, teamEnv(env), url);
   if (url.pathname.startsWith("/w/") || url.pathname.startsWith("/api/v1/w/")) return widgetPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Unavailable.", { status: 503 }));
-  if (url.pathname.startsWith("/demo/") || url.pathname.startsWith("/demo-assets/") || url.pathname.startsWith("/api/v1/demo/")) return demoPublic(request, teamEnv(env), url, ctx).catch(() => new Response("Demo unavailable.", { status: 503 }));
+  if (url.pathname.startsWith("/demo/") || url.pathname.startsWith("/demo-assets/") || url.pathname.startsWith("/api/v1/demo/")) return demoPublic(request, teamEnv(env), url, ctx).then((r) => r instanceof Response ? r : new Response("Not found.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" } })).catch(() => new Response("Demo unavailable.", { status: 503 }));
   if (url.pathname === "/api/v1/telegram/hook") {
     const e = teamEnv(env);
     return telegramHook(request, e, ctx, {
