@@ -115,6 +115,21 @@ var COMMAND_TOOLS = [
   ...SHARED.map((name) => ({ type: "function", name, description: TOOL_DEFS[name].description, parameters: relax(TOOL_DEFS[name].input_schema) }))
 ];
 var COMMAND_TOOL_NAMES = new Set(COMMAND_TOOLS.map((t) => t.name));
+// v329 (red team R31) Studio's own sales tools and shifts are never offered to, or run by, a client's Command AI
+// (Telegram, app chat, voice, the job queue, /operator/tool). Studio's own Command is unchanged.
+var CLIENT_HIDDEN_COMMAND_TOOLS = new Set(["growth_pack", "outreach_plan", "fix_demo_photos", "clients_overview", "update_client", "update_offer", "offers_catalog", "update_offers_page", "browser_task", "browser_task_status"]);
+// a client copy has only the shifts v276 runs for it (INST_SHIFTS_ON); every other shift (prospect hunts, market_research,
+// evolve_research, import_review, back_office...) is Studio's own
+var CLIENT_HIDDEN_SHIFTS = new Set(["prospect_hunt", "prospect_hunt_pm", "prospect_hunt_eve", "market_research", "evolve_research", "import_review"]);
+var CLIENT_NOT_HERE = "That isn't part of this Command.";
+function cmdIsClient(env) { return typeof calIsClient === "function" && calIsClient(env); }
+function cmdClientHiddenTool(env, name) { return cmdIsClient(env) && (CLIENT_HIDDEN_COMMAND_TOOLS.has(name) || (typeof STUDIO_ONLY_TOOLS !== "undefined" && STUDIO_ONLY_TOOLS.has(name))); }
+function cmdClientHiddenShift(env, shift) { if (!cmdIsClient(env) || !shift) return false; const id = String(typeof shift === "string" ? shift : shift.id || ""); return CLIENT_HIDDEN_SHIFTS.has(id) || /^prospect_hunt/.test(id) || shift.kind === "hunt" || (typeof INST_SHIFTS_ON !== "undefined" && !INST_SHIFTS_ON.includes(id)); }
+var CLIENT_SHIFT_DESC = "Run one of this business's scheduled shifts right now in the background (for example morning_briefing, client_health, finance_check, content_plan, ops_health). team_control overview lists them.";
+function cmdToolsFor(env, tools) {
+  if (!Array.isArray(tools) || !cmdIsClient(env)) return tools;
+  return tools.filter((t) => !cmdClientHiddenTool(env, t && t.name)).map((t) => (t.name === "run_team_shift" ? { ...t, description: CLIENT_SHIFT_DESC } : t));
+}
 async function sha(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -332,7 +347,8 @@ async function teamPauseState(env) {
 async function teamControl(env, args = {}) {
   const settings = await getSettings(env);
   const action = String(args.action || "overview");
-  const shifts = settings.shifts || [];
+  const allShifts = settings.shifts || [];
+  const shifts = allShifts.filter((s) => !cmdClientHiddenShift(env, s));
   const findShift = () => { const q = String(args.shift_id || "").trim().toLowerCase(); return shifts.find((s) => s.id === q) || shifts.find((s) => String(s.label || "").toLowerCase() === q) || shifts.find((s) => q && String(s.label || "").toLowerCase().includes(q)); };
   const confirm = async (key, intent, readBack) => (await codeOk(env, key, intent, args.confirm_code)) ? null : { ok: true, needs_confirmation: true, confirm_code: await changeCode(env, key, intent), read_back: readBack, say: "Read this back to Ty and ask 'shall I do it?'. Only after a clear yes, call team_control again with the same details and this confirm_code." };
   const saveShifts = async (next) => { await saveSetting(env, "shifts", next); };
@@ -348,7 +364,7 @@ async function teamControl(env, args = {}) {
     const s = findShift(); if (!s) return { ok: false, error: "Unknown shift. Shifts: " + shifts.map((x) => x.id).join(", ") };
     const on = action === "shift_on", intent = { a: action, id: s.id };
     const c = await confirm("team_control", intent, (on ? "Turn ON " : "Turn OFF ") + s.label + " (" + s.id + ")"); if (c) return c;
-    await saveShifts(shifts.map((x) => (x.id === s.id ? { ...x, enabled: on } : x)));
+    await saveShifts(allShifts.map((x) => (x.id === s.id ? { ...x, enabled: on } : x)));
     await audit(env, { actor: "Ty (via Studio AI Command)", action: "shift_" + (on ? "on" : "off"), target_type: "shift", target_id: s.id, summary: s.label }).catch(() => {});
     return { ok: true, done: s.label + " is now " + (on ? "on" : "off") + "." };
   }
@@ -362,7 +378,7 @@ async function teamControl(env, args = {}) {
     if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !days.length) return { ok: false, error: "Give an hour 0 to 23 (" + place258 + " time) and/or days like ['Mon','Wed']." };
     const intent = { a: action, id: s.id, hour, days };
     const c = await confirm("team_control", intent, s.label + ": " + String(hour).padStart(2, "0") + ":00 " + place258 + " time on " + days.map((d) => DOW_NAMES[d % 7]).join(", ")); if (c) return c;
-    await saveShifts(shifts.map((x) => (x.id === s.id ? { ...x, hour, days } : x)));
+    await saveShifts(allShifts.map((x) => (x.id === s.id ? { ...x, hour, days } : x)));
     await audit(env, { actor: "Ty (via Studio AI Command)", action: "shift_time", target_type: "shift", target_id: s.id, summary: s.label + " " + hour + ":00 " + days.join(",") }).catch(() => {});
     return { ok: true, done: s.label + " now runs at " + String(hour).padStart(2, "0") + ":00 on " + days.map((d) => DOW_NAMES[d]).join(", ") + "." };
   }
@@ -410,6 +426,7 @@ async function teamControl(env, args = {}) {
 }
 // v325 opts.owner: the person asking is the owner in the app (chat, voice or a tool call with the Studio key), and v326 on Ty's own linked Telegram chat (opts.via "telegram"); only then may browser_task use the cloud browser
 async function commandTool(env, name, args = {}, ctx, opts = {}) {
+  if (cmdClientHiddenTool(env, name)) return { ok: false, error: CLIENT_NOT_HERE };
   const settings = await getSettings(env).catch(() => null);
   if (name === "system_check") return systemCheck(env, String(args.page || ""));
   if (name === "fix_demo_photos") return wsdPhotoFixAll(env, { force: true });
@@ -481,6 +498,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   }
   if(name==='run_team_shift') {
     const shift=settings?.shifts?.find(x=>x.id===args.shift_id);if(!shift)throw Error('Unknown shift.');
+    if(cmdClientHiddenShift(env,shift))return {ok:false,error:CLIENT_NOT_HERE};
     return queueCommandJob(env,{kind:'shift',department:shift.department,request:shift.label,source:'command',params:{shift_id:shift.id,slot:brisbaneNow().slot},key:'shift|'+shift.id+'|'+brisbaneNow().slot});
   }
   if(name==='team_jobs')return commandJobs(env,args);
@@ -573,10 +591,11 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (name === "send_telegram_to_ty") {
     const text = String(args.text || "").trim().slice(0, 3500);
     if (!text) return { ok: false, error: "Nothing to send." };
-    const r = await notify(env, "<b>Studio AI Command</b>\n" + escHtml(text), { urgent: true, settings });
+    const tgHead = cmdIsClient(env) ? String((await instGet(env).catch(() => null))?.product_name || "Command") : "Studio AI Command"; // v329 a client's own name, never Studio's
+    const r = await notify(env, "<b>" + escHtml(tgHead) + "</b>\n" + escHtml(text), { urgent: true, settings });
     await audit(env, { actor: "Studio AI Command", action: "telegram_to_ty", summary: text.slice(0, 120) }).catch(() => {
     });
-    return r.sent ? { ok: true, sent: "Sent to Ty's Telegram." } : { ok: false, error: r.reason === "telegram not linked" ? "Telegram isn't linked yet (Autopilot \u2192 Telegram)." : "Telegram didn't send: " + r.reason };
+    return r.sent ? { ok: true, sent: cmdIsClient(env) ? "Sent to your Telegram." : "Sent to Ty's Telegram." } : { ok: false, error: r.reason === "telegram not linked" ? "Telegram isn't linked yet (Autopilot \u2192 Telegram)." : "Telegram didn't send: " + r.reason };
   }
   if (name === "clients_overview") {
     const L = await listClients(env);
@@ -682,11 +701,11 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   ];
   const lastQ = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
   const learnP = !learn ? Promise.resolve(null) : learnFromTy(env, message, { source: "studio_ai", asked: lastQ && /\?\s*$/.test(lastQ.content.trim()) ? "The assistant had just asked: " + lastQ.content.slice(-300) : "" }).catch(() => null);
-  const fnTools = allTools.map(toClaude);
+  const fnTools = cmdToolsFor(env, allTools).map(toClaude);
   if (fnTools.length) fnTools[fnTools.length - 1] = { ...fnTools[fnTools.length - 1], cache_control: cmdCacheCtl(true) };
   const agPlace = agent ? tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) : "Brisbane";
   if (agent) for (const t of agToolDefs(agPlace)) if (!fnTools.some((x) => x.name === t.name)) fnTools.unshift(toClaude(t));
-  const tools = [...await instTools(env, fnTools), { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
+  const tools = [...await instTools(env, cmdToolsFor(env, fnTools)), { type: "web_search_20250305", name: "web_search", max_uses: 6, user_location: await cmdSearchLoc(env) }, ...(globalThis.__sfNoBeta ? [] : CMD_BETA_TOOLS)];
   const messages = [];
   for (const m of history.slice(-20)) {
     if (!["user", "assistant"].includes(m.role) || typeof m.content !== "string" || !m.content.trim()) continue;

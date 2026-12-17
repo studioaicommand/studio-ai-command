@@ -35,7 +35,7 @@ const waits = []; const qctx = { waitUntil(p) { waits.push(Promise.resolve(p).ca
 const drain = async () => { for (const b of box.splice(0)) await W.queue({ messages: [{ body: b, ack() {}, retry() {} }] }, S.env, qctx); };
 let upd = 5000;
 const say = async (text, chatId = 7, secret) => raw("POST", "/api/v1/telegram/hook", { update_id: ++upd, message: { message_id: upd, date: Math.floor(Date.now() / 1000), chat: { id: chatId }, from: { id: chatId, username: "owner" }, text } }, { "X-Telegram-Bot-Api-Secret-Token": secret || await sec("academy-key") });
-let failTaskSave = false, chatAsk = 0;
+let failTaskSave = false, chatAsk = 0, chatNoBt = 0;
 // ── a pretend web (same shape as the v323 test) ──
 const SITE = {
   "https://app.gohighlevel.com/": { title: "GHL home", text: "GHL HOME", els: [{ tag: "input", type: "search", label: "Search workflows", enter: "https://app.gohighlevel.com/search" }, { tag: "a", label: "Workflows", go: "https://app.gohighlevel.com/workflows" }] },
@@ -91,6 +91,8 @@ hooks.before = async (u, m, init) => {
   if (u.includes("api.anthropic.com")) {
     const body = JSON.parse(init.body);
     // Command chat: ask for browser_task once, then answer in words
+    // v329 (R31) a client copy's Command chat isn't offered browser_task at all: count those asks too
+    if ((body.tools || []).some((t) => t.name === "command_status") && !(body.tools || []).some((t) => t.name === "browser_task")) chatNoBt++;
     if ((body.tools || []).some((t) => t.name === "browser_task")) {
       const lastU = body.messages[body.messages.length - 1];
       const done = Array.isArray(lastU?.content) && lastU.content.some((x) => x.type === "tool_result");
@@ -172,10 +174,10 @@ try {
 
   // 5. a client copy: Ty's own chat, but never the cloud browser
   await become(false);
-  n0 = CF.calls.length; const a1 = chatAsk;
+  n0 = CF.calls.length; const a1 = chatAsk, b1 = chatNoBt;
   r = await say(GOAL_TEXT);
   await drain();
-  ok(r.s === 200 && chatAsk > a1 && !setting("browser_task") && CF.calls.length === n0, "A client copy never uses the cloud browser from Telegram");
+  ok(r.s === 200 && chatNoBt > b1 && chatAsk === a1 && !setting("browser_task") && CF.calls.length === n0, "A client copy never uses the cloud browser from Telegram (since v329 its AI isn't even offered browser_task)");
 } finally { await S.close(); }
 if (fails.length) { process.stderr.write("FAIL: " + fails.join("\nFAIL: ") + "\n"); process.exit(1); }
 console.log("cloud browser telegram v326: all passed");

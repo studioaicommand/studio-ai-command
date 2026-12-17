@@ -691,6 +691,8 @@ Anything saved before the error is still in Prospects and Approvals. If it keeps
 }
 async function runShiftInner(env, shift, settings, slot) {
   let report;
+  // v329 (red team R31) Studio's prospect hunts and other Studio-only shifts never run on a client's Command
+  if (typeof cmdClientHiddenShift === "function" && cmdClientHiddenShift(env, shift)) return { id: null, title: (shift.label || shift.id) + ": not part of this Command", skipped: true };
   if (shift.kind === "hunt") {
     await reconcileProspects(env, { ghl: ghl_exports }).catch(() => {
     });

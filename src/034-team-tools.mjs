@@ -4007,7 +4007,7 @@ function toolsFor(env, dept, depth) {
 }
 async function runTool(name, input, ctx) {
   const { env, dept } = ctx;
-  if (STUDIO_ONLY_TOOLS.has(name) && typeof calIsClient === "function" && calIsClient(env)) return { error: "That tool is part of Studio Flow's own outreach and isn't in this Command." };
+  if (STUDIO_ONLY_TOOLS.has(name) && typeof calIsClient === "function" && calIsClient(env)) return { error: "That isn't part of this Command." };
   if(name==='search_records')return recordsSearch(env,input||{});
   if(name==='read_record')return recordRead(env,input?.id,input||{});
   if(name==='team_jobs')return commandJobs(env,input||{});

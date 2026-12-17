@@ -561,7 +561,7 @@ async function commandRoute(request, env, ctx, url) {
         type: "realtime",
         model: env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1",
         instructions: await instText(env, commandInstructions(memStripSnapshot(snap2, who), "voice") + (memRoleNote(who) ? "\n\n" + memRoleNote(who) : "") + await missionBlock(env).catch(() => "") + brainRulesText(await brainRules(env).catch(() => []), "command") + personaBlock(vcfg, "voice")),
-        tools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),
+        tools: cmdToolsFor(e, OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name))),
         tool_choice: "auto",
         max_output_tokens: 1400,
         audio: { input: realtimeInput(env, { transcription: { model: (globalThis.__SF_TRANSCRIBE || "gpt-transcribe") } }), output: { voice: vcfg.command_voice || env.STUDIO_VOICE || "marin" } }
@@ -1132,6 +1132,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 
 // ── v106 Update Announcer: every release teaches the whole team ──
 var RELEASE_NOTES = [
+  { v: 329, title: "Only this business's own tools and shifts", rules: [
+    { rule: "If a tool or shift answers \"That isn't part of this Command.\", it isn't included here: say so plainly in one line, don't try it again or another way, and offer what you can do instead with the tools you have. team_control overview lists the shifts this Command runs.", applies_to: ["command"] }] },
   { v: 325, studio_only: true, title: "Browser tasks run in the cloud browser when the Mac is off", rules: [
     { rule: "When Ty asks for a browser task and his Mac is asleep, offline or not set up, browser_task runs it in the cloud browser instead (Ty asking in the app only, never a team member or a background job). Tell Ty it is running in the cloud browser, that anything that sends, submits, pays or deletes still waits for his Approve card, and that he can watch it in Settings > Brand & features > Cloud browser. When he has done a sign-in or check there, browser_task_status with continue carries it on.", applies_to: ["all"] }] },
   { v: 270, title: "GoHighLevel care", rules: [

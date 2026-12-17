@@ -216,6 +216,7 @@ async function teamQueue(batch,env,ctx) {
   }
 }
 async function runShift(env,shift,settings,slot=brisbaneNow().slot) {
+  if(typeof cmdClientHiddenShift==='function'&&cmdClientHiddenShift(env,shift))return {ok:false,skipped:true,error:"That isn't part of this Command."}; // v329 (red team R31) no Studio shift job on a client
   const saved=await queueCommandJob(env,{kind:'shift',department:shift.department,request:shift.label,source:'schedule',params:{shift_id:shift.id,slot},key:'shift|'+shift.id+'|'+slot});
   if(!env.COMMAND_QUEUE?.send&&saved.status==='queued')return (await executeCommandJob(env,saved.job_id)).result;
   return saved;
