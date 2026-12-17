@@ -29,7 +29,6 @@ function campaignConfig(settings) {
   return c;
 }
 var setupCache = { at: 0, key: "", value: null };
-var norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 async function campaignSetup(env, settings, { fresh = false } = {}) {
   const c = campaignConfig(settings);
   const key = JSON.stringify([c.workflow_name, c.fields, c.entry_tag, c.workflow_confirmed, c.enrol_method]);
@@ -844,20 +843,6 @@ async function callDemoEmailAction(env, id, body) {
 }
 
 
-function demoContactName(value) {
-  return String(value || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 100);
-}
-function demoPersonaliseGreeting(name, text) {
-  if (!name) return text;
-  // Remove leading greeting-only paragraphs (including duplicate greetings) and keep prose.
-  let rest = text;
-  for (let i = 0; i < 3; i++) {
-    const m = rest.match(/^\s*(?:hi|hey|hello|dear)\b[^,\r\n]{0,100}(?:,|\r?\n|$)\s*/i);
-    if (!m) break;
-    rest = rest.slice(m[0].length);
-  }
-  return "Hi " + name + ",\n\n" + rest.trim();
-}
 function demoFollowupDue(at) {
   // Brisbane has no daylight saving. At least 24h, rounded up to an hourly run.
   let due = Math.ceil((Number(at) + 864e5) / 36e5) * 36e5;

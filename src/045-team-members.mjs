@@ -508,7 +508,8 @@ var INST_MODULES = {
   outreach: { label: "Lead finding and outreach (Studio only, never on client copies)", desc: "Prospect hunts, call lists, cold email campaign, receptionist and website demos, leak reports" },
   social_outreach: { label: "DM Desk (social outreach)", desc: "Scan your own friends and followers, find new people in your industry, and get personal messages written for your approval" },
   receptionist_product: { label: "Sell AI receptionists", desc: "Receptionist clients, website widgets, client book" },
-  offers_page: { label: "Public offers page", desc: "A shareable page of your products and prices" },
+  // v336 (58b7) Studio's own public offers page (Studio's prices and brand): never on a client copy, like outreach
+  offers_page: { label: "Public offers page (Studio only, never on client copies)", desc: "Studio Flow's public page of its products and prices" },
   site_assistant: { label: "Website assistant", desc: "The Studio AI chat on your public website" },
   finder: { label: "Ideal-client finder", desc: "Command researches real people and organisations who fit your ideal client, scores them and writes a personal hello for each. Nothing is sent without your OK" }
 };
@@ -533,7 +534,7 @@ async function instGet(env, fresh) {
   // v182 fail closed: a copy with a fleet link is always a client copy, even if the profile read fails
   const custom = !!(raw && raw.business_name && !raw.is_studio) || (!!env.FLEET_TOKEN && !sfStudioHost(env));
   const mods = {};
-  for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && (k === "finder" ? raw?.modules?.[k] !== false : raw?.modules?.[k] === true) : raw?.modules?.[k] !== false;
+  for (const k of Object.keys(INST_MODULES)) mods[k] = custom ? k !== "outreach" && k !== "offers_page" && (k === "finder" ? raw?.modules?.[k] !== false : raw?.modules?.[k] === true) : raw?.modules?.[k] !== false;
   const v = {
     custom,
     business_name: custom ? String(raw.business_name || "Your business").slice(0, 80) : "Studio Flow & Systems",

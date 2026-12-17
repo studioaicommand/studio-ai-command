@@ -23,7 +23,7 @@ export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\""
 // leak reports, rankings, the website builder, Studio's call lists) never ships to a client at all. build.py marks every
 // module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
 // none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
-export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo"];
+export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo", "030-team-campaign"];
 // v328 (58b1) 010 leak left once its shared helpers moved to 009b-shared-helpers.
 // v331 (58b2) 032 acquisition (prospect reply watch, manual imports) left once the automatic-reply check moved to 031b-auto-reply.
 // v332 (58b3) 029 hunt left once the outreach industry list, email tidy-up and do-not-contact check moved to 028b-outreach-shared.
@@ -32,7 +32,10 @@ export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-te
 // client) builds pages with it, and Studio's demo tools in 034 read its style lists, which are empty on a client.
 // v335 (58b6) 026 demo (prospect demo pages, demo chat and voice, pack pages, demo payments) left once reading a website
 // into receptionist knowledge, the receptionist prompt, brand colours, screenshots and the offer moved to 025b-receptionist-shared.
-// Next (58b7): 030 campaign still shares helpers with client features (the offers page); split those out, then add it here.
+// v336 (58b7) 030 campaign (Studio's cold email campaign, call lists, workday, demo follow-ups, Growth Pack re-approach,
+// outreach plan and Studio's own public offers page with Studio's prices) left once norm and the email greeting helpers
+// moved to 029b-text-helpers. The offers page is Studio only (instGet and /instance never switch offers_page on for a
+// client), so its code isn't moved to a shared module: a client's own products are client-offers.
 const NOPE = "Not part of this Command.";
 // v334 (58b5) The top-level names of a module are looked for in its code only, never inside a string, a template, a
 // comment or a regex: 022's page motion code is a template whose own lines start with "var R=" or "function split(",
