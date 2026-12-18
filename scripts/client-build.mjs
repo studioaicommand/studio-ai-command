@@ -24,6 +24,8 @@ export const CLIENT_FORBIDDEN = ["zen-academy-command", "\"karinya\": {\"name\""
 // module; each module named here is replaced by stubs that keep its top-level names (so shared code still links) but hold
 // none of its code or text. Those routes already answer "not part of this Command" on a client copy (v278).
 export const STUDIO_MODULES = ["021-team-site-demos", "074-salon-calls", "048-team-rankings", "049-outreach-chat", "052-nosite", "056-afterhours", "057-subcare", "060-studio-build", "064-outreach-fix", "070-stream2", "071-lost-revenue", "065-command-showcases", "077-cloud-browser", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo", "030-team-campaign", "006b-studio-business", "043d-studio-release-notes", "044b-studio-site-assistant", "044c-studio-sales-test", "044a-studio-demo-desks", "043e-studio-hub-text", "015b-studio-email-brand", "037a-studio-site-public", "031a-studio-dm-text", "035a-studio-charter", "034a-studio-site-forms", "023a-studio-sales-text", "043f-studio-command-text"];
+// v358 (58b8b13) 043f also holds the definitions of Studio's own Command tools (STUDIO_COMMAND_TOOLS: growth_pack,
+// outreach_plan, fix_demo_photos, browser_task(_status), clients_overview, update_client/update_offer, the offers page).
 // v357 (58b8b12) 043f Studio's own rules inside Command's AI instructions (Ty Brazel's chief AI, Studio's GHL workflows,
 // outreach, hunts, demo links, Studio's billing desk, the offers page, Ty's Mac) left: 043 uses CMD_TEXT_SHARED instead.
 // v328 (58b1) 010 leak left once its shared helpers moved to 009b-shared-helpers.

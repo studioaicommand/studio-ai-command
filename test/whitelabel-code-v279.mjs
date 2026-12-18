@@ -7,7 +7,7 @@ const C = fs.readFileSync(path.join(ROOT, "worker-client.mjs"), "utf8");
 const fails = []; const count = (s) => C.split(s).length - 1;
 const ZERO = ["zen-academy", "Tom Cronin", "studioflowandsystems.com.au", "Studio Flow's senior", "salon call list"];
 for (const s of ZERO) if (count(s) > 0) fails.push("client build still contains \"" + s + "\" (" + count(s) + ")");
-const MAX = { "Ty Brazel": 3, "Growth Pack": 21, "Leak Report": 2, "Lost Revenue": 0, "ty@": 0, "Moonmane": 1, "Karinya": 1, "Playball": 2, "LeakStop": 0, "Pure Life Force": 0, "sf-au-manual": 3 };
+const MAX = { "Ty Brazel": 3, "Growth Pack": 19, "Leak Report": 2, "Lost Revenue": 0, "ty@": 0, "Moonmane": 1, "Karinya": 1, "Playball": 2, "LeakStop": 0, "Pure Life Force": 0, "sf-au-manual": 3 };
 for (const [s, n] of Object.entries(MAX)) if (count(s) > n) fails.push("client build has more \"" + s + "\" than before (" + count(s) + " > " + n + ")");
 for (const m of ["048-team-rankings", "052-nosite", "057-subcare", "060-studio-build", "064-outreach-fix", "071-lost-revenue", "065-command-showcases", "010-team-leak", "032-team-acquisition", "029-team-hunt", "023-team-website-demos", "022-team-website-demo-render", "026-team-demo", "030-team-campaign", "006b-studio-business", "043d-studio-release-notes", "044b-studio-site-assistant", "044c-studio-sales-test", "044a-studio-demo-desks", "043e-studio-hub-text", "015b-studio-email-brand", "037a-studio-site-public", "031a-studio-dm-text", "035a-studio-charter", "034a-studio-site-forms", "023a-studio-sales-text", "043f-studio-command-text"])
   if (!C.includes("// " + m + ": Studio Flow's own module, not part of a client's Command.")) fails.push("Studio module " + m + " is still inside the client build");
