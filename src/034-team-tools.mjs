@@ -2947,6 +2947,23 @@ async function tagOptInCheck(env, params) {
   params.opt_out_removed = opt;
   return null;
 }
+// v367 (red team R37) a card that reaches one customer names the real GoHighLevel contact it goes to: the name and
+// email (or the end of the phone number) are read from GoHighLevel, never taken from the AI's contact_name
+var R37_TYPES = new Set(["ghl_email", "ghl_sms", "ghl_appointment_book"]);
+async function cardRecipient(env, id, type) {
+  const cid = String(id || "").trim();
+  if (!cid || /[\/?#]/.test(cid)) return null;
+  const d = await req(env, "GET", "/contacts/" + encodeURIComponent(cid)).catch(() => null);
+  const c = d && (d.contact || null);
+  if (!c || (c.id && String(c.id) !== cid)) return null;
+  const clean = (v) => String(v || "").replace(/[\r\n<>]+/g, " ").replace(/\s+/g, " ").trim();
+  const name = clean([c.firstName, c.lastName].filter(Boolean).join(" ")) || clean(c.contactName || c.name) || clean(c.companyName) || "this customer";
+  const email = clean(c.email).toLowerCase();
+  const digits = String(c.phone || "").replace(/\D/g, "");
+  const phone = digits.length >= 3 ? "phone ending " + digits.slice(-3) : "";
+  const to = type === "ghl_sms" ? phone || email : email || phone;
+  return { name: name.slice(0, 100), to: (to || "no email or phone on file").slice(0, 120) };
+}
 function actionTitle(type, p) {
   const who = p.contact_name || p.customer_name || p.customer_email || p.opportunity_name || "";
   switch (type) {
@@ -3038,6 +3055,13 @@ async function runTool(name, input, ctx) {
       try { plan270 = await gcPlan(env, params.changes); } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 300) }; }
       for (const k of Object.keys(params)) delete params[k];
       Object.assign(params, { summary: String(input.summary || "GoHighLevel change").slice(0, 160), ops: plan270.ops, preview: plan270.lines.slice(0, 40).join("\n"), note: plan270.lines.join("\n").slice(0, 3500) });
+    }
+    if (R37_TYPES.has(type)) {
+      const who367 = await cardRecipient(env, params.contact_id, type);
+      if (!who367) return { ok: false, not_queued: true, error: "Couldn't read that contact from GoHighLevel just now, so nothing was saved. Find the contact again (ghl_search_contacts) and propose it with their contact id." };
+      params.contact_id = String(params.contact_id).trim();
+      params.contact_name = who367.name;
+      params.contact_to = who367.to;
     }
     if (type === "business_update" && !(await planHas(env, "biz_updates"))) return { ok: false, error: planNeedMsg("biz_updates") + " Tell the owner that, plainly; nothing was saved." }; // v267
     // v255 appointment cards show times in the client's own time zone (the zone is kept on the card, never taken

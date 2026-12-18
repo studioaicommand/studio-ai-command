@@ -27,6 +27,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
   if (u.includes("services.leadconnectorhq.com")) {
     const who = /loc-syd/.test(u + JSON.stringify(body || {})) || init.headers?.Authorization === "Bearer fake-ghl-syd" ? "syd" : "studio";
     const p = u.replace("https://services.leadconnectorhq.com", ""); ghl[who].push(m + " " + decodeURIComponent(p) + (body ? " " + JSON.stringify(body) : ""));
+    if (/^\/contacts\/c1(\?|$)/.test(p) && m === "GET") return Response.json({ contact: { id: "c1", firstName: "Mia", lastName: "Chen", email: "mia@example.com" } }); // v367: cards read the real contact
     if (p.startsWith("/calendars/?")) return Response.json({ calendars: [{ id: "cal1", name: "Classes", slotDuration: 60, slotDurationUnit: "mins" }] });
     if (p.startsWith("/calendars/cal1/free-slots")) return Response.json({ "2026-12-17": { slots: [SLOT] } });
     if (p.startsWith("/calendars/events/appointments") && m === "POST") return Response.json({ id: "ap1" });

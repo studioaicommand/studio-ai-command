@@ -224,6 +224,7 @@ async function askTy(env, action, { urgent = false, settings = null } = {}) {
   action = await qaAttach(env, action).catch(() => action);
   const p = action.params || {};
   const lines = [`${urgent ? "\u{1F525} " : ""}<b>${esc2(action.title)}</b>`];
+  if (p.contact_to && p.contact_name) lines.push(`To: <b>${esc2(p.contact_name)}</b> (${esc2(p.contact_to)})`); // v367 (R37) who it really goes to
   if (action.reason) lines.push(esc2(action.reason).slice(0, 500));
   const body = p.body || p.message || p.note || p.details;
   if (body) lines.push(`<i>${esc2(String(body).slice(0, 700))}</i>`);

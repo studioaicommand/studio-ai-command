@@ -149,15 +149,17 @@ async function confirmCode(env, id, hourOffset = 0) {
 var pendingQuery = "status=eq.pending&order=created_at.asc&limit=40&select=id,department,type,title,reason,params,created_at";
 function preview(a) {
   const p = a.params || {};
-  if (a.type === "ghl_email") return `Email to ${p.contact_name || "contact"}. Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
+  const to367 = p.contact_to ? ` (${p.contact_to})` : "";
+  if (a.type === "ghl_email") return `Email to ${p.contact_name || "contact"}${to367}. Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
   if (a.type === "campaign_enrol") return `Enrol ${p.business_name} (${p.email}) in the GHL outreach campaign. Email 01 subject: ${p.subject}. ${String(p.body || "").slice(0, 500)}`;
   if (a.type === "outreach_email") return `Cold email to ${p.business_name} (${p.email}). Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
-  if (a.type === "ghl_sms") return `SMS to ${p.contact_name || "contact"}: ${String(p.message || "").slice(0, 400)}`;
+  if (a.type === "ghl_sms") return `SMS to ${p.contact_name || "contact"}${to367}: ${String(p.message || "").slice(0, 400)}`;
   if (a.type === "stripe_draft_invoice") return `Draft invoice for ${p.customer_name || p.customer_email}: ${(p.lines || []).map((l) => `${l.description} ${money2(l.amount_aud)}`).join(", ")}`;
   if (a.type === "ghl_appointment_cancel") return `Cancel the appointment${p.contact_name ? " with " + p.contact_name : ""}${p.when ? " on " + p.when : ""}. GHL may email them about it.`;
   if (a.type === "ghl_appointment_move") return `Move the appointment${p.contact_name ? " with " + p.contact_name : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start, p.biz_tz)}.`;
   if (a.type === "ghl_contact_archive") return `Clear ${p.contact_name || "this contact"} out of the pipeline: tag archived${p.is_test ? " and test-contact" : ""}, mark open deals abandoned. Nothing is deleted.`;
   if (a.type === "ghl_contact_delete") return `PERMANENTLY delete ${p.contact_name || "this contact"}${p.contact_email ? " (" + p.contact_email + ")" : ""} from GHL, with its history. This can't be undone.`;
+  if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;
   if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + String(p.details).slice(0, 300) : ""}`;
   return a.title;
 }

@@ -26,6 +26,7 @@ globalThis.fetch = async (u, init = {}) => {
     const p = u.replace("https://services.leadconnectorhq.com", ""); ghl.push(m + " " + p.split("?")[0] + (body ? " " + JSON.stringify(body) : ""));
     if (p.startsWith("/contacts/upsert")) return Response.json({ new: !/sam@/.test(body.email || ""), contact: { id: "c1" } });
     if (p.startsWith("/contacts/search")) return Response.json({ contacts: [], total: p.includes("booked-by-phone-ai") || JSON.stringify(body || {}).includes("booked-by-phone-ai") ? 1 : JSON.stringify(body || {}).includes("outreach-booked") ? 3 : 0 });
+    if (/^\/contacts\/c1$/.test(p.split("?")[0]) && m === "GET") return Response.json({ contact: { id: "c1", firstName: "Mia", lastName: "Chen", email: "mia@chenphysio.com.au" } }); // v367: cards read the real contact
     if (/^\/contacts\/c9$/.test(p.split("?")[0])) return Response.json({ contact: { id: "c9", firstName: "Sam", lastName: "Ng", companyName: "Harbour Physio" } });
     if (/^\/contacts\/c8$/.test(p.split("?")[0])) return Response.json({ contact: { id: "c8", firstName: "Jo", companyName: "Bright Dental" } });
     if (p.startsWith("/calendars/?")) return Response.json({ calendars: [{ id: "cal1", name: "Free 30-min call", slotDuration: 30, slotDurationUnit: "mins" }] });
