@@ -2,6 +2,16 @@
 var CLIENT_DAILY_LIMIT = 800;
 var CHAT_PER_IP_MINUTE = 12; // v307 (red team R6b) website chats one visitor address can send in a minute
 var SESSION_LIMIT = 40;
+// v368 (QA Q6) the time stamp in a website chat's count row key. Two chats made in the same millisecond used to be ordered
+// only by their random tails, so a chat could be keyed before one that was saved earlier and miss it in its count (13 AI
+// calls for a limit of 12 on GitHub's runner). The stamp never goes back and carries a running number after the time, so
+// within one Command keys sort in the order the chats were made, which is the order their rows are saved.
+var CHAT_STAMP = { t: 0, n: 0 };
+var chatStamp = () => {
+  const t = Math.max(Date.now(), CHAT_STAMP.t);
+  CHAT_STAMP.n = t === CHAT_STAMP.t ? CHAT_STAMP.n + 1 : 0; CHAT_STAMP.t = t;
+  return { t, key: String(t).padStart(15, "0") + ":" + String(CHAT_STAMP.n).padStart(6, "0") };
+};
 // v314 (red team R28) the visitor "address" the per-minute chat limit counts by. IPv6 counts by its /64 (the first 4 groups,
 // after expanding ::, lower case), because every home connection or cheap server gets a whole /64 and could otherwise rotate
 // addresses for an unlimited count. IPv4, and IPv4 written as IPv6 (::ffff:a.b.c.d), counts by the whole IPv4 address as
@@ -181,8 +191,8 @@ async function chat(request, env, url, c, ctx) {
     try {
       const h307 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cid307 + "|" + ip307)))].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
       ipPre307 = "wchat:ip-" + cid307 + ":" + day + ":" + h307 + ":";
-      ipT307 = Date.now();
-      mine307 = ipPre307 + String(ipT307).padStart(15, "0") + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      const st307 = chatStamp(); ipT307 = st307.t; // v368 ordered stamp
+      mine307 = ipPre307 + st307.key + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
       await call(env, "POST", "team_settings", [{ key: mine307, value: { at: ipT307 } }], "return=minimal");
       const rows307 = await select(env, "team_settings", "select=key&key=like." + ipPre307 + "*&key=gte." + ipPre307 + String(ipT307 - 6e4).padStart(15, "0") + "&key=lte." + mine307 + "&limit=" + (CHAT_PER_IP_MINUTE + 1));
       n307 = Array.isArray(rows307) ? rows307.length : null;
@@ -205,8 +215,9 @@ async function chat(request, env, url, c, ctx) {
   const cid292 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), wk292 = "wchat:" + cid292 + ":" + day + ":";
   let n292 = null;
   try {
-    const mine292 = wk292 + String(Date.now()).padStart(15, "0") + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
-    await call(env, "POST", "team_settings", [{ key: mine292, value: { at: Date.now() } }], "return=minimal");
+    const st292 = chatStamp(); // v368 ordered stamp
+    const mine292 = wk292 + st292.key + ":" + [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await call(env, "POST", "team_settings", [{ key: mine292, value: { at: st292.t } }], "return=minimal");
     const rows292 = await select(env, "team_settings", "select=key&key=like." + wk292 + "*&key=lte." + mine292 + "&limit=" + (CLIENT_DAILY_LIMIT + 1));
     n292 = Array.isArray(rows292) ? rows292.length : null;
   } catch {
@@ -231,7 +242,12 @@ async function chat(request, env, url, c, ctx) {
     });
     else await insert(env, "client_conversations", [{ ...row, started_at: now() }]).catch(() => {
     });
-    await update(env, "agent_clients", `id=eq.${c.id}`, { day, day_count: Math.max(used + 1, n292 || 0), last_chat_at: now() }).catch(() => {
+    // v368 (QA Q6) the shown day count only goes up within a day: each answered chat writes its own place in the day, and
+    // those writes can land in any order, so a later write of a lower place used to win (697 shown after 800 chats). The
+    // count is written only where it is lower, or where the saved day is an earlier one (the first chat of a new day).
+    const dc368 = Math.max(used + 1, n292 || 0), seen368 = { day, day_count: dc368, last_chat_at: now() };
+    const up368 = await update(env, "agent_clients", `id=eq.${c.id}&day=eq.${day}&day_count=lt.${dc368}`, seen368).catch(() => null);
+    if (Array.isArray(up368) && !up368.length && c.day !== day) await update(env, "agent_clients", `id=eq.${c.id}&day=${c.day ? "neq." + day : "is.null"}`, seen368).catch(() => {
     });
     if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:" + cid292 + ":*&key=lt." + wk292).catch(() => {
     }); // v292 the first chat of a day clears earlier days' count rows
