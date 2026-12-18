@@ -767,20 +767,34 @@ var cmdCodesKey = (person, conv) => {
   const c = conv ? String(conv).replace(/[^a-z0-9_-]/gi, "").slice(0, 48) : "";
   return "wsdcc:pending" + (person && /^[a-z0-9_-]{1,40}$/i.test(String(person)) ? ":" + person : "") + (c ? "@" + c : "");
 };
-async function cmdCodesStart(env, message, person, conv) {
+// v370 (red team R38) a "no" counts even if the database drops the delete while it's handled. The record is stamped with the reply
+// that showed its read-backs (rh), and a code is accepted only when the conversation's last reply (the history the app or Telegram
+// sends) is that very reply, so a later yes never reads codes from before a "no". If the delete fails, the record is overwritten
+// empty instead (a second, different write), and that turn's yes still counts for nothing.
+var cmdReplyHash = async (t) => (await sha("cmdreply|" + cmdNorm(t).slice(0, 1000))).slice(0, 24);
+function cmdLastReply(history) {
+  for (let i = (Array.isArray(history) ? history.length : 0) - 1; i >= 0; i--) { const m = history[i]; if (m && m.role === "assistant" && typeof m.content === "string") return m.content; }
+  return null;
+}
+async function cmdCodesStart(env, message, person, conv, history) {
   const key = cmdCodesKey(person, conv);
   const rows = await select(env, "team_settings", "select=key,value&key=eq." + key + "&limit=1").catch(() => null);
   if (!Array.isArray(rows)) return { ok: false, key, accepted: new Set(), handed: new Map() };
   const prev = Array.isArray(rows[0]?.value?.codes) ? rows[0].value.codes.filter((h) => typeof h === "string").slice(-20) : [];
-  const yes = cmdPlainYes(message);
+  const rh = typeof rows[0]?.value?.rh === "string" ? rows[0].value.rh : "";
+  const last = cmdLastReply(history);
+  const stale = !!(prev.length && rh && last != null && await cmdReplyHash(last) !== rh); // v370 (R38) another reply came after the read-back
+  const yes = cmdPlainYes(message) && !stale;
   const st = { ok: true, key, accepted: new Set(yes ? prev : []), handed: new Map() };
-  if (prev.length) st.ok = await cmdCodesSave(env, key, []); // every message uses up or cancels what was waiting, straight away
-  if (!st.ok) st.accepted = new Set();
+  if (prev.length) { // every message uses up or cancels what was waiting, straight away
+    const gone = await cmdCodesSave(env, key, []);
+    if (!gone) { st.accepted = new Set(); st.ok = await cmdCodesSave(env, key, [], { force: true }); } // v370 (R38) overwrite it empty instead
+  }
   return st;
 }
-async function cmdCodesSave(env, key, codes) {
-  if (!codes.length && /@/.test(key)) return !!await remove(env, "team_settings", "key=eq." + enc(key)).then(() => true).catch(() => false);
-  const ok = !!await upsert(env, "team_settings", [{ key: key || "wsdcc:pending", value: { codes: codes.slice(-20), at: Date.now() }, updated_at: new Date().toISOString() }], "key").then(() => true).catch(() => false);
+async function cmdCodesSave(env, key, codes, extra = {}) {
+  if (!codes.length && /@/.test(key) && !extra.force) return !!await remove(env, "team_settings", "key=eq." + enc(key)).then(() => true).catch(() => false);
+  const ok = !!await upsert(env, "team_settings", [{ key: key || "wsdcc:pending", value: { codes: codes.slice(-20), at: Date.now(), ...(extra.rh ? { rh: extra.rh } : {}) }, updated_at: new Date().toISOString() }], "key").then(() => true).catch(() => false);
   if (ok && codes.length && Math.random() < 0.2) await remove(env, "team_settings", "key=like.wsdcc:pending*@*&updated_at=lt." + new Date(Date.now() - 6 * 36e5).toISOString()).catch(() => null); // old conversations
   return ok;
 }
@@ -792,7 +806,7 @@ async function cmdCodesFinish(env, st, reply) {
   let out = reply;
   if (add.length === 1) out += "\n\nWaiting for your yes. This is exactly what would happen:\n" + add[0] + "\n\nShall I go ahead? Reply yes, or tell me to leave it.";
   else if (add.length) out += "\n\nWaiting for your yes. This is exactly what would happen:\n" + add.map((rb, i) => i + 1 + ". " + rb).join("\n") + "\n\nShall I go ahead with all " + add.length + "? Reply yes, or tell me which to leave.";
-  if (waiting.length && st.ok) st.ok = await cmdCodesSave(env, st.key, [...st.handed.keys()]);
+  if (waiting.length && st.ok) st.ok = await cmdCodesSave(env, st.key, [...st.handed.keys()], { rh: await cmdReplyHash(out) }); // v370 (R38) stamped with the reply that shows them
   return out;
 }
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null, conv = null }) {
@@ -821,7 +835,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
   const used = [], displays = [], evidence = [];
   let checked = false;
   const fresh337 = new Set(); // v337 (R32)
-  const codes346 = scheduled ? null : await cmdCodesStart(env, yesText != null ? yesText : message, person, conv); // v346 (R33), v355 (R36), v356 (R35)
+  const codes346 = scheduled ? null : await cmdCodesStart(env, yesText != null ? yesText : message, person, conv, history); // v346 (R33), v355 (R36), v356 (R35), v370 (R38)
   for (let round2 = 0; round2 < 16; round2++) {
     const reqBody = { model: env.TEAM_MODEL || "claude-sonnet-5-5", max_tokens: 4000, system, tools, messages: cmdCacheTail(messages) };
     const send = (b) => fetch("https://api.anthropic.com/v1/messages", {
