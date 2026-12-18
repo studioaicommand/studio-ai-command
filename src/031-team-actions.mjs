@@ -27,8 +27,11 @@ async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);
   switch (type) {
-    case "mac_task":
-      return macApprove(env, p);
+    case "mac_task": { // v362 (58b8b17) 059-mac is a stub on a client copy: its answer is a failure, never a done card
+      const r = await macApprove(env, p);
+      if (r && r.ok === false) throw new Error(r.error || "Not part of this Command.");
+      return r;
+    }
     case "rerun_job": { // v311 (BLOCKER 59a3) an approved "Run again" card from the Claude link runs that one hourly job now
       if (typeof cronRerun !== "function") throw new Error("Running a job again isn't part of this Command.");
       const r = await cronRerun(env, String(p.job || ""));
