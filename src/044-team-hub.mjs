@@ -1186,7 +1186,7 @@ async function releaseAnnounce(env, { force = false } = {}) {
   const inst = await instGet(env).catch(() => null);
   const client = !!(inst && inst.custom);
   // v287 (R10) a client copy never learns or hears notes written about Studio's own machine (its outreach, DM Desk, client copies, Ty)
-  const studioish287 = (n) => /\bTy\b|Brazel|Studio Flow|client cop(y|ies)|DM Desk|TikTok|Command Link|Growth\s?Pack|Leak\s?Report|Lost\s?Revenue|prospect/i.test(JSON.stringify(n, (k, v) => (v instanceof RegExp ? String(v) : v)));
+  const studioish287 = (n) => { const j = JSON.stringify(n, (k, v) => (v instanceof RegExp ? String(v) : v)), sur = String(STUDIO_OWNER_NAME || "").split(" ").pop().toLowerCase(); return /\bTy\b|Studio Flow|client cop(y|ies)|DM Desk|TikTok|Command Link|Growth\s?Pack|Leak\s?Report|Lost\s?Revenue|prospect/i.test(j) || (sur.length > 2 && j.toLowerCase().includes(sur)); }; // v371 (58c) the surname comes from 045a, never spelled in shared code
   const todo = RELEASE_NOTES.filter((n) => !done.has(n.v) && !((n.studio_only || studioish287(n)) && client));
   if (!todo.length) return { ok: true, taught: 0, note: "Every agent already knows the latest updates." };
   BRAIN_CACHE = { at: 0, rules: null };
