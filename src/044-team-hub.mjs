@@ -213,6 +213,7 @@ async function teamJobList(e, event) {
     ["Monthly invoices", k(() => moneyMonthly(e))],
     ["Review desk", k(() => reviewDesk(e))],
     ["Win-back", k(() => wbHourly(e))],
+    ["Upgrade numbers", () => (typeof upgLapsedTick === "function" ? upgLapsedTick(e) : CRON_NOT_DUE)], // v376 (SHOULD 57c)
     ["Phone calls", () => phoneSync(e)],
     ["Demo follow-ups", out(() => runDemoFollowups(e))],
     ["Reply watch", out(aiAny(() => checkReplies(e, runAgent)))],
@@ -1017,7 +1018,10 @@ async function inboxHandle(env, body) {
   // v219 a missed call or voicemail on the business's own phone line becomes a call-back card (or a text back) in the
   // owner's approvals on a client copy, with the voicemail transcript when GoHighLevel has one. Never sent by itself.
   if (!channel && /CALL|VOICEMAIL|^call$|^voicemail$/i.test(String(inbound.messageType || payloadMsg.type || '')) && typeof phoneFollowup === 'function') {
-    if (!(await planHas(env, 'missed_calls'))) return { skipped: 'missed-call follow-up is part of the Growth plan' }; // v267
+    if (!(await planHas(env, 'missed_calls'))) { // v267; v376 (SHOULD 57c) counted for the Upgrades card
+      if (typeof upgNoteMissedCall === 'function') await upgNoteMissedCall(env, inbound).catch(() => false);
+      return { skipped: 'missed-call follow-up is part of the Growth plan' };
+    }
     const c = await getContact(env, contactId).then((x) => x.contact || x).catch(() => null);
     const meta = inbound.meta || {}, call = meta.call || {};
     const vm = inboxTxt(call.transcription || call.transcript || meta.transcription || (/voicemail/i.test(String(inbound.messageType)) ? inbound.body : ''), 2500);

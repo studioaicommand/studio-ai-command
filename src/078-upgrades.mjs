@@ -71,7 +71,10 @@ async function upgradesRoute(p, m, body, env, request) {
   if (p === "/upgrades" && m === "GET") {
     const w = await upgWaiting(env);
     const asked = new Map(w.asks.map((a) => [a.item, a.at]));
-    return J({ ok: true, plan, plan_label: PLAN_LABEL[plan], addons, everything: offer.everything, asks_readable: w.ok, items: offer.items.map((x) => ({ ...x, asked_at: asked.get(x.id) || null })), note: "Nothing switches on or is charged by itself. Studio Flow sets it up with you." });
+    // v376 (SHOULD 57c) the client's own numbers on the cards they bear on
+    const nums = await upgNumbers(env, plan, addons).catch(() => ({}));
+    const has = (f) => PLAN_RANK[plan] >= PLAN_RANK[PLAN_FEATURES[f]] || addons.includes(f);
+    return J({ ok: true, plan, plan_label: PLAN_LABEL[plan], addons, everything: offer.everything, asks_readable: w.ok, items: offer.items.map((x) => ({ ...x, asked_at: asked.get(x.id) || null, numbers: upgNumbersFor(x, nums, has) })), note: "Nothing switches on or is charged by itself. Studio Flow sets it up with you." });
   }
   if (p === "/upgrades/ask" && m === "POST") {
     const id = String(body && body.id || "");
@@ -109,4 +112,104 @@ async function fleetUpgradeWatch(env, items, statuses) {
   const cut = Date.now() - 120 * 864e5;
   for (const [k, v] of Object.entries(ids)) if (Date.parse(v) < cut) { delete ids[k]; changed = true; }
   if (changed) await secPut(env, "fleet_upgrade_asks_seen", { ids });
+}
+// v376 (SHOULD 57c) the client's own numbers on its Upgrades cards, where Command has them:
+// - Missed-call follow-up: each call to the business that nobody answered (a voicemail counts, an answered call
+//   doesn't), as the inbox webhook or hourly sweep sees it on a client copy whose plan doesn't follow them up yet.
+//   One record per call id, so the same call seen twice counts once; a failed read writes nothing, so a count is
+//   never wiped. Shown as "Since <date>" until 30 days have been counted, then "Last 30 days".
+// - Win back past customers: once a week the hourly run reads the client's own GoHighLevel calendars (the same
+//   read win-back uses) and counts customers whose last visit was 3 to 12 months ago with nothing booked. A failed
+//   read keeps the last count and waits 6 hours before trying again.
+// Nothing is counted on Studio's own Command, or for a feature the client already has. Numbers only show above zero.
+var UPG_MC_KEY = "upgrade_missed_calls";
+var UPG_LAPSED_KEY = "upgrade_lapsed";
+var UPG_MC_DAYS = 30;
+async function upgNoteMissedCall(env, inbound) {
+  const id = String((inbound && inbound.id) || "");
+  if (!id || id.length > 120) return false;
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return false;
+  if (String(inbound.direction || "inbound").toLowerCase() !== "inbound") return false;
+  const meta = inbound.meta || {}, call = meta.call || {};
+  const vm = String(call.transcription || call.transcript || meta.transcription || "").trim() || (/voicemail/i.test(String(inbound.messageType || "")) ? String(inbound.body || "").trim() : "");
+  const status = String(call.status || inbound.status || "").toLowerCase();
+  if (/completed|answered/.test(status) && !vm) return false;
+  const now = Date.now();
+  let t = Date.parse(inbound.dateAdded || "");
+  if (isNaN(t) || t > now) t = now;
+  if (now - t > UPG_MC_DAYS * 864e5) return false;
+  const r = await secGetStrict(env, UPG_MC_KEY);
+  if (!r.ok) return false;
+  const v = r.value && typeof r.value === "object" ? r.value : {};
+  const calls = v.calls && typeof v.calls === "object" ? { ...v.calls } : {};
+  if (calls[id]) return false;
+  calls[id] = new Date(t).toISOString();
+  const cut = now - (UPG_MC_DAYS + 1) * 864e5;
+  const kept = Object.entries(calls).filter(([, at]) => Date.parse(at) >= cut).sort((a, b) => Date.parse(a[1]) - Date.parse(b[1])).slice(-400);
+  const s = Date.parse(v.since);
+  return clPut(env, { since: new Date(isNaN(s) ? t : Math.min(s, t)).toISOString(), calls: Object.fromEntries(kept) }, UPG_MC_KEY);
+}
+function upgDayStr(ms, tz) {
+  try { return new Date(ms).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: tz || "Australia/Brisbane" }); } catch { return new Date(ms).toLocaleDateString("en-AU", { day: "numeric", month: "short" }); }
+}
+function upgMissedNumber(v, tz, now = Date.now()) {
+  if (!v || !v.calls || typeof v.calls !== "object") return null;
+  const since = Date.parse(v.since);
+  if (isNaN(since)) return null;
+  const cut = now - UPG_MC_DAYS * 864e5;
+  const n = Object.values(v.calls).filter((at) => { const t = Date.parse(at); return t >= cut && t <= now + 6e4; }).length;
+  if (!n) return null;
+  const what = n === 1 ? "1 call to your business wasn't answered" : n + " calls to your business weren't answered";
+  return { text: (since <= cut ? "Last 30 days: " : "Since " + upgDayStr(Math.max(since, cut), tz) + ": ") + what + ".", count: n };
+}
+function upgLapsedNumber(v, who) {
+  const n = v && Number.isInteger(v.count) ? v.count : 0;
+  if (!(n > 0) || isNaN(Date.parse(v.at))) return null;
+  const many = String(who || "customers").trim() || "customers", one = many.replace(/s$/, "");
+  return { text: "From your calendar: " + (n === 1 ? "1 past " + one + " hasn't" : n + " past " + many + " haven't") + " been back in 3 months or more and " + (n === 1 ? "has" : "have") + " nothing booked.", count: n, at: v.at };
+}
+// Which of the client's own numbers go on each card: an add-on its own, a plan every one it would switch on.
+async function upgNumbers(env, plan, addons) {
+  const has = (f) => PLAN_RANK[plan] >= PLAN_RANK[PLAN_FEATURES[f]] || addons.includes(f);
+  const out = {};
+  if (has("missed_calls") && has("winback")) return out;
+  const [inst, tz, mc, lp] = await Promise.all([instGet(env).catch(() => ({})), localTz(env).catch(() => "Australia/Brisbane"), has("missed_calls") ? null : secGet(env, UPG_MC_KEY).catch(() => null), has("winback") ? null : secGet(env, UPG_LAPSED_KEY).catch(() => null)]);
+  const tpl = (typeof INDUSTRY_TEMPLATES !== "undefined" && INDUSTRY_TEMPLATES[(inst || {}).template]) || {};
+  const m = mc && upgMissedNumber(mc, tz);
+  if (m) out.missed_calls = m;
+  const l = lp && upgLapsedNumber(lp, tpl.customers);
+  if (l) out.winback = l;
+  return out;
+}
+function upgNumbersFor(x, nums, has) {
+  if (x.kind === "addon") return nums[x.feature] ? [{ text: nums[x.feature].text }] : [];
+  if (x.kind === "plan") return (x.includes || []).filter((f) => !has(f) && nums[f]).map((f) => ({ text: nums[f].text }));
+  return [];
+}
+// The hourly run: the lapsed-customer count, once a week, on a client copy whose plan doesn't win them back yet.
+async function upgLapsedTick(env) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom || !enabled(env)) return CRON_NOT_DUE;
+  if (await planHas(env, "winback")) return CRON_NOT_DUE;
+  const r = await secGetStrict(env, UPG_LAPSED_KEY);
+  if (!r.ok) return CRON_NOT_DUE;
+  const v = r.value && typeof r.value === "object" ? r.value : {};
+  const now = Date.now(), DAY = 864e5;
+  if (Date.parse(v.at || 0) > now - 7 * DAY || Date.parse(v.tried || 0) > now - 6 * 36e5) return CRON_NOT_DUE;
+  let by;
+  try { by = await wbBookings(env, now - 365 * DAY, now + 90 * DAY); }
+  catch (e) {
+    console.error("Upgrade numbers: couldn't read the calendars:", String((e && e.message) || e).slice(0, 160));
+    await clPut(env, { ...v, tried: new Date().toISOString() }, UPG_LAPSED_KEY).catch(() => false);
+    return { ok: true, kept: "couldn't read the calendars just now; kept the last count" };
+  }
+  let count = 0;
+  for (const list of Object.values(by)) {
+    if (list.some((b) => b.st > now)) continue;
+    const lastVisit = Math.max(...list.map((b) => b.st));
+    if (now - lastVisit >= WB_DEFAULTS.days * DAY && now - lastVisit <= 365 * DAY) count++;
+  }
+  if (!(await clPut(env, { count, days: WB_DEFAULTS.days, at: new Date().toISOString() }, UPG_LAPSED_KEY))) return { ok: true, kept: "couldn't save the new count; kept the last one" };
+  return { ok: true, lapsed: count };
 }

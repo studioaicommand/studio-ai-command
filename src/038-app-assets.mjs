@@ -2461,7 +2461,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   function upgCardHtml(x) {
     const tag = x.kind === 'plan' ? 'PLAN' : x.kind === 'addon' ? 'ADD-ON' + (x.part_of ? ' · PART OF ' + String(x.part_of).toUpperCase() : '') : 'EXTRA';
     return '<article class="wf-glass upg-card" data-upg-card="' + esc(x.id) + '"><span class="wf-eyebrow">' + esc(tag) + '</span><h3 style="margin:4px 0">' + esc(x.label) + '</h3>' +
-      (x.why ? '<p class="sm">' + esc(x.why) + '</p>' : '') + (x.price ? '<p class="mu sm"><b>' + esc(x.price) + '</b></p>' : '') +
+      (x.why ? '<p class="sm">' + esc(x.why) + '</p>' : '') + (x.numbers || []).map((n) => '<p class="sm upg-num" data-upg-num><b>' + esc(n.text) + '</b></p>').join('') + (x.price ? '<p class="mu sm"><b>' + esc(x.price) + '</b></p>' : '') +
       '<div class="acts" data-upg-slot="' + esc(x.id) + '">' + upgBtnHtml(x) + '</div></article>';
   }
   function upgScreenHtml(d) {
