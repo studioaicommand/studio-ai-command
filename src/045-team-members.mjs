@@ -158,6 +158,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/cloud-browser(\/|$)/.test(team)) return false;
   // v160 client sub-account tokens and health: owner only
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
+  // v374 (SHOULD 57a) the plan's upgrades, and asking Studio Flow for one, are the owner's alone
+  if (team != null && /^\/upgrades(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;
@@ -700,7 +702,7 @@ var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|ou
 // team routes on this allow-list. Anything else (Studio's own sales, outreach, demos, fleet and finance tools, and any
 // route added later and not yet classified) is "not part of this Command". test/whitelabel-routes-v278.mjs fails if a
 // route exists in src/ that is on neither list, so nothing new can reach a client by default.
-var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
+var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "upgrades", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
 var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "cloud-browser", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
@@ -917,6 +919,8 @@ async function fleetGate(request, env, ctx) {
     const prevTier = (await secGet(env, "plan_tier").catch(() => null)) || {};
     const addons267 = Array.isArray(b.addons) ? [...new Set(b.addons.map(String).filter((f) => SF_PLAN_ADDONS.includes(f)))] : Array.isArray(prevTier.addons) ? prevTier.addons : [];
     await secPut(env, "plan_tier", { ...prevTier, tier: tier267, addons: addons267, at: new Date().toISOString() });
+    // v374 (SHOULD 57a) the owner's asks this plan now answers are no longer waiting
+    await upgSettle(env).catch(() => {});
     await secLog(env, { actor: "Studio Flow", action: "plan_changed", summary: `Plan set to ${SF_PLAN_LABEL[tier267]}` + (addons267.length ? " with add-ons: " + addons267.join(", ") : "") });
     return secJson({ ok: true, tier: tier267, addons: addons267 });
   }

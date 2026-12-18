@@ -23,7 +23,9 @@ async function fleetInfo(env) {
   // v199 the AI provider refused for credit or spend limit in the last 3 hours (Studio's Anthropic account: Ty must top it up)
   const abs199 = (await select(env, "team_settings", "key=eq.ai_budget_status&select=value&limit=1").catch(() => []))?.[0]?.value || {};
   health.ai_credit_out = !!(abs199.capped_at && Date.now() - Date.parse(abs199.capped_at) < 3 * 36e5);
-  return { ok: true, version: APP.v, setup, value, health, owner_first: inst229.owner_first || String(inst229.owner_name || "").split(" ")[0] || null, industry: inst229.industry || null, trial: trial && trial.status !== "none" ? { status: trial.status, end: trial.end, days_left: trial.days_left, offer: trial.offer, convert_url: trial.convert_url, converted_at: trial.converted_at } : null, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
+  // v374 (SHOULD 57a) the owner's waiting "Ask Studio Flow to switch this on" asks (fixed upgrade ids, no free text)
+  const upgrade_asks = inst229.custom ? (await upgWaiting(env).catch(() => ({ asks: [] }))).asks : [];
+  return { ok: true, version: APP.v, setup, value, health, upgrade_asks, owner_first: inst229.owner_first || String(inst229.owner_name || "").split(" ")[0] || null, industry: inst229.industry || null, trial: trial && trial.status !== "none" ? { status: trial.status, end: trial.end, days_left: trial.days_left, offer: trial.offer, convert_url: trial.convert_url, converted_at: trial.converted_at } : null, fair_use_aud: fuCap, ai_spend_month_aud: Math.round(usage.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100, approvals_waiting: pending.length, last_activity_at: last[0]?.occurred_at || null, people: M.users.filter((u) => !u.disabled && u.id !== SUPPORT_ID).length, passkeys: M.users.reduce((a, u) => a + (u.id === SUPPORT_ID ? 0 : (u.creds || []).length), 0) };
 }
 async function fleetFairUseWatch(env) {
   const seen = await secGet(env, "fleet_fair_use_alerts").catch(() => null) || {};
@@ -69,6 +71,7 @@ async function fleetFairUseWatch(env) {
   await secPut(env, "fleet_fair_use_alerts", { month, sent, setup: seen.setup || {}, health: seen.health || {}, first_seen: seen.first_seen || {}, miss: seen.miss || {}, checked_at: new Date().toISOString() });
   await fleetTrialWatch(env, items, statuses).catch(() => {});
   await fleetWinsWatch(env, items, statuses).catch(() => {});
+  await fleetUpgradeWatch(env, items, statuses).catch(() => {});
 }
 // v229 Ty (10 Dec): after a client's great month, Studio gets a ready-to-send referral ask and a short case study draft.
 // A great month: the value report says at least $1,500 of value and at least 3x what Command cost them. Once per client
@@ -124,7 +127,7 @@ async function fleetRoute(p, m, body, env, url, seg) {
     const items = await fleetList(env);
     if (p === "/fleet" && m === "GET") {
       const live = await Promise.all(items.map((it) => fleetCall(env, it, "status").catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }))));
-      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: planNorm((live[i].ok && live[i].tier) || it.tier) || "core", addons: (live[i].ok && Array.isArray(live[i].addons) ? live[i].addons : it.addons) || [], hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null, billing: billingPublic(it.billing) })) });
+      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: planNorm((live[i].ok && live[i].tier) || it.tier) || "core", addons: (live[i].ok && Array.isArray(live[i].addons) ? live[i].addons : it.addons) || [], hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null, billing: billingPublic(it.billing), upgrade_asks: live[i].ok ? upgCleanAsks(live[i].upgrade_asks) : [] })) });
     }
     if (p === "/fleet/add" && m === "POST") {
       const c = fleetDecode(body.code);
