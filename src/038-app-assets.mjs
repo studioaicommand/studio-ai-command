@@ -180,6 +180,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   const TITLES = {
     today: ["Today", "Your calls, follow-ups and client setup in one workspace"],
     value: ["Value", "What Command did for you this month, in dollars, against what it costs"],
+    upgrades: ["Upgrades", "What your plan can add, and asking Studio Flow to switch it on"],
     trust: ["Privacy & data", "Your data is yours: see what Command stores, download all of it, and get your privacy policy wording"],
     jobs:["AI jobs","Saved assignments, scheduled work and results"],
     records:["Records","Search conversations, decisions and business history"],
@@ -297,7 +298,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
   async function planOff(f) { const p = await planGet(); return !!(p && p.features && p.features[f] === false); }
   function planLockHtml(f, p) {
     const n = (p && p.needs && p.needs[f]) || {}, ui = PLAN_UI[f] || ['This', 'Growth'], label = n.label || ui[0], plan = n.plan || ui[1];
-    return '<div class="plan-lock" data-nobrand data-plan-lock="' + esc(f) + '"><span class="wf-eyebrow">PART OF ' + esc(plan.toUpperCase()) + '</span><h3 style="margin:4px 0">' + esc(label) + '</h3><p class="mu sm">' + esc(label) + ' is part of the ' + esc(plan) + ' plan' + (p && p.label ? ' (you’re on ' + esc(p.label) + ')' : '') + '. Ask Studio Flow and they can switch it on for you. Nothing else changes.</p></div>';
+    return '<div class="plan-lock" data-nobrand data-plan-lock="' + esc(f) + '"><span class="wf-eyebrow">PART OF ' + esc(plan.toUpperCase()) + '</span><h3 style="margin:4px 0">' + esc(label) + '</h3><p class="mu sm">' + esc(label) + ' is part of the ' + esc(plan) + ' plan' + (p && p.label ? ' (you’re on ' + esc(p.label) + ')' : '') + '. Ask Studio Flow and they can switch it on for you. Nothing else changes.</p><p><a class="btn sm" href="#/upgrades">See what your plan can add</a></p></div>';
   }
   // fills box with the card and returns true when f is off for this client; otherwise leaves box alone and returns false
   async function planLock(box, f) { if (!box || !(await planOff(f))) return false; box.innerHTML = planLockHtml(f, await planGet()); return true; }
@@ -307,9 +308,11 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     INST = b;
     if (b.computed && b.computed.timezone) APP_TZ_V = b.computed.timezone;
     for (const [mod, views] of Object.entries(INST_VIEWS)) if (b.modules && b.modules[mod] === false) views.forEach((v) => INST_OFF.add(v));
-    if (!b.custom) INST_OFF.add('setup');
+    if (!b.custom) { INST_OFF.add('setup'); INST_OFF.add('upgrades'); }
+    // v375 (SHOULD 57b) Settings › Upgrades, on a client's Command only
+    if (b.custom) { const sh = HUBS.find((h) => h[0] === 'settings'); if (sh && !sh[3].some((x) => x[0] === 'upgrades')) sh[3].push(['upgrades', 'Upgrades']); }
     // v278 white-label boundary: a client's Command shows only the screens on this allow-list; any screen added later is Studio-only until it is listed here
-    if (b.custom) { const CV = new Set(['home', 'value', 'trust', 'jobs', 'records', 'offers', 'knowledge', 'performance', 'studio', 'approvals', 'team', 'reports', 'goals', 'connections', 'setup', 'autopilot', 'dms', 'calls', 'copilot', 'finder', 'brand', 'security', 'brain', 'memory', 'systems', 'clients']); Object.keys(TITLES).forEach((k) => { if (!CV.has(k)) INST_OFF.add(k); }); }
+    if (b.custom) { const CV = new Set(['upgrades', 'home', 'value', 'trust', 'jobs', 'records', 'offers', 'knowledge', 'performance', 'studio', 'approvals', 'team', 'reports', 'goals', 'connections', 'setup', 'autopilot', 'dms', 'calls', 'copilot', 'finder', 'brand', 'security', 'brain', 'memory', 'systems', 'clients']); Object.keys(TITLES).forEach((k) => { if (!CV.has(k)) INST_OFF.add(k); }); }
     if (b.custom) { INST_OFF.add('fleet'); INST_OFF.add('money'); INST_OFF.add('rankings'); if (TITLES.performance) TITLES.performance[1] = 'Every agent judged on results: work done, approvals and its weekly scorecard'; TITLES.approvals[1] = 'Replies and changes waiting for your yes. Nothing reaches a customer without it'; /* v275 */ }
     if (INST_OFF.has('today')) { INST_HOME = 'home'; if (!HUBS[0][3].some((x) => x[0] === 'home')) HUBS[0][3].unshift(['home', 'Overview']); }
     for (let hi = HUBS.length - 1; hi >= 0; hi--) { const h = HUBS[hi]; const keep = h[3].filter((s) => !INST_OFF.has(s[0])); if (keep.length) h[3] = keep; else if (hi) { HUBS.splice(hi, 1); const ti = TABS.findIndex((t) => t[0] === h[0]); if (ti >= 0) TABS.splice(ti, 1); document.querySelectorAll('[data-nav="' + h[0] + '"],[data-tab="' + h[0] + '"]').forEach((x) => x.remove()); } }
@@ -1722,7 +1725,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     const card = (x) => {
       const L = x.live || {}, sp = (L.support || {}).status || 'none';
       const support = sp === 'approved' ? '<span class="chip ok">Support access until ' + esc(flWhen(L.support.until)) + '</span>' : sp === 'pending' ? '<span class="chip warn">Waiting for the owner to approve</span>' : '';
-      return '<article class="fl-card" data-id="' + esc(x.id) + '"><div class="fl-top"><div><h3>' + esc(x.business || x.host) + ' <button class="chip v49-tier ' + (x.tier && x.tier !== 'core' ? 'ok' : '') + '" data-fl-tier="' + esc(x.tier || 'core') + '" data-fl-addons="' + esc((x.addons || []).join(',')) + '" title="Change plan and add-ons">' + esc(({ core: 'Core', growth: 'Growth', multi: 'Multi-location' })[x.tier] || 'Core') + ((x.addons || []).length ? ' + ' + (x.addons || []).length + ' add-on' + ((x.addons || []).length > 1 ? 's' : '') : '') + '</button></h3><a class="mu sm" href="' + esc(x.host) + '/command-next" target="_blank" rel="noopener">' + esc(((x.live && x.live.custom_domain) ? x.live.custom_domain + ' (own address)' : x.host.replace(/^https:[/][/]/, ''))) + '</a></div>' +
+      return '<article class="fl-card" data-id="' + esc(x.id) + '"><div class="fl-top"><div><h3>' + esc(x.business || x.host) + ' <button class="chip v49-tier ' + (x.tier && x.tier !== 'core' ? 'ok' : '') + '" data-fl-tier="' + esc(x.tier || 'core') + '" data-fl-addons="' + esc((x.addons || []).join(',')) + '" title="Change plan and add-ons">' + esc(({ core: 'Core', growth: 'Growth', multi: 'Multi-location' })[x.tier] || 'Core') + ((x.addons || []).length ? ' + ' + (x.addons || []).length + ' add-on' + ((x.addons || []).length > 1 ? 's' : '') : '') + '</button></h3><a class="mu sm" href="' + esc(x.host) + '/command-next" target="_blank" rel="noopener">' + esc(((x.live && x.live.custom_domain) ? x.live.custom_domain + ' (own address)' : x.host.replace(/^https:[/][/]/, ''))) + '</a>' + flAsksHtml(x) + '</div>' +
         (x.live ? '<span class="chip ' + (x.up_to_date ? 'ok' : 'warn') + '">' + (x.up_to_date ? 'Up to date' : 'Update available') + '</span>' : '<span class="chip bad">Not reachable</span>') + '</div>' +
         (x.live ? '<div class="fl-stats"><div><span class="mu xs">AI cost this month</span><b>$' + esc((L.ai_spend_month_aud || 0).toFixed(2)) + '</b></div><div><span class="mu xs">Waiting for approval</span><b>' + esc(L.approvals_waiting) + '</b></div><div><span class="mu xs">People</span><b>' + esc(L.people) + '</b></div><div><span class="mu xs">Last active</span><b class="sm">' + esc(flWhen(L.last_activity_at)) + '</b></div></div>' : '<p class="mu sm">' + esc(x.error || '') + '</p>') +
         flMargin(x) +
@@ -2446,6 +2449,62 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   };
   // v150 Privacy & data: what Command stores, one-click export, and privacy policy wording for automated decisions
   const v150save = (r) => { try { const b = new Blob([r.content], { type: (r.mime || 'application/octet-stream') + ';charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = r.filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); } catch (e) { toast('Download failed: ' + e.message, 'bad'); } };
+  // v375 upgrades start (SHOULD 57b) Settings › Upgrades on a client's Command: what its plan can add, in plain words,
+  // one card each, with the owner's "Ask Studio Flow to switch this on" button and its "asked" state. The server
+  // (v374) saves the ask and Studio Flow is told; nothing switches on or is charged from this screen. Kept as
+  // "Studio Flow" (data-nobrand): Studio Flow is the provider the client asks.
+  function upgDay(at) { const t = Date.parse(at); return isNaN(t) ? '' : new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); }
+  function upgBtnHtml(x) {
+    return x.asked_at ? '<button class="btn sm" disabled data-upg-asked="' + esc(x.id) + '">Asked ' + esc(upgDay(x.asked_at)) + ' · Studio Flow will be in touch</button>'
+      : '<button class="btn sm pri" data-upg="' + esc(x.id) + '">Ask Studio Flow to switch this on</button>';
+  }
+  function upgCardHtml(x) {
+    const tag = x.kind === 'plan' ? 'PLAN' : x.kind === 'addon' ? 'ADD-ON' + (x.part_of ? ' · PART OF ' + String(x.part_of).toUpperCase() : '') : 'EXTRA';
+    return '<article class="wf-glass upg-card" data-upg-card="' + esc(x.id) + '"><span class="wf-eyebrow">' + esc(tag) + '</span><h3 style="margin:4px 0">' + esc(x.label) + '</h3>' +
+      (x.why ? '<p class="sm">' + esc(x.why) + '</p>' : '') + (x.price ? '<p class="mu sm"><b>' + esc(x.price) + '</b></p>' : '') +
+      '<div class="acts" data-upg-slot="' + esc(x.id) + '">' + upgBtnHtml(x) + '</div></article>';
+  }
+  function upgScreenHtml(d) {
+    const items = (d && d.items) || [];
+    const head = '<section class="wf-glass wf-intro" data-nobrand><div><span class="wf-eyebrow">YOUR PLAN · ' + esc(String((d && d.plan_label) || 'Core').toUpperCase()) + '</span><h2>' +
+      (d && d.everything ? 'You have everything.' : 'What your Command can add') + '</h2><p class="mu">' +
+      (d && d.everything ? 'Your plan includes every feature. If you want more, these extras are there too.' : 'Each one in plain words. Tap Ask and Studio Flow will talk it through with you.') +
+      ' Nothing switches on or is charged until you have agreed it with them.</p></div></section>';
+    const warn = d && d.asks_readable === false ? '<div class="wf-warning" role="status" data-nobrand><b>Couldn’t check your earlier asks just now</b><p>Anything you already asked for may show the Ask button again. Asking twice is safe: Studio Flow only hears it once.</p></div>' : '';
+    return head + warn + (items.length ? '<div class="upg-grid" data-nobrand style="display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))">' + items.map(upgCardHtml).join('') + '</div>' : '<section class="wf-glass" data-nobrand><p class="mu">There’s nothing to add right now.</p></section>');
+  }
+  // Studio's Client Commands: the owner's waiting asks, next to the plan button that answers them.
+  function flAsksHtml(x) {
+    const a = (x && x.upgrade_asks) || [];
+    if (!a.length) return '';
+    return '<p class="sm fl-asks" data-fl-asks><span class="chip warn">Asked for</span> ' + a.map((q) => esc(q.label) + ' <span class="mu">(' + esc(upgDay(q.at)) + ')</span>').join(', ') + '. <span class="mu">Set it with the plan button; that clears the ask.</span></p>';
+  }
+  async function upgAsk(id) {
+    try { const r = await team('/upgrades/ask', { method: 'POST', body: { id } }); return { ok: true, at: r.asked_at || new Date().toISOString(), message: r.message || 'Sent to Studio Flow.' }; }
+    catch (e) { return { ok: false, message: (e && e.message) || 'Couldn’t send that just now. Try again in a minute.' }; }
+  }
+  // v375 upgrades end
+  VIEWS.upgrades = async (el) => {
+    if (!INST || !INST.custom) { el.innerHTML = '<div class="empty">This Command already has everything.</div>'; return; }
+    el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
+    let d;
+    try { d = await team('/upgrades'); } catch (e) { if (still('upgrades', el)) el.innerHTML = '<div class="empty" data-nobrand>' + esc(e.message) + '</div>'; return; }
+    if (!still('upgrades', el)) return;
+    el.innerHTML = upgScreenHtml(d);
+    el.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-upg]');
+      if (!b || b.disabled) return;
+      const id = b.dataset.upg, old = b.textContent;
+      b.disabled = true; b.textContent = 'Sending…';
+      const r = await upgAsk(id);
+      if (!r.ok) { b.disabled = false; b.textContent = old; toast(r.message, 'bad'); return; }
+      const it = (d.items || []).find((x) => x.id === id) || { id };
+      it.asked_at = r.at;
+      const slot = el.querySelector('[data-upg-slot="' + id.replace(/"/g, '') + '"]');
+      if (slot) slot.innerHTML = upgBtnHtml(it);
+      toast(r.message, 'ok');
+    });
+  };
   VIEWS.trust = async (el) => {
     v142css();
     let d, w; try { [d, w] = await Promise.all([team('/trust'), team('/trust/adm')]); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }

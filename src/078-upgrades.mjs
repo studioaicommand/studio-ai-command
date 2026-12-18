@@ -16,8 +16,11 @@ var UPG_WHY = {
 };
 var UPG_EXTRA = {
   ai_pack: { label: "Extra AI pack", why: "More AI for a busy month, on top of your monthly allowance." },
-  website_care: { label: "Website care", why: "Studio Flow looks after your website for you: updates, speed and fixes." }
+  website_care: { label: "Website care", why: "Studio Flow looks after your website for you: updates, speed and fixes.", price: "From A$149 a month" }
 };
+// v375 (SHOULD 57b) the prices Ty set on 16 Dec: each single add-on is A$197 a month, website care from A$149 a month.
+// Plans and extra AI packs show no price here: Studio Flow talks those through with the owner.
+var UPG_ADDON_PRICE = "A$197 a month";
 // The label for an upgrade id, from this code only (Studio never shows a label a client's copy sent it).
 function upgLabel(id) {
   id = String(id || "");
@@ -33,9 +36,9 @@ function upgOffer(plan, addons) {
   const items = [];
   if (PLAN_RANK[plan] < PLAN_RANK.growth) items.push({ id: "plan:growth", kind: "plan", label: upgLabel("plan:growth"), why: "Everything your team needs to win and keep customers: " + feats("growth").map((f) => PLAN_FEATURE_LABEL[f]).join(", ") + ".", includes: feats("growth") });
   if (PLAN_RANK[plan] < PLAN_RANK.multi) items.push({ id: "plan:multi", kind: "plan", label: upgLabel("plan:multi"), why: "Everything in Growth, plus " + feats("multi").map((f) => PLAN_FEATURE_LABEL[f]).join(", ") + " for a business with more than one site.", includes: [...feats("growth"), ...feats("multi")] });
-  for (const f of Object.keys(PLAN_FEATURES)) if (!has(f)) items.push({ id: "addon:" + f, kind: "addon", feature: f, label: upgLabel("addon:" + f), why: UPG_WHY[f] || "", part_of: PLAN_LABEL[PLAN_FEATURES[f]] });
+  for (const f of Object.keys(PLAN_FEATURES)) if (!has(f)) items.push({ id: "addon:" + f, kind: "addon", feature: f, label: upgLabel("addon:" + f), why: UPG_WHY[f] || "", part_of: PLAN_LABEL[PLAN_FEATURES[f]], price: UPG_ADDON_PRICE });
   const everything = Object.keys(PLAN_FEATURES).every(has);
-  if (everything) for (const k of Object.keys(UPG_EXTRA)) items.push({ id: "extra:" + k, kind: "extra", label: UPG_EXTRA[k].label, why: UPG_EXTRA[k].why });
+  if (everything) for (const k of Object.keys(UPG_EXTRA)) items.push({ id: "extra:" + k, kind: "extra", label: UPG_EXTRA[k].label, why: UPG_EXTRA[k].why, price: UPG_EXTRA[k].price || null });
   return { everything, items };
 }
 function upgCleanAsks(list) {
