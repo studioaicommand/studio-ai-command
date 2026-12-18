@@ -14,6 +14,33 @@ var INDUSTRY_TEMPLATES = {
   other: { label: "Other local business", customers: "customers", services: "enquiries and bookings", wins: ["Answer every enquiry fast, day and night", "Turn enquiries into bookings and sales", "Follow up everyone who didn't book", "Grow 5-star reviews", "Win back past customers"], compliance: ["Never invent prices, availability or guarantees", "Respect do-not-contact requests"], urgent: "a hot enquiry, an unhappy customer, a big opportunity" }
 };
 var INST_SHIFTS_ON = ["morning_briefing", "sales_am", "sales_pm", "weekly_reports", "marketing_review", "finance_check", "client_health", "content_plan", "brand_radar", "authority_content", "email_nurture", "systems_review", "ops_health"];
+// v373 (SHOULD R31b) the prompt a scheduled shift runs with on a client copy. Brand radar, authority content and email
+// marketing were written for Studio (its website, "our public Studio AI page", the free 30-min call, Ty's LinkedIn, "our
+// GHL contacts"), so a client gets its own: its own website from the profile (or a plain "no website saved yet"), the
+// owner's own voice and the client's own booking link. Every other shift keeps v276's name swaps. Studio is never rewritten.
+function instShiftPrompt(shift, ic) {
+  const sp = String(shift?.prompt || "");
+  if (!ic || !ic.custom) return sp;
+  const biz = ic.business_name || "the business", first = ic.owner_first || String(ic.owner_name || "").split(" ")[0] || "the owner";
+  const t = INDUSTRY_TEMPLATES[ic.template] || INDUSTRY_TEMPLATES.other;
+  const who = t.customers || "customers", place = typeof instPlace === "function" ? instPlace(ic) : (ic.location || "");
+  const site = String(ic.website || "").trim(), book = String(ic.booking_link || "").trim();
+  const cta = book ? "a call to action to book at " + book : "a call to action to get in touch with " + biz;
+  const kind = ic.industry || t.label;
+  if (shift.id === "brand_radar") {
+    const audit = site
+      ? "audit " + biz + "'s own website " + site + " with analyse_website (pages 6): speed, mobile, SEO basics, clarity of what " + biz + " offers, proof, and how easy it is to book"
+      : "No website is saved for " + biz + " yet (Settings, business profile), so skip the website audit and say in the scorecard that one is needed";
+    return "Run BRAND RADAR for " + biz + ": " + audit + ". Check Google visibility for 6\u20138 searches " + who + " in " + (place || "the area") + " would type to find a " + kind + " business, and who shows up above " + biz + ". Review how " + biz + "'s own social profiles present it. Save a scorecard deliverable with the 5 highest-impact fixes (effort vs impact), 3 website pages to create (keyword, intent, outline), and Google Business Profile actions. Propose owner tasks only for fixes " + first + " must do themselves.";
+  }
+  if (shift.id === "authority_content") {
+    return "Create this week's AUTHORITY CONTENT for " + biz + ": one website article draft for a search " + who + " use, taken from the latest brand radar (title, meta description, outline, full draft, FAQ, " + cta + "), plus two LinkedIn posts written as " + first + " at " + biz + " and one Instagram carousel outline on the same theme. Use what " + who + " really ask about in recent enquiries (no names). Save it all as one deliverable for " + first + ".";
+  }
+  if (shift.id === "email_nurture") {
+    return "Plan EMAIL MARKETING for " + biz + ": draft this week's newsletter for " + biz + "'s own contacts in GoHighLevel, its " + who + " and past enquiries (subject, preview text, body, " + cta + ") and, if not done yet, a 4-email follow-up sequence for new enquiries who haven't booked (day 0/2/5/9). Save it as a deliverable for " + first + " to load into GoHighLevel. Don't send anything.";
+  }
+  return sp.replace(/www\.studioflowandsystems\.com|studioflowandsystems\.com/g, site || "the business's own website").replace(/ and our public Studio AI page/g, "").replace(/the \$20k\/month mission/g, "this month's target").replace(/Studio AI Command \(our own software\)/g, "our business").replace(/\bin Brisbane\b/g, place ? "in " + place : "in the business's own time zone").replace(/\bTy's\b/g, first + "'s").replace(/\bTy\b/g, first);
+}
 globalThis.__SF_INST_CHARTER = (p) => instCharter(p, INDUSTRY_TEMPLATES[p.template] || INDUSTRY_TEMPLATES.other, +p.mission_target || 0);
 function instCharter(p, t, target) {
   const owner = p.owner_name || p.owner_first || "the owner", first = p.owner_first || String(owner).split(" ")[0];

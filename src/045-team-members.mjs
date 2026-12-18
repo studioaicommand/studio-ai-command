@@ -586,6 +586,13 @@ function instPlace(i) {
 }
 function instRewrite(t, i) {
   const place = instPlace(i);
+  // v373 (R31b) Studio's own site, its public Studio AI page and its free 30-min call (in playbooks and tool descriptions
+  // written for Studio) become the client's own website and its own booking on a client copy
+  const site = String(i?.website || "").trim() || "the business's own website";
+  t = String(t).replace(/\s*\(free 30-min call, 2-hr Systems Business Audit, onboarding\)/g, "")
+    .replace(/ and the public Studio AI page/g, "").replace(/ and our public Studio AI page/g, "")
+    .replace(/(?:https?:\/\/)?(?:www\.)?studioflowandsystems\.com(?![.\w])/g, () => site)
+    .replace(/\bthe free 30-min call\b/g, "booking").replace(/\bfree 30-min calls?\b/g, "bookings");
   t = String(t).replace(/Studio Flow (&|&amp;|and) Systems \(Brisbane\)/g, () => i.business_name + (place ? " (" + place + ")" : ""))
     .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team")
     // v357 (58b8b12) a client build's own identity line (CMD_TEXT_SHARED) names the business and its place
@@ -650,6 +657,9 @@ async function instPrompt(env, body) {
   if (typeof out.system === "string") out.system = instBanner(i) + rw(out.system);
   else if (Array.isArray(out.system)) out.system = [{ type: "text", text: instBanner(i) }, ...out.system.map((b) => b && b.type === "text" ? { ...b, text: rw(b.text) } : b)];
   else out.system = instBanner(i).trim();
+  // v373 (R31b) the AI team's tool descriptions (shifts, weekly reports, agents) are rewritten the same way as Command
+  // chat's (v269), so Studio's calendars ("free 30-min call", the Systems Business Audit) and Ty never reach a client's AI
+  if (Array.isArray(out.tools)) out.tools = instToolsRw(out.tools, i);
   return out;
 }
 // v269 tool descriptions on a client copy name the client's owner, never Ty (work_in_background, publish_report,
