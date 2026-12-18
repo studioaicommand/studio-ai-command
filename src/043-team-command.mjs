@@ -52,7 +52,7 @@ var SHARED = [
 ];
 var fn = (name, description, properties = {}, required = []) => ({ type: "function", name, description, parameters: { type: "object", properties, required, additionalProperties: false } });
 var relax = (schema) => ({ ...schema, properties: schema.properties || {}, additionalProperties: false });
-// v358 (58b8b13) Studio's own tools (the Growth Pack re-approach, Ty's plan of attack, demo photos, Ty's Mac and the cloud
+// v358 (58b8b13) Studio's own tools (the pack re-approach, the plan of attack, demo photos, the owner's computer and the cloud
 // browser, Studio's receptionist clients and its offers page) are defined in the Studio-only module 043f-studio-command-text
 // and slotted in here in their usual places; a client's build leaves that module out, so their wording never ships there.
 function cmdStudioTools(...names) {

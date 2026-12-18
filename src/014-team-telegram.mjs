@@ -291,12 +291,9 @@ async function handleUpdate(env, u, deps) {
         note = await apApproveList(env);
         await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: "decision_list", summary: note });
       } else if (kind === "pa") {
-        // v121: approve every Growth Pack email waiting, in one tap
-        const rows = await select(env, "team_actions", "status=eq.pending&type=eq.outreach_email&params->>source=eq.growth_pack&select=id,title&order=created_at.asc&limit=20").catch(() => []);
-        let ok = 0, held = 0;
-        for (const r of rows) { try { await deps.approveAction(env, r.id); ok++; } catch (e) { held++; } }
-        note = rows.length ? "\u2705 Approved " + ok + " Growth Pack email" + (ok === 1 ? "" : "s") + (held ? " (" + held + " held back by the safety checks)" : "") : "Nothing waiting.";
-        await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: "outreach_email", summary: "Approved all Growth Pack emails (" + ok + ")" });
+        // v121: Studio's one-tap approve of its pack emails (v363: lives in the Studio-only 014a; a client's stub approves nothing)
+        const r = await tgApprovePacks(env, deps);
+        note = typeof r === "string" ? r : String(r?.error || "Not part of this Command.");
       } else if (kind === "ap") {
         const a = await deps.approveAction(env, id);
         note = a.type === "owner_task" ? `\u2705 Done: ${a.title}` : `\u2705 Approved: ${a.title}`;
