@@ -180,7 +180,7 @@ try {
   const n0 = CF.cdp.length;
   r = await raw("POST", "/api/v1/team/cloud-browser/task/run", {});
   ok(r.s === 400 && CF.cdp.length === n0 && setting("browser_task").status === "running", "A Mac task isn't run in the cloud browser");
-  const src = fs.readFileSync(path.join(ROOT, "src/034-team-tools.mjs"), "utf8");
+  const src = ["src/034-team-tools.mjs", "src/034b-studio-mac-link.mjs"].filter((f) => fs.existsSync(path.join(ROOT, f))).map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n"); // v360 the Mac step code moved to 034b
   ok(/\(t\.where === "cloud"\) !== \(body\.via === "cloud"\)/.test(src) && /delete body\.via/.test(src) && /t\.where === "cloud"\) return null/.test(src), "The Mac can't claim or step a cloud task (and can't pretend to be the cloud)");
 
   const everything = JSON.stringify(S.DB);
