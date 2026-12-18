@@ -147,20 +147,24 @@ async function confirmCode(env, id, hourOffset = 0) {
   return (await sha(`${id}|${bucket}|${env.TEAM_API_KEY || env.STUDIO_TEST_KEY || ""}`)).slice(0, 6);
 }
 var pendingQuery = "status=eq.pending&order=created_at.asc&limit=40&select=id,department,type,title,reason,params,created_at";
-function preview(a) {
+// v372 (R34b) the read-back the owner says yes to holds every word that will be sent (full=true); the Approvals list
+// keeps the short version. A message too long to read out in full gets no code at all (CMD_READBACK_MAX).
+var CMD_READBACK_MAX = 6000;
+function preview(a, full = false) {
   const p = a.params || {};
+  const cut = (v, n) => full ? String(v || "") : String(v || "").slice(0, n);
   const to367 = p.contact_to ? ` (${p.contact_to})` : "";
-  if (a.type === "ghl_email") return `Email to ${p.contact_name || "contact"}${to367}. Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
-  if (a.type === "campaign_enrol") return `Enrol ${p.business_name} (${p.email}) in the GHL outreach campaign. Email 01 subject: ${p.subject}. ${String(p.body || "").slice(0, 500)}`;
-  if (a.type === "outreach_email") return `Cold email to ${p.business_name} (${p.email}). Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
-  if (a.type === "ghl_sms") return `SMS to ${p.contact_name || "contact"}${to367}: ${String(p.message || "").slice(0, 400)}`;
+  if (a.type === "ghl_email") return `Email to ${p.contact_name || "contact"}${to367}. Subject: ${p.subject}. ${cut(p.body, 600)}`;
+  if (a.type === "campaign_enrol") return `Enrol ${p.business_name} (${p.email}) in the GHL outreach campaign. Email 01 subject: ${p.subject}. ${cut(p.body, 500)}`;
+  if (a.type === "outreach_email") return `Cold email to ${p.business_name} (${p.email}). Subject: ${p.subject}. ${cut(p.body, 600)}`;
+  if (a.type === "ghl_sms") return `SMS to ${p.contact_name || "contact"}${to367}: ${cut(p.message, 400)}`;
   if (a.type === "stripe_draft_invoice") return `Draft invoice for ${p.customer_name || p.customer_email}: ${(p.lines || []).map((l) => `${l.description} ${money2(l.amount_aud)}`).join(", ")}`;
   if (a.type === "ghl_appointment_cancel") return `Cancel the appointment${p.contact_name ? " with " + p.contact_name + to367 : ""}${p.when ? " on " + p.when : ""}. GHL may email them about it.`;
   if (a.type === "ghl_appointment_move") return `Move the appointment${p.contact_name ? " with " + p.contact_name + to367 : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start, p.biz_tz)}.`;
   if (a.type === "ghl_contact_archive") return `Clear ${p.contact_name || "this contact"} out of the pipeline: tag archived${p.is_test ? " and test-contact" : ""}, mark open deals abandoned. Nothing is deleted.`;
   if (a.type === "ghl_contact_delete") return `PERMANENTLY delete ${p.contact_name || "this contact"}${p.contact_email ? " (" + p.contact_email + ")" : ""} from GHL, with its history. This can't be undone.`;
   if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;
-  if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + String(p.details).slice(0, 300) : ""}`;
+  if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + cut(p.details, 300) : ""}`;
   return a.title;
 }
 // v322 (R30) a suggestion from Claude to approve a card that needs a spoken yes needs one too
@@ -303,7 +307,7 @@ function commandInstructions(snapshot2, mode = "voice", { withSnapshot = true } 
     "You run the team: Chief of Staff, and heads of Marketing, Sales, Finance, Operations, Client Success, and Content & Brand. You know what they're doing through your tools, you give them work with ask_department_head, and you carry out Ty's decisions.",
     "CHAIN OF COMMAND: Ty \u2192 you \u2192 Chief of Staff \u2192 department heads. Cross-team work, plans and anything involving several departments goes to chief_of_staff (it coordinates the heads). A clearly single-department job (e.g. 'Sales, chase Rya') can go straight to that head. Big jobs run with background=true so Ty isn't kept waiting.",
     "HOW TO HELP: lead with what matters most (money, booked calls, anyone waiting on Ty). Be brief and specific, with names and numbers. Offer the next action ('Want me to approve it?' / 'Shall I get Sales on it?'). When Ty decides, do it with your tools immediately and confirm what happened.",
-    "APPROVALS: use command_status or list_approvals and talk about items by number, but always pass the item's id (from the latest list) to decide_approval, since numbers shift as items are cleared. Internal items (notes, tasks, tags, deal status, Ty's to-dos) can be approved on Ty's word. Emails, SMS and invoices: call decide_approval once to get the read-back, read the recipient and the gist aloud, ask 'Shall I send it?', and only after a clear yes call again with the confirm_code. Never invent a confirm_code. If Ty wants changes, pass edits. When Ty rejects, ask why in a few words if he hasn't said, and pass it as reason: that's how the team learns his preferences.",
+    "APPROVALS: use command_status or list_approvals and talk about items by number, but always pass the item's id (from the latest list) to decide_approval, since numbers shift as items are cleared. Internal items (notes, tasks, tags, deal status, Ty's to-dos) can be approved on Ty's word. Emails, SMS and invoices: call decide_approval once to get the read-back, read the recipient and every word of the read_back aloud (never a summary: the yes covers exactly those words), ask 'Shall I send it?', and only after a clear yes call again with the confirm_code. Never invent a confirm_code. If Ty wants changes, pass edits. When Ty rejects, ask why in a few words if he hasn't said, and pass it as reason: that's how the team learns his preferences.",
     T("noShows"),
     "ARENA: if Ty asks how good the team's replies are, call system_check (page arena): the nightly score out of 100, its history and the weakest answers with reasons.",
     "YOU RUN THE TEAM: you are in charge of every department and agent. team_control shows and changes the whole team (shifts on/off and times, pausing background AI, lean mode, the rulebook, queued jobs); ask_department, ask_department_head and run_team_shift hand out work; team_jobs and read_report check it; remember_for_team teaches every agent. When Ty asks for something about the team, do it with these tools, reading back changes for his yes.",
@@ -517,7 +521,9 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
       const code = String(args.confirm_code || "").trim().toLowerCase();
       const valid = code && (code === await confirmCode(env, ckey) || code === await confirmCode(env, ckey, 1));
       if (!valid) {
-        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: lead + preview(merged), say: "Read this back to Ty and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
+        const rb = lead + preview(merged, true);
+        if (rb.length > CMD_READBACK_MAX) return { ok: false, error: "This message is too long to read back in full here (" + rb.length + " characters), so nothing was sent. Open it in Approvals to read every word and approve it there." };
+        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: rb, say: "Read all of this back to Ty, every word, and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
       }
     }
     const row = await approveAction(env, a.id, edits);
