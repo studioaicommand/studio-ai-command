@@ -574,3 +574,9 @@ var STUDIO_APP_GROWTH = `  VIEWS.growth = async (el) => {
       '<div class="row sm" style="margin-top:16px;gap:8px">SEO: title ' + (h.title_length || 0) + " chars \xB7 meta " + (h.meta_description_length ? h.meta_description_length + " chars" : '<span class="chip bad">missing</span>') + " \xB7 H1 " + yes(h.h1 && h.h1.length) + " \xB7 schema " + yes(h.local_business_schema) + " \xB7 sitemap " + yes(rep.sitemap_xml) + (h.emails && h.emails.length ? " \xB7 " + esc(h.emails[0]) : "") + "</div></section>";
   }
 `;
+// v365 (58b8b20) Studio's own examples inside shared app code: the chat's suggestions on Studio's own Command (a client
+// copy shows its own list, so these never appeared there), the Clients screen's "(like Moonmane)" and Sub-account care's
+// "/support Karinya" example; on a client's build each is "" and 038 uses plain wording or nothing.
+var STUDIO_APP_SUGG = `["Build my most important tasks for today", "Show me moonmane.com", "Brief me on the business today", "What needs my approval?", "How are we tracking to the monthly target?", "Who should I call today?", "Run a prospect hunt for dental clinics", "What did the team do overnight?"]`;
+var STUDIO_APP_CLIENT_EG = " (like Moonmane)";
+var STUDIO_APP_SUPPORT_EG = "/support Karinya: tour reminders aren’t sending";

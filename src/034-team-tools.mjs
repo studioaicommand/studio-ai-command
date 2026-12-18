@@ -2194,7 +2194,7 @@ async function clientVoiceFor(env, c) {
 
 // ── Shared with a client's Command (v360, 58b8b15): reading a saved setting, whether a linked helper is online, and the
 // DM Desk's message rules (no "haha", no claims about their posts or feed, no dashes). Studio's own Command Link (the
-// helper on Ty's Mac), browser tasks in Command Chrome, DM sending and Outreach Autopilot live in 034b-studio-mac-link. ──
+// helper on Studio's Mac), browser tasks in Command Chrome, DM sending and Outreach Autopilot live in 034b-studio-mac-link. ──
 async function linkGet(env, key) { const r = await select(env, "team_settings", `key=eq.${key}&select=value&limit=1`).catch(() => []); return r?.[0]?.value || null; }
 function linkOnline(cfg) { return !!(cfg?.token_hash && cfg.last_seen && Date.now() - Date.parse(cfg.last_seen) < 9e4); }
 var AP_HAHA = /\b(ha(ha)+|he(he)+|lol|lmao)\b/i;
