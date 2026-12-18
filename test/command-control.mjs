@@ -21,6 +21,8 @@ globalThis.fetch = async (u, init = {}) => {
   }
   if (u.startsWith("https://services.leadconnectorhq.com")) { ghl.push({ method, u, body, v: init.headers?.Version });
     if (u.includes("/opportunities/search")) return Response.json({ opportunities: [{ id: "opp1", contactId: "cTEST123" }] });
+    if (method === "GET" && u.endsWith("/calendars/events/appointments/apptXYZ789")) return Response.json({ appointment: { id: "apptXYZ789", contactId: "cTY1", startTime: "2026-11-05T08:00:00+10:00" } }); // v369: cancel cards read the appointment
+    if (method === "GET" && /\/contacts\/cTY1$/.test(u)) return Response.json({ contact: { id: "cTY1", firstName: "Ty", lastName: "(test)", email: "ty@example.com" } }); // v369: and the person on it
     return Response.json({ ok: true }); }
   if (u.startsWith("https://api.telegram.org")) { tg.push({ u, body }); return Response.json({ ok: true, result: { message_id: 7 } }); }
   if (u.startsWith("https://api.anthropic.com")) return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] });

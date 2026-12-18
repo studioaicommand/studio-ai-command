@@ -32,6 +32,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u?.url || u); const m = 
     if (p.startsWith("/calendars/cal1/free-slots")) return Response.json({ "2026-12-17": { slots: [SLOT] } });
     if (p.startsWith("/calendars/events/appointments") && m === "POST") return Response.json({ id: "ap1" });
     if (p.startsWith("/calendars/events/appointments/") && m === "PUT") return Response.json({ id: "ap9" });
+    if (p === "/calendars/events/appointments/appt123" && m === "GET") return Response.json({ appointment: { id: "appt123", contactId: "c1", startTime: "2026-12-16T23:00:00.000Z" } }); // v369: move cards read the appointment
     return Response.json({ conversations: [], contacts: [], messages: [], calendars: [] });
   }
   if (u.includes("api.telegram.org")) { const who = u.includes("fake-tg-syd") ? "syd" : "studio"; tg[who].push(body?.text || ""); return Response.json({ ok: true, result: { message_id: 1 } }); }

@@ -155,8 +155,8 @@ function preview(a) {
   if (a.type === "outreach_email") return `Cold email to ${p.business_name} (${p.email}). Subject: ${p.subject}. ${String(p.body || "").slice(0, 600)}`;
   if (a.type === "ghl_sms") return `SMS to ${p.contact_name || "contact"}${to367}: ${String(p.message || "").slice(0, 400)}`;
   if (a.type === "stripe_draft_invoice") return `Draft invoice for ${p.customer_name || p.customer_email}: ${(p.lines || []).map((l) => `${l.description} ${money2(l.amount_aud)}`).join(", ")}`;
-  if (a.type === "ghl_appointment_cancel") return `Cancel the appointment${p.contact_name ? " with " + p.contact_name : ""}${p.when ? " on " + p.when : ""}. GHL may email them about it.`;
-  if (a.type === "ghl_appointment_move") return `Move the appointment${p.contact_name ? " with " + p.contact_name : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start, p.biz_tz)}.`;
+  if (a.type === "ghl_appointment_cancel") return `Cancel the appointment${p.contact_name ? " with " + p.contact_name + to367 : ""}${p.when ? " on " + p.when : ""}. GHL may email them about it.`;
+  if (a.type === "ghl_appointment_move") return `Move the appointment${p.contact_name ? " with " + p.contact_name + to367 : ""}${p.when ? " from " + p.when : ""} to ${fmtBne(p.new_start, p.biz_tz)}.`;
   if (a.type === "ghl_contact_archive") return `Clear ${p.contact_name || "this contact"} out of the pipeline: tag archived${p.is_test ? " and test-contact" : ""}, mark open deals abandoned. Nothing is deleted.`;
   if (a.type === "ghl_contact_delete") return `PERMANENTLY delete ${p.contact_name || "this contact"}${p.contact_email ? " (" + p.contact_email + ")" : ""} from GHL, with its history. This can't be undone.`;
   if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;

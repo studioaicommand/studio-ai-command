@@ -2964,6 +2964,19 @@ async function cardRecipient(env, id, type) {
   const to = type === "ghl_sms" ? phone || email : email || phone;
   return { name: name.slice(0, 100), to: (to || "no email or phone on file").slice(0, 120) };
 }
+// v369 (red team R37b) a cancel or move card names the real person on the appointment: the appointment is read from
+// GoHighLevel, then its contact; the name the AI typed (and the time it typed) never reaches the card
+var R37B_TYPES = new Set(["ghl_appointment_cancel", "ghl_appointment_move"]);
+async function cardAppointment(env, id) {
+  const aid = String(id || "").trim();
+  if (!/^[A-Za-z0-9_-]{6,}$/.test(aid)) return null;
+  const d = await req(env, "GET", "/calendars/events/appointments/" + aid, void 0, "2021-04-15").catch(() => null);
+  const a = d && typeof d === "object" ? d.appointment || d.event || null : null;
+  if (!a || typeof a !== "object" || (a.id && String(a.id) !== aid)) return null;
+  const cid = String(a.contactId || "").trim();
+  if (!cid) return null;
+  return { id: aid, contact_id: cid, start: Date.parse(a.startTime || "") ? String(a.startTime) : "" };
+}
 function actionTitle(type, p) {
   const who = p.contact_name || p.customer_name || p.customer_email || p.opportunity_name || "";
   switch (type) {
@@ -3063,10 +3076,21 @@ async function runTool(name, input, ctx) {
       params.contact_name = who367.name;
       params.contact_to = who367.to;
     }
+    let appt369 = null;
+    if (R37B_TYPES.has(type)) {
+      appt369 = await cardAppointment(env, params.appointment_id);
+      const who369 = appt369 && await cardRecipient(env, appt369.contact_id, type);
+      if (!who369) return { ok: false, not_queued: true, error: "Couldn't read that appointment or the person on it from GoHighLevel just now, so nothing was saved. Find it again (ghl_list_appointments) and propose it with its appointment id." };
+      params.appointment_id = appt369.id;
+      params.contact_id = appt369.contact_id;
+      params.contact_name = who369.name;
+      params.contact_to = who369.to;
+    }
     if (type === "business_update" && !(await planHas(env, "biz_updates"))) return { ok: false, error: planNeedMsg("biz_updates") + " Tell the owner that, plainly; nothing was saved." }; // v267
     // v255 appointment cards show times in the client's own time zone (the zone is kept on the card, never taken
     // from the AI); Studio's cards stay Brisbane and carry nothing new
     if (/^ghl_appointment_/.test(type)) { delete params.biz_tz; const tz255 = await localTz(env); if (tz255 !== "Australia/Brisbane") params.biz_tz = tz255; }
+    if (appt369) { if (appt369.start) params.when = fmtBne(appt369.start, params.biz_tz); else delete params.when; } // v369 the appointment's own time
     if (["outreach_email", "ghl_email", "campaign_enrol"].includes(type)) {
       if (!params.contact_name && params.prospect_id) {
         const [pr] = await select(env,"agent_prospects","id=eq."+enc(params.prospect_id)+"&select=decision_maker&limit=1");
