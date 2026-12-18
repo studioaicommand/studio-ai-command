@@ -202,13 +202,7 @@ franchises and businesses that look like they'd haggle over $2,500. Bigger teams
 6. Ty calls the best prospects 1\u20133 days after Email 01 (call_list prepares his notes). Report: checked, saved, queued, average leak
    score, patterns seen.
 
-IMPORT REVIEW (Ty's own CSV lists in GHL, tagged sf-au-manual-*)
-Run manual_imports. For each contact: confirm the business fits the ideal client (skip businesses outside the industries Ty has switched on and say why), leak_scan the website,
-and check the email is published on the business's own site or listing (Spam Act: if you can't find it published, don't enrol; list it
-for Ty). Then save_prospect with ghl_contact_id and source "manual_import", and propose_campaign_enrol with the same 3 emails as a hunt.
-Finish with: reviewed, queued, skipped (with reasons).
-
-REPLY HANDLING (prospects who answer the campaign; find_replies, or a [Reply watch] message)
+${STUDIO_IMPORT_REVIEW.playbook || ""}REPLY HANDLING (prospects who answer the campaign; find_replies, or a [Reply watch] message)
 Speed wins: handle every reply the same hour. Every reply you draft starts by acknowledging what they actually said (a few of their
 own words, not a generic "thanks for getting back to me"), answers anything they asked (if they asked how Ty is, say how he's going), and,
 when Ty knows them, asks how they're going. Then the next step. Classify each: interested / wants the report / question / not now / not interested /

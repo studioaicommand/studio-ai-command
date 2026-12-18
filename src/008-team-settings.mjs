@@ -89,15 +89,7 @@ var DEFAULT_SHIFTS = [
   },
   { id: "prospect_hunt_pm", department: "head_of_sales", label: "Afternoon prospect hunt (second industry)", days: WEEKDAYS, hour: 13, enabled: false, kind: "hunt" },
   { id: "prospect_hunt_eve", department: "head_of_sales", label: "Late-afternoon prospect hunt (tomorrow's call list)", days: WEEKDAYS, hour: 16, enabled: false, kind: "hunt" },
-  {
-    id: "import_review",
-    department: "head_of_sales",
-    label: "Review my imported lists (sf-au-manual)",
-    days: WEEKDAYS,
-    hour: 11,
-    enabled: true,
-    prompt: "Run IMPORT REVIEW (see your playbook): manual_imports, then research up to 12 of them: fit check, leak_scan, verify the email is published by the business, save_prospect with ghl_contact_id and source manual_import, and propose_campaign_enrol the ones that pass with all 3 emails. If there's nothing waiting, say so in one line and stop."
-  },
+  ...(STUDIO_IMPORT_REVIEW.shift ? [STUDIO_IMPORT_REVIEW.shift] : []),
   {
     id: "brand_radar",
     department: "head_of_marketing",
