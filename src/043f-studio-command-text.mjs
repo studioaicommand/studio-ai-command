@@ -44,3 +44,15 @@ var STUDIO_COMMAND_TOOLS = {
   offers_catalog: (fn) => fn("offers_catalog", "Read the current offers landing-page content, visibility, receptionist prices and supported checkout links. Websites, bundles and phone reception are quote-based. Use show_on_screen with view offers to open the editor."),
   update_offers_page: (fn) => fn("update_offers_page", "Update offer-page headline, intro, card titles/descriptions/visibility, or published status. No prices or new checkout links here: use update_offer for existing receptionist price changes. First call returns a read-back and confirm_code. Only after Ty agrees, call again with the same changes, revision and confirm_code. Never invent claims, discounts, websites already built or live phone reception.", {changes:{type:"object",additionalProperties:true},revision:{type:"string"},confirm_code:{type:"string"}}, ["changes"])
 };
+// v359 (58b8b14, R31c) Studio's own Command-chat tools from 058-agent and 059-mac, word for word as they were there
+// (agToolDefs and macToolDefs slot them in with cmdStudioTools): Studio builds of prospect homepages ("like the Playball
+// demo"), the queued template-draft upgrades ("when the business opens its Growth Pack") and desktop control of Ty's Mac
+// through Command Link (Studio-only since v183). Never offered on a client copy, and this module is left out there.
+var STUDIO_AGENT_TOOLS = {
+  use_my_mac: (fn) => fn("use_my_mac", "Do a job on Ty's Mac by looking at the screen and clicking/typing in any app (only for things with no faster way: a desktop app like Finder, Notes or Keynote, or something outside Command Chrome). Ty approves it on Telegram first; Command Link must be running on the Mac.", { task: { type: "string", description: "Exactly what to do on the Mac, written so it can be done with no other context." } }, ["task"]),
+  mac_status: (fn) => fn("mac_status", "Is Command Link online on Ty's Mac, and how are recent Mac jobs going?"),
+  stop_my_mac: (fn) => fn("stop_my_mac", "Stop whatever Command is doing on Ty's Mac right now."),
+  cancel_draft_upgrades: (fn) => fn("cancel_draft_upgrades", "Cancel the queued upgrades of template drafts that haven't been built yet. They go back to being built only when the business opens its Growth Pack."),
+  upgrade_draft_demos: (fn) => fn("upgrade_draft_demos", "Upgrade every unsent template draft in Website demos to a Studio build (hand-made, own photos), built by Claude in its hourly runs. Each link goes to Telegram. Set send_cold_when_built only if Ty has said to send them out: then each business with an email gets a cold intro from the outreach address as soon as its page is built.", { send_cold_when_built: { type: "boolean" } }),
+  build_studio_website: (fn) => fn("build_studio_website", "Build a hand-made concept homepage for a business (Studio build: top-model design, critic-checked, real facts only, with the AI receptionist), like the Playball demo. Takes about 5 minutes, so it runs in the background and the link goes to Telegram.", { website: { type: "string" }, name: { type: "string" }, industry_and_area: { type: "string" }, direction: { type: "string" } })
+};

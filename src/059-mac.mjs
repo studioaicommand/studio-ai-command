@@ -22,11 +22,8 @@ function macRand(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); re
 function macPublic(j) { return { id: j.id, task: j.task, status: j.status, steps: j.steps || 0, created_at: j.created_at, finished_at: j.finished_at || null, report: j.report || null }; }
 // Owner tools in Command's chat.
 function macToolDefs() {
-  return [
-    fn("use_my_mac", "Do a job on Ty's Mac by looking at the screen and clicking/typing in any app (only for things with no faster way: a desktop app like Finder, Notes or Keynote, or something outside Command Chrome). Ty approves it on Telegram first; Command Link must be running on the Mac.", { task: { type: "string", description: "Exactly what to do on the Mac, written so it can be done with no other context." } }, ["task"]),
-    fn("mac_status", "Is Command Link online on Ty's Mac, and how are recent Mac jobs going?"),
-    fn("stop_my_mac", "Stop whatever Command is doing on Ty's Mac right now.")
-  ];
+  // v359 (58b8b14) the definitions live in the Studio-only module 043f (STUDIO_AGENT_TOOLS); none on a client build
+  return cmdStudioTools("use_my_mac", "mac_status", "stop_my_mac");
 }
 var MAC_NAMES = new Set(["use_my_mac", "mac_status", "stop_my_mac"]);
 async function macTool(env, name, a = {}) {

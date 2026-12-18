@@ -56,7 +56,8 @@ var relax = (schema) => ({ ...schema, properties: schema.properties || {}, addit
 // browser, Studio's receptionist clients and its offers page) are defined in the Studio-only module 043f-studio-command-text
 // and slotted in here in their usual places; a client's build leaves that module out, so their wording never ships there.
 function cmdStudioTools(...names) {
-  const T = typeof STUDIO_COMMAND_TOOLS === "object" && STUDIO_COMMAND_TOOLS ? STUDIO_COMMAND_TOOLS : {};
+  // v359 (58b8b14) also the agent and Mac tools (STUDIO_AGENT_TOOLS, used by 058 agToolDefs and 059 macToolDefs)
+  const T = { ...(typeof STUDIO_COMMAND_TOOLS === "object" && STUDIO_COMMAND_TOOLS ? STUDIO_COMMAND_TOOLS : {}), ...(typeof STUDIO_AGENT_TOOLS === "object" && STUDIO_AGENT_TOOLS ? STUDIO_AGENT_TOOLS : {}) };
   return names.filter((n) => typeof T[n] === "function").map((n) => T[n](fn));
 }
 var COMMAND_TOOLS = [
@@ -114,7 +115,11 @@ var COMMAND_TOOL_NAMES = new Set([...COMMAND_TOOLS.map((t) => t.name), ...CLIENT
 var CLIENT_HIDDEN_SHIFTS = new Set(["prospect_hunt", "prospect_hunt_pm", "prospect_hunt_eve", "market_research", "evolve_research", "import_review"]);
 var CLIENT_NOT_HERE = "That isn't part of this Command.";
 function cmdIsClient(env) { return typeof calIsClient === "function" && calIsClient(env); }
-function cmdClientHiddenTool(env, name) { return cmdIsClient(env) && (CLIENT_HIDDEN_COMMAND_TOOLS.has(name) || (typeof STUDIO_ONLY_TOOLS !== "undefined" && STUDIO_ONLY_TOOLS.has(name))); }
+// v359 (58b8b14, R31c) the Studio-only tools of the background agent (058) and Ty's Mac (059) are never offered to, or
+// run by, a client's Command AI either. They stay out of COMMAND_TOOL_NAMES: on Studio's own Command they only run
+// through the agent path, as before.
+var CLIENT_HIDDEN_AGENT_TOOLS = new Set(["build_studio_website", "upgrade_draft_demos", "cancel_draft_upgrades", "use_my_mac", "mac_status", "stop_my_mac"]);
+function cmdClientHiddenTool(env, name) { return cmdIsClient(env) && (CLIENT_HIDDEN_COMMAND_TOOLS.has(name) || CLIENT_HIDDEN_AGENT_TOOLS.has(name) || (typeof STUDIO_ONLY_TOOLS !== "undefined" && STUDIO_ONLY_TOOLS.has(name))); }
 function cmdClientHiddenShift(env, shift) { if (!cmdIsClient(env) || !shift) return false; const id = String(typeof shift === "string" ? shift : shift.id || ""); return CLIENT_HIDDEN_SHIFTS.has(id) || /^prospect_hunt/.test(id) || shift.kind === "hunt" || (typeof INST_SHIFTS_ON !== "undefined" && !INST_SHIFTS_ON.includes(id)); }
 var CLIENT_SHIFT_DESC = "Run one of this business's scheduled shifts right now in the background (for example morning_briefing, client_health, finance_check, content_plan, ops_health). team_control overview lists them.";
 function cmdToolsFor(env, tools) {
