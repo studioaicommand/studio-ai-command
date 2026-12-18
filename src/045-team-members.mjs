@@ -547,7 +547,8 @@ async function instGet(env, fresh) {
     custom,
     business_name: custom ? String(raw.business_name || "Your business").slice(0, 80) : "Studio Flow & Systems",
     product_name: custom ? String(raw.product_name || (raw.business_name || "Your business") + " Command").slice(0, 60) : "Studio AI",
-    owner_name: custom ? String(raw.owner_name || "").slice(0, 80) : "Ty Brazel",
+    // v366 (58b8b21) Studio's own owner name lives in the Studio-only module 045a ("" on a client build)
+    owner_name: custom ? String(raw.owner_name || "").slice(0, 80) : STUDIO_OWNER_NAME,
     owner_first: custom ? String(raw.owner_first || String(raw.owner_name || "").split(" ")[0] || "the owner").slice(0, 40) : "Ty",
     industry: custom ? String(raw.industry || "").slice(0, 60) : "AI systems studio",
     template: raw?.template || null,
@@ -573,7 +574,7 @@ async function instPublic(env) {
 // Every AI prompt in a client's copy is told whose business it is, and Studio's own names are swapped for theirs.
 // v128 for messages going OUT to customers: swap Studio's names and Ty's sign-offs, but never touch a customer who happens to be called Ty
 function instRewriteOut(t, i) {
-  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g, i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first)
+  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g, i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(STUDIO_OWNER_RE, () => i.owner_name || i.owner_first)
     .replace(/\b(I'm|I am|from|it's|It's|Cheers,?|Thanks,?|Regards,?|— |<br>|\n)(\s*)Ty\b(?!['’]s)/g, (m, a, sp) => a + sp + i.owner_first);
 }
 // v257 a client's place for "(Brisbane)" in Studio-written prompts: the location the owner gave, else the city of
@@ -589,7 +590,7 @@ function instRewrite(t, i) {
     .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team")
     // v357 (58b8b12) a client build's own identity line (CMD_TEXT_SHARED) names the business and its place
     .replace(/\bthe head of the AI executive team at this business\b/g, () => "the head of the AI executive team at " + i.business_name + (place ? " (" + place + ")" : "")).replace(/\bhis AI assistant\b/g, "the AI assistant");
-  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
+  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(STUDIO_OWNER_RE, () => i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
 }
 function instBanner(i) {
   return `THIS COMMAND BELONGS TO ${i.business_name}${i.industry ? " (" + i.industry + ")" : ""}${i.location ? ", " + i.location : ""}. Owner: ${i.owner_name || i.owner_first}. You are ${i.product_name}, working only for ${i.business_name}${i.website ? " (" + i.website + ")" : ""}. Older instructions may describe an AI agency's own sales work (selling AI receptionists, websites, audits or demos to clinics): that is NOT this business. Never offer or mention those services; apply the same skills to ${i.business_name}'s own customers, enquiries, bookings, reviews and growth. This AI system is included in ${i.business_name}'s plan: never state, estimate or report what the AI, tokens or this software cost to run, and never count AI spend as one of their business costs. If asked, say AI usage is included in their plan.${i.booking_link ? " Their booking link: " + i.booking_link + "." : ""}\n\n`;
@@ -618,8 +619,9 @@ async function instBrief(env, i) {
   return v;
 }
 // v130 Studio's own offers with prices (in playbooks written for Studio) never reach a client's AI team
-var INST_STUDIO_OFFER = /(AI Front Desk|Front Desk|Leak Report|Systems Audit|Studio AI Command|Command (Core|Growth|Full Company)|White-label add-on|Founding Command|Chat Receptionist|Phone AI receptionist)[^\n]{0,240}\$\s?\d|\$\s?\d[\d,]*[^\n]{0,160}(AI Front Desk|Leak Report|Studio AI Command|Command (Core|Growth)|White-label add-on)/i;
-function instScrubOffers(t) { return String(t).split("\n").filter((l) => !INST_STUDIO_OFFER.test(l)).join("\n"); }
+// v366 (58b8b21) Studio's audit offer by name is matched by STUDIO_OFFER_RE in the Studio-only module 045a
+var INST_STUDIO_OFFER = /(AI Front Desk|Front Desk|Systems Audit|Studio AI Command|Command (Core|Growth|Full Company)|White-label add-on|Founding Command|Chat Receptionist|Phone AI receptionist)[^\n]{0,240}\$\s?\d|\$\s?\d[\d,]*[^\n]{0,160}(AI Front Desk|Systems Audit|Studio AI Command|Command (Core|Growth)|White-label add-on)/i;
+function instScrubOffers(t) { return String(t).split("\n").filter((l) => !INST_STUDIO_OFFER.test(l) && !STUDIO_OFFER_RE.test(l)).join("\n"); }
 function instSwapCharter(t) {
   const D = globalThis.__SF_DEFAULT_CHARTER, ch = INST_BRIEF_CACHE.charter;
   // v349 (58b8b9) on a client build D is only a placeholder: with no charter of the client's own to hand, leave it out

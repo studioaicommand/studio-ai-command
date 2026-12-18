@@ -42,7 +42,8 @@ sent.ghl.length = 0;
 const lib = await import("node:fs"); const src = lib.readFileSync(W, "utf8");
 assert(/instRewriteOut\(body\[k\], i128\)/.test(src), "Every GHL email and text passes through the client name swap");
 const vm = await import("node:vm"); const ctx = {}; vm.createContext(ctx);
-vm.runInContext(src.match(/function instRewriteOut\(t, i\) \{[\s\S]*?\n\}/)[0] + ";this.f=instRewriteOut;", ctx);
+// v366 the swap reads Studio's own names from the Studio-only module 045a, so it is loaded with it
+vm.runInContext((src.match(/\/\*@mod:045a-studio-identity\*\/\n[\s\S]*?\n\/\*@end:045a-studio-identity\*\//) || [""])[0] + "\n" + src.match(/function instRewriteOut\(t, i\) \{[\s\S]*?\n\}/)[0] + ";this.f=instRewriteOut;", ctx);
 const i = { business_name: "Glow Lab Skin Clinic", product_name: "Glow Lab Command", owner_name: "Sarah Nguyen", owner_first: "Sarah" };
 assert(ctx.f("Hi there, I'm Ty from Studio Flow & Systems.\nCheers,\nTy", i) === "Hi there, I'm Sarah from Glow Lab Skin Clinic.\nCheers,\nSarah", "\"I'm Ty from Studio Flow & Systems\" becomes \"I'm Sarah from Glow Lab Skin Clinic\", sign-off too");
 assert(ctx.f("Hi Ty, your appointment is confirmed. Ty's booking is at 2pm.", i) === "Hi Ty, your appointment is confirmed. Ty's booking is at 2pm.", "A customer who is actually called Ty is never renamed");
