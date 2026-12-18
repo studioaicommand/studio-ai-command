@@ -586,7 +586,9 @@ function instPlace(i) {
 function instRewrite(t, i) {
   const place = instPlace(i);
   t = String(t).replace(/Studio Flow (&|&amp;|and) Systems \(Brisbane\)/g, () => i.business_name + (place ? " (" + place + ")" : ""))
-    .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team").replace(/\bhis AI assistant\b/g, "the AI assistant");
+    .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team")
+    // v357 (58b8b12) a client build's own identity line (CMD_TEXT_SHARED) names the business and its place
+    .replace(/\bthe head of the AI executive team at this business\b/g, () => "the head of the AI executive team at " + i.business_name + (place ? " (" + place + ")" : "")).replace(/\bhis AI assistant\b/g, "the AI assistant");
   return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(/Ty Brazel/g, i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
 }
 function instBanner(i) {

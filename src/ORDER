@@ -85,6 +85,7 @@
 040-team-site.mjs
 041-team-api.mjs
 042-team-hub-panel.mjs
+043f-studio-command-text.mjs
 043-team-command.mjs
 043b-claude-link.mjs
 043c-gmail-watch.mjs
