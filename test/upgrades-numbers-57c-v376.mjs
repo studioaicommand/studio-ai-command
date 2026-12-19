@@ -140,6 +140,8 @@ const before = JSON.stringify(rec("upgrade_missed_calls"));
 ring("call5", { status: "no-answer" });
 await C("/inbox-sweep", { force: true });
 assert(JSON.stringify(rec("upgrade_missed_calls")) === before, "On Growth a missed call isn't added to the upgrade count (it gets its own follow-up instead)");
+// v395 (SHOULD 70b1) every unanswered call is still counted, totals only, for the portfolio comparison
+assert(rec("missed_calls_log") && Object.keys(rec("missed_calls_log").calls).includes("call5") && Object.keys(rec("missed_calls_log").calls).includes("call1") && !Object.keys(rec("missed_calls_log").calls).includes("call2"), "Every unanswered call, on Core and on Growth, is counted once for the portfolio comparison (an answered one isn't)");
 rec("upgrade_lapsed").at = new Date(NOW - 8 * DAY).toISOString(); const atG = rec("upgrade_lapsed").at;
 await cron(client, envC);
 assert(rec("upgrade_lapsed").at === atG, "On Growth the upgrade calendar count doesn't run");
@@ -147,5 +149,5 @@ assert(rec("upgrade_lapsed").at === atG, "On Growth the upgrade calendar count d
 // 8. Studio's own Command counts nothing for upgrades
 await studio.fetch(new Request("https://studioflowandsystems.app/api/v1/team/instance", { method: "GET", headers: { Authorization: "Bearer studio-key" } }), envS, ctx).catch(() => {});
 await cron(studio, envS);
-assert(!rec("upgrade_lapsed", "sb-studio.test") && !rec("upgrade_missed_calls", "sb-studio.test"), "Studio's own Command keeps no upgrade numbers");
+assert(!rec("upgrade_lapsed", "sb-studio.test") && !rec("upgrade_missed_calls", "sb-studio.test") && !rec("missed_calls_log", "sb-studio.test"), "Studio's own Command keeps no upgrade numbers");
 console.log("v376 upgrade numbers (SHOULD 57c): all passed");

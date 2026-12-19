@@ -69,7 +69,9 @@ async function route2(request, env, url, ctx) {
     if (seg[0] === "locations") { if (pfo && (await locList(env)).length) return json(await locOverview(env, { self: false })); }
     else if (seg[0] === "portfolio") {
       if (!pfo) return json({ ok: false, error: "The portfolio view is for a portfolio Command. Ask Studio Flow to set this Command up as one." }, 403);
-      if (p === "/portfolio" && m === "GET") { const items = await locList(env); return json(items.length ? { ...(await locOverview(env, { self: false })), portfolio: true } : { ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [] }); }
+      // v395 (SHOULD 70b1) compare: like-for-like within each industry, by value per staff member (or per $1,000 revenue)
+      if (p === "/portfolio" && m === "GET") { const items = await locList(env); if (!items.length) return json({ ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [], compare: { groups: [], notes: [] } }); const ov = await locOverview(env, { self: false }); return json({ ...ov, portfolio: true, compare: locCompare(ov.rows) }); }
+      if (p === "/portfolio/size" && m === "POST") { const r = await locSize(env, body); const { status, ...rest } = r; return json(rest, r.ok ? 200 : status || 400); }
       return json({ ok: false, error: "Not found." }, 404);
     }
     else if (pfo) return json({ ok: false, error: "This is a portfolio Command, so it has no phone or inbox of its own. Each business's own Command runs its phone and inbox.", portfolio: true }, 403);

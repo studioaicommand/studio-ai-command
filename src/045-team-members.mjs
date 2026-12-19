@@ -160,6 +160,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/subcare(\/|$)/.test(team)) return false;
   // v374 (SHOULD 57a) the plan's upgrades, and asking Studio Flow for one, are the owner's alone
   if (team != null && /^\/upgrades(\/|$)/.test(team)) return false;
+  // v395 (SHOULD 70b1) the portfolio (each business's value, AI cost and the revenue the owner enters) is money: owner only
+  if (team != null && /^\/portfolio(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;

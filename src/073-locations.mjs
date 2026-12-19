@@ -32,12 +32,16 @@ function locDecode(code) {
 function locRow(it, st, self = false) {
   const ok = !!(st && st.ok), v = (ok && st.value) || {}, h = (ok && st.health) || {}, ch = (ok && st.setup && st.setup.channels) || null;
   const stale = ok && h.last_run_at && Date.now() - Date.parse(h.last_run_at) > 3 * 36e5;
+  const cmp = (ok && st.compare && typeof st.compare === "object" && st.compare) || {};
   return {
     id: it.id, self, business: (ok && st.business) || it.business || "This business", host: it.host || null, online: ok,
     month: v.month || null, value: Math.round(+v.total || 0), roi: v.roi || null, bookings: +v.bookings || 0, hours: +v.hours || 0, after_hours: +v.after_hours || 0,
     last_month: v.last_month ? { label: v.last_month.label, value: Math.round(+v.last_month.total || 0) } : null,
     approvals_waiting: ok ? +st.approvals_waiting || 0 : null, channels: ch,
-    healthy: ok && !(h.failing || []).length && !stale && !h.ai_stopped, ai_stopped: !!h.ai_stopped, failing: (h.failing || []).length, stale: !!stale
+    healthy: ok && !(h.failing || []).length && !stale && !h.ai_stopped, ai_stopped: !!h.ai_stopped, failing: (h.failing || []).length, stale: !!stale,
+    // v395 (SHOULD 70b1) the like-for-like numbers (totals only) and the size the portfolio owner entered
+    industry: (ok && typeof st.industry === "string" && st.industry.slice(0, 60)) || null, ai_cost: ok && Number.isFinite(+st.ai_spend_month_aud) ? Math.round(+st.ai_spend_month_aud * 100) / 100 : null,
+    reply_minutes: locNum(cmp.reply_minutes), missed_calls: locNum(cmp.missed_calls), rating: locNum(cmp.rating), reviews: locNum(cmp.reviews), size: locSizeOf(it.size)
   };
 }
 function locNotes(rows) {
@@ -54,6 +58,82 @@ function locNotes(rows) {
     if (avg > 300 && low.value < avg * 0.5) notes.push(low.business + " is well behind the others this month ($" + low.value.toLocaleString("en-AU") + " against an average of $" + Math.round(avg).toLocaleString("en-AU") + "). Worth a look at what's different there.");
   }
   return notes.slice(0, 8);
+}
+// v395 (SHOULD 70b1) Like-for-like comparison on a portfolio Command. Each business's status carries, as totals only, its
+// typical first reply (the last enquiry scan, if it ran in the last 35 days), its unanswered calls in the last 30 days
+// (counted on every plan from v395; null until one has been seen) and the Google rating and review count its review desk
+// last read (fleetCompare). The portfolio owner enters each business's size: staff, or monthly revenue (POST
+// /portfolio/size). Within each industry the businesses are ranked by value per staff member (or per $1,000 of revenue,
+// whichever most of them have), so a big site doesn't come first just for being big; one with no size isn't ranked.
+function locNum(v) { return v == null || v === "" || !Number.isFinite(+v) ? null : +v; }
+function locSizeOf(z) {
+  if (!z || typeof z !== "object") return null;
+  const staff = Number.isInteger(+z.staff) && +z.staff > 0 ? +z.staff : null, revenue = Number.isFinite(+z.revenue) && +z.revenue > 0 ? Math.round(+z.revenue) : null;
+  return staff || revenue ? { staff, revenue } : null;
+}
+async function fleetCompare(env) {
+  const inst = await instGet(env).catch(() => ({}));
+  if (!inst || !inst.custom) return null;
+  const [ls, mc, rd] = await Promise.all(["leak_scan_last", "missed_calls_log", "review_desk"].map((k) => secGet(env, k).catch(() => null)));
+  const now = Date.now(), lsAt = Date.parse(ls && ls.at), m = ls && ls.metrics;
+  const reply_minutes = m && m.median_reply_minutes != null && Number.isFinite(+m.median_reply_minutes) && now - lsAt <= 35 * 864e5 && lsAt <= now + 6e4 ? Math.max(0, Math.round(+m.median_reply_minutes)) : null;
+  let missed_calls = null, missed_since = null;
+  if (mc && mc.calls && typeof mc.calls === "object") {
+    const cut = now - 30 * 864e5;
+    missed_calls = Object.values(mc.calls).filter((at) => { const t = Date.parse(at); return t >= cut && t <= now + 6e4; }).length;
+    const s = Date.parse(mc.since); missed_since = isNaN(s) ? null : new Date(Math.max(s, cut)).toISOString();
+  }
+  const rating = rd && rd.rating != null && +rd.rating > 0 && +rd.rating <= 5 ? Math.round(+rd.rating * 10) / 10 : null;
+  const reviews = rd && rd.count != null && Number.isInteger(+rd.count) && +rd.count >= 0 ? +rd.count : null;
+  return { reply_minutes, missed_calls, missed_since, rating, reviews };
+}
+function locIndustryKey(s) { return String(s || "").trim().toLowerCase().replace(/[_\s-]+/g, " ").slice(0, 60); }
+function locIndustryLabel(s) { const t = String(s || "").trim().replace(/[_-]+/g, " ").replace(/\s+/g, " ").slice(0, 60); return t ? t[0].toUpperCase() + t.slice(1) : "Other"; }
+function locCompare(rows) {
+  const groups = new Map();
+  for (const r of rows) { const k = locIndustryKey(r.industry) || "~other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
+  const out = [], notes = [];
+  for (const [k, rs] of groups) {
+    const live = rs.filter((r) => r.online);
+    const nStaff = live.filter((r) => r.size && r.size.staff).length, nRev = live.filter((r) => r.size && r.size.revenue).length;
+    const basis = !nStaff && !nRev ? null : nStaff >= nRev ? "staff" : "revenue";
+    const div = (r) => basis === "staff" ? (r.size && r.size.staff) || 0 : ((r.size && r.size.revenue) || 0) / 1000;
+    const ranked = [], unranked = [];
+    for (const r of rs) {
+      if (!r.online) { unranked.push({ id: r.id, business: r.business, reason: "Its Command isn't answering, so it can't be compared right now." }); continue; }
+      const d = basis ? div(r) : 0;
+      if (!(d > 0)) { unranked.push({ id: r.id, business: r.business, reason: basis === "revenue" ? "Enter its monthly revenue to compare it." : "Enter its number of staff to compare it." }); continue; }
+      ranked.push({ id: r.id, business: r.business, size: r.size, value: r.value, reply_minutes: r.reply_minutes, rating: r.rating, reviews: r.reviews,
+        per: { value: Math.round(r.value / d), bookings: r1(r.bookings / d), missed_calls: r.missed_calls == null ? null : r1(r.missed_calls / d), ai_cost: r.ai_cost == null ? null : r2(r.ai_cost / d) } });
+    }
+    ranked.sort((a, b) => b.per.value - a.per.value || b.per.bookings - a.per.bookings || String(a.business).localeCompare(String(b.business)));
+    ranked.forEach((x, i) => { x.rank = i + 1; });
+    const label = k === "~other" ? "Other" : locIndustryLabel(rs[0].industry);
+    out.push({ industry: label, basis, per_label: basis === "revenue" ? "per $1,000 of revenue" : "per staff member", rows: ranked, unranked });
+    const need = unranked.filter((u) => !/answering/.test(u.reason)).map((u) => u.business);
+    const list = (a) => a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a.at(-1) : a[0];
+    if (need.length) notes.push((need.length > 3 ? need.slice(0, 3).join(", ") + " and " + (need.length - 3) + " more" : list(need)) + (need.length === 1 ? " isn't" : " aren't") + " in the " + label + " comparison yet. Enter " + (basis === "revenue" ? "monthly revenue" : "the number of staff") + " to compare fairly.");
+  }
+  out.sort((a, b) => (a.industry === "Other") - (b.industry === "Other") || a.industry.localeCompare(b.industry));
+  return { groups: out, notes: notes.slice(0, 6) };
+}
+async function locSize(env, body) {
+  body = body && typeof body === "object" ? body : {};
+  const items = await locList(env), it = items.find((x) => x.id === String(body.id || ""));
+  if (!it) return { ok: false, status: 404, error: "That business isn't connected." };
+  if (!("staff" in body) && !("revenue" in body)) return { ok: false, error: "Enter the number of staff or the monthly revenue." };
+  const num = (v, max, int) => v == null || v === "" ? null : (typeof v === "number" || (typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v))) && +v > 0 && +v <= max && (!int || Number.isInteger(+v)) ? +v : NaN;
+  const was = locSizeOf(it.size) || {};
+  const staff = "staff" in body ? num(body.staff, 10000, true) : was.staff || null;
+  const revenue = "revenue" in body ? num(body.revenue, 1e9, false) : was.revenue || null;
+  if (Number.isNaN(staff)) return { ok: false, error: "Staff is a whole number from 1 to 10,000 (leave it empty to clear it)." };
+  if (Number.isNaN(revenue)) return { ok: false, error: "Monthly revenue is a dollar amount above 0 (leave it empty to clear it)." };
+  const size = locSizeOf({ staff, revenue });
+  const next = items.map((x) => { if (x.id !== it.id) return x; const y = { ...x }; if (size) y.size = size; else delete y.size; return y; });
+  if (!(await clPut(env, { items: next }, "locations"))) return { ok: false, status: 503, error: "Couldn't save that just now. Try again." };
+  await audit(env, { actor: "owner", action: "location_size", target_type: "location", target_id: it.host, summary: "Portfolio: size for " + it.business + (size ? (size.staff ? " · " + size.staff + " staff" : "") + (size.revenue ? " · $" + size.revenue.toLocaleString("en-AU") + " a month" : "") : " cleared") }).catch(() => {});
+  return { ok: true, id: it.id, size };
 }
 // v393 (SHOULD 70a) { self: false }: a portfolio Command has no business of its own, so its own row is left out
 async function locOverview(env, opts = {}) {

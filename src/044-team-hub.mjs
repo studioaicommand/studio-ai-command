@@ -1116,6 +1116,8 @@ async function inboxHandle(env, body) {
   // v219 a missed call or voicemail on the business's own phone line becomes a call-back card (or a text back) in the
   // owner's approvals on a client copy, with the voicemail transcript when GoHighLevel has one. Never sent by itself.
   if (!channel && /CALL|VOICEMAIL|^call$|^voicemail$/i.test(String(inbound.messageType || payloadMsg.type || '')) && typeof phoneFollowup === 'function') {
+    // v395 (SHOULD 70b1) every unanswered call is counted (totals only) on a client copy, whatever the plan, so a portfolio can compare
+    if (typeof upgNoteMissedCall === 'function') await upgNoteMissedCall(env, inbound, 'missed_calls_log').catch(() => false);
     if (!(await planHas(env, 'missed_calls'))) { // v267; v376 (SHOULD 57c) counted for the Upgrades card
       if (typeof upgNoteMissedCall === 'function') await upgNoteMissedCall(env, inbound).catch(() => false);
       return { skipped: 'missed-call follow-up is part of the Growth plan' };

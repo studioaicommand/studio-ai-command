@@ -125,7 +125,9 @@ async function fleetUpgradeWatch(env, items, statuses) {
 var UPG_MC_KEY = "upgrade_missed_calls";
 var UPG_LAPSED_KEY = "upgrade_lapsed";
 var UPG_MC_DAYS = 30;
-async function upgNoteMissedCall(env, inbound) {
+var MISSED_LOG_KEY = "missed_calls_log";
+// v395 (SHOULD 70b1) key: the same count kept under MISSED_LOG_KEY on every plan, for the portfolio comparison
+async function upgNoteMissedCall(env, inbound, key = UPG_MC_KEY) {
   const id = String((inbound && inbound.id) || "");
   if (!id || id.length > 120) return false;
   const inst = await instGet(env).catch(() => null);
@@ -139,7 +141,7 @@ async function upgNoteMissedCall(env, inbound) {
   let t = Date.parse(inbound.dateAdded || "");
   if (isNaN(t) || t > now) t = now;
   if (now - t > UPG_MC_DAYS * 864e5) return false;
-  const r = await secGetStrict(env, UPG_MC_KEY);
+  const r = await secGetStrict(env, key);
   if (!r.ok) return false;
   const v = r.value && typeof r.value === "object" ? r.value : {};
   const calls = v.calls && typeof v.calls === "object" ? { ...v.calls } : {};
@@ -148,7 +150,7 @@ async function upgNoteMissedCall(env, inbound) {
   const cut = now - (UPG_MC_DAYS + 1) * 864e5;
   const kept = Object.entries(calls).filter(([, at]) => Date.parse(at) >= cut).sort((a, b) => Date.parse(a[1]) - Date.parse(b[1])).slice(-400);
   const s = Date.parse(v.since);
-  return clPut(env, { since: new Date(isNaN(s) ? t : Math.min(s, t)).toISOString(), calls: Object.fromEntries(kept) }, UPG_MC_KEY);
+  return clPut(env, { since: new Date(isNaN(s) ? t : Math.min(s, t)).toISOString(), calls: Object.fromEntries(kept) }, key);
 }
 function upgDayStr(ms, tz) {
   try { return new Date(ms).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: tz || "Australia/Brisbane" }); } catch { return new Date(ms).toLocaleDateString("en-AU", { day: "numeric", month: "short" }); }
