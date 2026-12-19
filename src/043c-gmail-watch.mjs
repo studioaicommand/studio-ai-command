@@ -76,10 +76,32 @@ function checkCommandWatch() {
 }
 `;
 }
+// v380 (SHOULD 74) the watch notices when it stops: the owner's script posts every 10 minutes, so once nothing has come
+// for over an hour Settings says "Not heard from Gmail since ..." instead of Connected, and after 3 hours the hourly run
+// sends the owner one calm Telegram (once per silence: it is tied to the last post it saw, so a post clears it and a
+// later silence is told again). A watch that was never set up is left alone; a database blip just waits for next hour.
+var GM_STALE_MS = 36e5, GM_ALERT_MS = 3 * 36e5;
+function gmFresh(st, now = Date.now()) { const t = Date.parse((st && st.last) || ""); return Boolean(t) && now - t <= GM_STALE_MS; }
+async function gmStaleTick(env, now = Date.now()) {
+  const idle = typeof CRON_NOT_DUE !== "undefined" ? CRON_NOT_DUE : null;
+  const rd = await secGetStrict(env, "gmail_watch").catch(() => ({ ok: false }));
+  if (!rd.ok) return idle;
+  const st = rd.value || {}, t = Date.parse(st.last || "");
+  if (!t) return idle; // never set up
+  if (now - t <= GM_ALERT_MS) return { ok: true };
+  const ar = await secGetStrict(env, "gmail_watch_alert").catch(() => ({ ok: false }));
+  if (!ar.ok) return idle;
+  if (ar.value && ar.value.for_last === st.last) return { ok: true, told: true };
+  const tz = typeof localTz === "function" ? await localTz(env).catch(() => "Australia/Sydney") : "Australia/Sydney";
+  const when = new Date(t).toLocaleString("en-AU", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const r = await notify(env, "📧 <b>Your Gmail watch has gone quiet</b>\nNothing has come in from your Gmail since " + gmEsc(when) + ", so new emails aren't reaching you here. Google sometimes stops the little script (a password change or a new sign-in can do it).\n\nTo start it again: open script.google.com, open your Gmail watch project, choose <b>startCommandWatch</b> and press <b>Run</b>. Settings › Security › Gmail has the steps.").catch(() => null);
+  if (r && r.sent) await secPut(env, "gmail_watch_alert", { for_last: st.last, at: new Date(now).toISOString() });
+  return { ok: true, told: Boolean(r && r.sent) };
+}
 async function gmRoute(p, m, env, url) {
   if (p !== "/gmail-watch") return null;
   if (m !== "GET") return null;
   const hook = String(env.PUBLIC_ORIGIN || url.origin).replace(/\/$/, "") + "/api/v1/inbox/gmail/" + (await gmKey(env));
   const st = (await secGet(env, "gmail_watch").catch(() => null)) || {};
-  return new Response(JSON.stringify({ ok: true, connected: Boolean(st.last), last: st.last || null, last_counts: st.last_counts || null, hook, script: gmScript(hook) }), { headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ ok: true, connected: gmFresh(st), stale: Boolean(st.last) && !gmFresh(st), last: st.last || null, last_counts: st.last_counts || null, hook, script: gmScript(hook) }), { headers: { "content-type": "application/json" } });
 }
