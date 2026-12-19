@@ -28,7 +28,7 @@ export function installMocks() {
 export async function startClient(workerPath, port = 8787) {
   installMocks();
   const w = (await import(workerPath + "?ui")).default;
-  const origin = "http://localhost:" + port;
+  let origin = "http://localhost:" + port;
   const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "academy-key", FLEET_TOKEN: "ab".repeat(24), SEAL_KEY: "a".repeat(64), SUPABASE_URL: "https://sb-academy.test", SUPABASE_SECRET_KEY: "fake", ANTHROPIC_API_KEY: "fake-a", TELEGRAM_BOT_TOKEN: "fake-tg", GHL_TOKEN: "fake-ghl", GHL_LOCATION_ID: "loc-academy", PUBLIC_ORIGIN: origin };
   const ctx = { waitUntil(p) { Promise.resolve(p).catch(() => {}); }, passThroughOnException() {} };
   const server = http.createServer(async (req, res) => {
@@ -40,7 +40,16 @@ export async function startClient(workerPath, port = 8787) {
     const h = {}; r.headers.forEach((v, k) => { if (k !== "content-encoding") h[k] = v; });
     res.writeHead(r.status, h); res.end(Buffer.from(await r.arrayBuffer()));
   });
-  await new Promise((ok) => server.listen(port, ok));
+  // SHOULD 75: a random port can already be taken (another program, an outgoing connection on a busy
+  // runner). Fall back to a free port the system picks, and use the port this server really got.
+  const listen = (p) => new Promise((ok, no) => {
+    const onErr = (e) => { server.off("listening", onOk); no(e); };
+    const onOk = () => { server.off("error", onErr); ok(); };
+    server.once("error", onErr); server.once("listening", onOk); server.listen(p);
+  });
+  try { await listen(port); } catch (e) { if (!e || e.code !== "EADDRINUSE") throw e; await listen(0); }
+  origin = "http://localhost:" + server.address().port;
+  env.PUBLIC_ORIGIN = origin;
   const call = async (path, b) => (await w.fetch(new Request(origin + path, { method: b ? "POST" : "GET", headers: { Authorization: "Bearer academy-key", "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }), env, ctx)).json().catch(() => null);
   await call("/api/v1/team/instance", { business_name: "Test Academy", owner_name: "Tess Tester", owner_first: "Tess", template: "courses_coaching", booking_link: "https://academy.test/book", website: "https://academy.test", location: "Sydney NSW", brief: "A meditation school in Sydney.", colours: { primary: "#0f766e" }, modules: {} });
   return { origin, env, DB, call, close: () => new Promise((ok) => server.close(ok)) };
