@@ -4,8 +4,8 @@ const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1);
 const src = (await import("node:fs")).readFileSync(W, "utf8");
 const grab = (name) => { const i = src.indexOf("function " + name + "("); let d = 0, j = src.indexOf(") {\n", i) + 2; for (let k = j; k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}") { d--; if (!d) return src.slice(i, k + 1); } } };
 const store = {}, tgs = [];
-const deps = { secGet: async (e, k) => store[k] || null, secPut: async (e, k, v) => { store[k] = v; }, notify: async (e, t) => { tgs.push(t); return { sent: true }; } };
-const cronRun = new Function("secGet", "secPut", "notify", "var CRON_STEP_MS = 150000; var CRON_BUDGET_MS = 780000; var CRON_ALERT_STREAK = 3; var CRON_NOT_DUE = Symbol('nd');" + grab("cronRun").replace(/^function/, "async function") + "; return { cronRun, CRON_NOT_DUE };")(deps.secGet, deps.secPut, deps.notify);
+const deps = { secGet: async (e, k) => store[k] || null, secGetStrict: async (e, k) => ({ ok: true, value: store[k] || null }), secPut: async (e, k, v) => { store[k] = v; }, notify: async (e, t) => { tgs.push(t); return { sent: true }; } };
+const cronRun = new Function("secGet", "secGetStrict", "secPut", "notify", "var CRON_STEP_MS = 150000; var CRON_BUDGET_MS = 780000; var CRON_ALERT_STREAK = 3; var CRON_READ_RETRY_MS = 0; var CRON_NOT_DUE = Symbol('nd');" + grab("cronRun").replace(/^function/, "async function") + "; return { cronRun, CRON_NOT_DUE };")(deps.secGet, deps.secGetStrict, deps.secPut, deps.notify);
 const ran = [];
 const steps = () => [
   ["Inbox sweep", async () => { ran.push("inbox"); }],

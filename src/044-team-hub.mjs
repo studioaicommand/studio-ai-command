@@ -147,7 +147,16 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
     } finally { clearTimeout(timer); }
   }
   if (typeof cronDbCheck === "function") await cronDbCheck(e, now()).catch((x) => console.error("db check:", x && x.message));
-  const prev = (await secGet(e, "cron_health").catch(() => null)) || {};
+  // v379 (SHOULD 69) the last record is read strictly (tried twice): if it can't be read, this run's results are not
+  // saved over it, so a database blip never wipes the failure streaks or the 48-run history (a job failing every hour
+  // on a flaky database still reaches 3 in a row and alerts, one hour later at most)
+  let prevR = await secGetStrict(e, "cron_health").catch(() => ({ ok: false }));
+  if (!prevR.ok) { await new Promise((r) => setTimeout(r, CRON_READ_RETRY_MS)); prevR = await secGetStrict(e, "cron_health").catch(() => ({ ok: false })); }
+  if (!prevR.ok) {
+    console.error("Hourly run: couldn't read the last health record, so this run's results weren't saved over it (failed: " + (Object.keys(out).filter((k) => out[k].s === "fail").join(", ") || "none") + ")");
+    return { at: new Date(t0).toISOString(), took_ms: now() - t0, steps: out, streaks: {}, skipped: Object.keys(out).filter((k) => out[k].s === "skipped"), history: [], unsaved: true };
+  }
+  const prev = (prevR.value && typeof prevR.value === "object" && !Array.isArray(prevR.value)) ? prevR.value : {};
   const streaks = { ...(prev.streaks || {}) }, alerts = [];
   for (const [k, v] of Object.entries(out)) {
     if (v.s === "fail") { streaks[k] = (streaks[k] || 0) + 1; if (streaks[k] === CRON_ALERT_STREAK) alerts.push(k + ": " + v.err); }
@@ -163,6 +172,7 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   return rec;
 }
 var CRON_NOT_DUE = Symbol("not due");
+var CRON_READ_RETRY_MS = 1500;
 async function teamScheduled(event, env) {
   const e = teamEnv(env);
   // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
