@@ -2979,6 +2979,67 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     const mine = $('#locMine', box); if (mine) mine.onclick = async () => { try { const r = await team('/locations/code'); if (!r || r.ok === false) throw new Error((r && r.error) || 'No code yet.'); await navigator.clipboard.writeText(r.code).catch(() => prompt('This location’s code', r.code)); toast('Copied this location’s code'); } catch (e) { toast(e.message, 'bad'); } };
     $$('[data-loc-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.locRm } }); v240locations(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
   }
+  // v394 portfolio start
+  // (SHOULD 70a2) the app side of portfolio mode. A portfolio Command (set by Studio, Multi-location only) has no
+  // business of its own: its home shows every business connected to it (GET /portfolio), and its own Inbox, Phone calls
+  // and outreach screens and their menu items are hidden (the server already refuses its phone and inbox, v393).
+  const PFO_OFF = ['approvals', 'calls', 'dms', 'copilot', 'finder', 'outreach'];
+  // hides the portfolio's screens in the menus; returns the ids of whole menus (and phone tabs) left empty and taken out
+  function pfoNav(hubs, tabs, off) {
+    PFO_OFF.forEach((v) => off.add(v));
+    const gone = [];
+    for (let hi = hubs.length - 1; hi >= 0; hi--) {
+      const h = hubs[hi], keep = h[3].filter((s) => !off.has(s[0]));
+      if (keep.length) h[3] = keep;
+      else if (hi) { hubs.splice(hi, 1); const ti = tabs.findIndex((t) => t[0] === h[0]); if (ti >= 0) tabs.splice(ti, 1); gone.push(h[0]); }
+    }
+    return gone;
+  }
+  function pfoHtml(d, esc) {
+    const m$ = (x) => '$' + Math.round(+x || 0).toLocaleString('en-AU');
+    const form = '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label class="lab" style="flex:1 1 280px">Location code of a business (from that business’s own Command)<input class="in" id="pfoCode" placeholder="SFL1…"></label><button class="btn pri" id="pfoAdd">Connect business</button></div>';
+    if (!d || d.empty || !(d.rows || []).length) return '<span class="wf-eyebrow">PORTFOLIO</span><h3 style="margin:4px 0">Connect the businesses this Command oversees</h3><p class="mu sm">This Command has no business of its own. Connect each business’s Command with its location code to see them side by side: what each one earned this month, bookings, what’s waiting and which needs attention. Each business keeps its own customers and messages; this only reads their totals.</p>' + form;
+    const T = d.totals || {}, rows = d.rows.filter((r) => !r.self);
+    return '<span class="wf-eyebrow">PORTFOLIO' + (d.month ? ' · ' + esc(d.month) : '') + '</span><h3 style="margin:4px 0">' + m$(T.value) + ' of value across ' + esc(T.sites) + ' business' + (T.sites === 1 ? '' : 'es') + '</h3><p class="mu sm">' + esc(T.bookings) + ' bookings · ' + esc(T.hours) + ' hours saved · ' + esc(T.after_hours) + ' after-hours enquiries answered · ' + esc(T.approvals_waiting) + ' waiting for approval · ' + esc(T.online) + ' of ' + esc(T.sites) + ' online</p>' +
+      ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '<p class="sm good" style="margin-top:8px">Every business is running well.</p>') +
+      '<div style="overflow-x:auto;margin-top:10px"><table class="tbl sm" style="width:100%;min-width:520px"><thead><tr><th style="text-align:left">Business</th><th>Value</th><th>Return</th><th>Bookings</th><th>Hours</th><th>Waiting</th><th></th></tr></thead><tbody>' +
+      rows.map((r, i) => '<tr><td style="text-align:left"><b>' + (i + 1) + '. ' + esc(r.business) + '</b>' + (!r.online ? ' <span class="chip bad">Not answering</span>' : r.healthy === false ? ' <span class="chip warn">Needs a fix</span>' : '') + (r.last_month ? '<div class="mu xs">Last month ' + m$(r.last_month.value) + '</div>' : '') + '</td><td>' + m$(r.value) + '</td><td>' + (r.roi ? esc(r.roi) + 'x' : '–') + '</td><td>' + esc(r.bookings) + '</td><td>' + esc(r.hours) + '</td><td>' + (r.approvals_waiting == null ? '–' : esc(r.approvals_waiting)) + '</td><td><button class="btn sm ghost" data-pfo-rm="' + esc(r.id) + '">Disconnect</button></td></tr>').join('') +
+      '</tbody></table></div><details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
+  }
+  // v394 portfolio end
+  let PFO_P = null;
+  // reads the plan once (signed in, client copies only); on a portfolio Command hides its screens and menu items
+  function pfoCheck() {
+    if (!INST || !INST.custom || !KEY) return Promise.resolve(false);
+    if (PFO_P) return PFO_P;
+    PFO_P = planGet().then((p) => {
+      if (!p) { PFO_P = null; return false; }
+      if (!p.portfolio) return false;
+      pfoNav(HUBS, TABS, INST_OFF).forEach((id) => document.querySelectorAll('[data-nav="' + id + '"],[data-tab="' + id + '"]').forEach((x) => x.remove()));
+      INST_HOME = 'home';
+      document.querySelectorAll('[data-nav]').forEach((a) => { const h = HUBS.find((x) => x[0] === a.dataset.nav); if (h && h[3][0]) a.href = '#/' + h[3][0][0]; });
+      document.querySelectorAll('[data-badge]').forEach((x) => x.remove());
+      setTimeout(render, 0);
+      return true;
+    }).catch(() => { PFO_P = null; return false; });
+    return PFO_P;
+  }
+  (function pfoWatch() { let n = 0; const t = setInterval(() => { if (++n > 600) return clearInterval(t); if (!INST || !KEY || $('#app').hidden) return; clearInterval(t); pfoCheck(); }, 1000); })();
+  addEventListener('hashchange', () => { if (INST && INST.custom && KEY) pfoCheck(); });
+  async function v394portfolio(el) {
+    el.innerHTML = '<section class="wf-glass" id="pfoBox">' + sk(90) + '</section>';
+    const box = $('#pfoBox', el);
+    let d; try { d = await team('/portfolio'); } catch (e) { box.innerHTML = '<span class="wf-eyebrow">PORTFOLIO</span><p class="mu sm">' + esc(e.message) + '</p>'; return; }
+    if (!still('home', el)) return;
+    box.innerHTML = pfoHtml(d, esc);
+    const add = $('#pfoAdd', box); if (add) add.onclick = async () => { add.disabled = true; try { const r = await team('/locations/add', { method: 'POST', body: { code: $('#pfoCode', box).value.trim() } }); if (r && r.ok === false) throw new Error(r.error); toast('Connected ' + (r.business || 'that business')); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); add.disabled = false; } };
+    $$('[data-pfo-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.pfoRm } }); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
+  }
+  const H394 = VIEWS.home;
+  VIEWS.home = async (el) => {
+    if (el.dataset.embed || !(INST && INST.custom) || !(await pfoCheck())) return H394(el);
+    return v394portfolio(el);
+  };
     VIEWS.money = async (el) => {
       await money(el);
       if (!still('money', el)) return;

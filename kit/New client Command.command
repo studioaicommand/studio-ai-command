@@ -28,7 +28,7 @@ if [ "${TEST_ACADEMY:-}" = "1" ]; then
   # v194 Test Academy: Studio's own test client (fake meditation school). Every client update goes here first.
   say "Test Academy (your test client): only the keys are asked for"
   BUSINESS="Test Academy"; SLUG="test-academy"; OWNER="Tess Tester"; PRODUCT="Test Academy Command"; TEMPLATE="courses_coaching"
-  INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; CTZ="${ACADEMY_TZ:-Australia/Sydney}"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core
+  INDUSTRY="online meditation school (test client)"; WEBSITE=""; BOOKING=""; LOCATION="Sydney NSW"; CTZ="${ACADEMY_TZ:-Australia/Sydney}"; COLOUR="#0f766e"; TARGET=""; STAFF=""; PLAN="core"; TIER=core; PORTFOLIO=false
   BRIEF="TEST CLIENT, not a real business. Test Academy runs a 6-week Beginners Meditation course for \$390, a Vedic meditation retreat in Bali each May, and corporate workshops. It helps busy over-50s learn to meditate."
   AEMAIL="$(ask 'Email for Test Academy alerts when Telegram is down (optional, e.g. yours)')"
 else
@@ -52,6 +52,12 @@ TARGET="$(ask 'Monthly revenue goal in AUD (optional)')"
 STAFF="$(ask 'Staff to invite now, as Name:role, comma separated (optional, e.g. Jess:manager,Tom:staff)')"
 PLAN="$(ask 'Plan: core, growth or multi (Multi-location) [core]')"; PLAN="$(printf '%s' "${PLAN:-core}" | tr '[:upper:]' '[:lower:]')"
 case "$PLAN" in core) TIER=core ;; growth|company|full) TIER=growth ;; multi|multi-location) TIER=multi ;; *) die "Plan must be core, growth or multi." ;; esac
+# v394 (SHOULD 70a2) a Multi-location client can be a portfolio Command: no business of its own, it oversees the businesses connected to it
+PORTFOLIO=false
+if [ "$TIER" = multi ]; then
+  PF="$(ask 'Is this a portfolio Command (no business of its own)? yes or no [no]')"; PF="$(printf '%s' "${PF:-no}" | tr '[:upper:]' '[:lower:]')"
+  case "$PF" in y|yes) PORTFOLIO=true ;; n|no) PORTFOLIO=false ;; *) die "Answer yes or no." ;; esac
+fi
 # add-ons are set later in Clients › Client Commands (or ADDONS="phone,winback" before running the kit)
 ADDONS="$(printf '%s' "${ADDONS:-}" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"
 BRIEF="$(ask 'What the business does, in one or two sentences (services, prices, who they help)')"
@@ -181,8 +187,8 @@ UP=""; for i in $(seq 1 60); do curl -sS ${DOH[@]+"${DOH[@]}"} -o /dev/null -w '
 
 say "4/5 Brand, industry template and invites"
 INV="$(printf '%s' "$STAFF" | jq -Rs 'split(",") | map(select(length>0) | split(":") | {name:(.[0]|gsub("^ +| +$";"")), role:((.[1] // "staff")|gsub(" ";""))})')"
-BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tz "$CTZ" --arg tier "$TIER" --arg addons "${ADDONS:-}" --argjson inv "$INV" '
-  {tier:$tier, addons:($addons|split(",")|map(select(length>0))), instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, timezone:$tz, brief:$br,
+BODY="$(jq -n --arg b "$BUSINESS" --arg p "$PRODUCT" --arg o "$OWNER" --arg t "$TEMPLATE" --arg i "$INDUSTRY" --arg w "$WEBSITE" --arg bk "$BOOKING" --arg l "$LOCATION" --arg c "$COLOUR" --arg tg "${TARGET//[^0-9]/}" --arg br "$BRIEF" --arg tz "$CTZ" --arg tier "$TIER" --argjson pf "${PORTFOLIO:-false}" --arg addons "${ADDONS:-}" --argjson inv "$INV" '
+  {tier:$tier, portfolio:$pf, addons:($addons|split(",")|map(select(length>0))), instance:{business_name:$b, product_name:$p, owner_name:$o, owner_first:($o|split(" ")[0]), template:$t, industry:$i, website:$w, booking_link:$bk, location:$l, timezone:$tz, brief:$br,
     colours:{primary:(if ($c|test("^#[0-9a-fA-F]{6}$")) then $c else null end)}, mission_target:(($tg|tonumber?) // 0), apply_template:true, learn_website:($w != ""),
     modules:{outreach:false, social_outreach:false, receptionist_product:false, offers_page:false, site_assistant:false}},
    owner:{name:$o}, invites:$inv}')"
@@ -247,7 +253,7 @@ OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
   echo
   echo "Command:            https://$HOST/command-next"
   echo "Cloudflare Worker:  command-$SLUG (version ${LIVEV:-unknown})"
-  echo "Plan:               $( case "$TIER" in growth) echo Growth ;; multi) echo Multi-location ;; *) echo Core ;; esac )${ADDONS:+ + add-ons: $ADDONS}"
+  echo "Plan:               $( case "$TIER" in growth) echo Growth ;; multi) echo Multi-location ;; *) echo Core ;; esac )$( [ "${PORTFOLIO:-false}" = true ] && echo " (portfolio)" )${ADDONS:+ + add-ons: $ADDONS}"
   echo "Supabase project:   command-$SLUG ($REF, Sydney)"
   echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
   echo "Time zone:          $CTZ (morning brief at 7am their time; change it in their Settings › Brand & features)"
