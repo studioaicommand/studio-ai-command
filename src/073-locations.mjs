@@ -85,7 +85,21 @@ async function fleetCompare(env) {
   }
   const rating = rd && rd.rating != null && +rd.rating > 0 && +rd.rating <= 5 ? Math.round(+rd.rating * 10) / 10 : null;
   const reviews = rd && rd.count != null && Number.isInteger(+rd.count) && +rd.count >= 0 ? +rd.count : null;
-  return { reply_minutes, missed_calls, missed_since, rating, reviews };
+  const week = await fleetWeek(env, now).catch(() => ({ bookings: null, ai_cost: null, days: 7 }));
+  return { reply_minutes, missed_calls, missed_since, rating, reviews, week };
+}
+// v397 (SHOULD 70c1) the business's last 7 days, as totals only: bookings Command made (in chat, approvals or by the
+// Phone AI, the same ones the value ledger counts) and what its AI cost. A part that can't be read is null, never 0.
+async function fleetWeek(env, now = Date.now()) {
+  const cut = encodeURIComponent(new Date(now - 7 * 864e5).toISOString());
+  const [acts, calls, use] = await Promise.all([
+    select(env, "team_actions", "status=eq.done&type=eq.ghl_appointment_book&decided_at=gte." + cut + "&select=id&limit=5000").catch(() => null),
+    select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&occurred_at=gte." + cut + "&select=metadata&limit=5000").catch(() => null),
+    select(env, "team_usage", "created_at=gte." + cut + "&select=cost_aud&limit=20000").catch(() => null)
+  ]);
+  const bookings = Array.isArray(acts) && Array.isArray(calls) ? acts.length + calls.filter((c) => c && c.metadata && c.metadata.booked).length : null;
+  const ai_cost = Array.isArray(use) ? Math.round(use.reduce((a, r) => a + (+r.cost_aud || 0), 0) * 100) / 100 : null;
+  return { bookings, ai_cost, days: 7 };
 }
 function locIndustryKey(s) { return String(s || "").trim().toLowerCase().replace(/[_\s-]+/g, " ").slice(0, 60); }
 function locIndustryLabel(s) { const t = String(s || "").trim().replace(/[_-]+/g, " ").replace(/\s+/g, " ").slice(0, 60); return t ? t[0].toUpperCase() + t.slice(1) : "Other"; }
@@ -134,6 +148,92 @@ async function locSize(env, body) {
   if (!(await clPut(env, { items: next }, "locations"))) return { ok: false, status: 503, error: "Couldn't save that just now. Try again." };
   await audit(env, { actor: "owner", action: "location_size", target_type: "location", target_id: it.host, summary: "Portfolio: size for " + it.business + (size ? (size.staff ? " · " + size.staff + " staff" : "") + (size.revenue ? " · $" + size.revenue.toLocaleString("en-AU") + " a month" : "") : " cleared") }).catch(() => {});
   return { ok: true, id: it.id, size };
+}
+// v397 (SHOULD 70c1) Early warnings on a portfolio Command. Once a week the portfolio's hourly run keeps one snapshot of
+// each connected business (its last 7 days of bookings and AI cost, its typical first reply and its Google rating, all
+// from the business's own status, totals only). A business is slipping when one number got worse two weeks in a row
+// (three snapshots about a week apart): bookings down each week, the first reply slower each week (by 10% and 2 minutes
+// at least), the rating down each week (0.1 at least) or AI cost up each week (by 10% and A$1 at least). Each slip is
+// one issue: it shows in GET /portfolio while it lasts and the portfolio owner's Telegram hears it once. The issue is
+// saved as being told before the message goes, so a database blip can't send it twice; quiet hours hold it until the
+// morning. When the number stops slipping the issue closes, and a later slip is a new issue.
+var PFO_WEEK_MS = 6.5 * 864e5, PFO_KEEP = 6;
+var PFO_METRICS = {
+  bookings: { label: "Bookings", worse: (a, b) => b < a, unit: (v) => v + " a week", say: "bookings fell" },
+  reply_minutes: { label: "First reply", worse: (a, b) => b > a && b - a >= 2 && b >= a * 1.1, unit: (v) => v + " min", say: "first reply got slower" },
+  rating: { label: "Google rating", worse: (a, b) => Math.round((a - b) * 10) >= 1, unit: (v) => v + " stars", say: "Google rating dropped" },
+  ai_cost: { label: "AI cost", worse: (a, b) => b > a && b - a >= 1 && b >= a * 1.1, unit: (v) => "A$" + (+v).toFixed(2) + " a week", say: "AI cost went up" }
+};
+function pfoEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function pfoSnap(st, now) {
+  if (!st || !st.ok) return { at: new Date(now).toISOString(), online: false };
+  const c = (st.compare && typeof st.compare === "object" && st.compare) || {}, w = (c.week && typeof c.week === "object" && c.week) || {};
+  return { at: new Date(now).toISOString(), online: true, bookings: locNum(w.bookings), ai_cost: locNum(w.ai_cost), reply_minutes: locNum(c.reply_minutes), rating: locNum(c.rating) };
+}
+// the slips in one business's snapshots (newest last): only three online snapshots about a week apart count
+function pfoSlips(hist) {
+  const h = (hist || []).slice(-3);
+  if (h.length < 3 || h.some((x) => !x || !x.online)) return null;
+  for (let i = 1; i < 3; i++) { const gap = Date.parse(h[i].at) - Date.parse(h[i - 1].at); if (!(gap >= PFO_WEEK_MS - 36e5 && gap <= 10 * 864e5)) return null; }
+  const out = {};
+  for (const [k, d] of Object.entries(PFO_METRICS)) {
+    const v = h.map((x) => x[k]);
+    out[k] = v.every((x) => x != null) ? (d.worse(v[0], v[1]) && d.worse(v[1], v[2]) ? v : false) : null;
+  }
+  return out;
+}
+function pfoText(business, k, v) {
+  const d = PFO_METRICS[k];
+  return business + "'s " + d.say + " two weeks running (" + d.unit(v[0]) + ", then " + d.unit(v[1]) + ", then " + d.unit(v[2]) + ").";
+}
+async function pfoWarnTick(env, now = Date.now()) {
+  const idle = typeof CRON_NOT_DUE !== "undefined" ? CRON_NOT_DUE : null;
+  const inst = await instGet(env).catch(() => ({}));
+  if (!inst || !inst.custom || !(typeof planPortfolio === "function" && await planPortfolio(env).catch(() => false))) return idle;
+  const rd = await secGetStrict(env, "portfolio_weeks").catch(() => ({ ok: false }));
+  if (!rd.ok) throw new Error("couldn't read the portfolio's weekly numbers, so nothing was checked or sent");
+  const st = rd.value && typeof rd.value === "object" ? rd.value : {};
+  let hist = st.hist && typeof st.hist === "object" ? { ...st.hist } : {}, issues = st.issues && typeof st.issues === "object" ? { ...st.issues } : {};
+  const items = await locList(env), ids = new Set(items.map((x) => x.id));
+  let at = st.at || null, took = false;
+  if (!at || now - Date.parse(at) >= PFO_WEEK_MS) {
+    const live = await Promise.all(items.map((it) => fleetCall(env, it, "status", { timeout: 15e3 }).catch(() => null)));
+    items.forEach((it, i) => {
+      const snap = pfoSnap(live[i], now), name = (live[i] && live[i].ok && live[i].business) || it.business || "A business";
+      hist[it.id] = [...(Array.isArray(hist[it.id]) ? hist[it.id] : []), { ...snap, business: String(name).slice(0, 80) }].slice(-PFO_KEEP);
+      const sl = pfoSlips(hist[it.id]);
+      if (!sl) return; // not enough weeks yet, or not answering: what's known is kept as it is
+      for (const k of Object.keys(PFO_METRICS)) {
+        const key = it.id + ":" + k;
+        if (sl[k]) issues[key] = { ...(issues[key] || { since: snap.at, told: false }), id: it.id, business: String(name).slice(0, 80), metric: k, label: PFO_METRICS[k].label, values: sl[k], text: pfoText(String(name).slice(0, 80), k, sl[k]) };
+        else if (sl[k] === false) delete issues[key];
+      }
+    });
+    at = new Date(now).toISOString(); took = true;
+  }
+  for (const k of Object.keys(hist)) if (!ids.has(k)) delete hist[k];
+  for (const [k, v] of Object.entries(issues)) if (!v || !ids.has(v.id)) delete issues[k];
+  const fresh = Object.entries(issues).filter(([, v]) => !v.told && !v.telling);
+  if (!took && !fresh.length) return { ok: true, checked: false };
+  // saved before anything is sent: the new issues are marked as being told, so a blip after the send can't repeat it
+  for (const [k] of fresh) issues[k] = { ...issues[k], telling: new Date(now).toISOString() };
+  if (!(await clPut(env, { at, hist, issues }, "portfolio_weeks"))) throw new Error("couldn't save the portfolio's weekly numbers, so no warning was sent");
+  if (!fresh.length) return { ok: true, checked: took, warnings: Object.keys(issues).length };
+  const lines = fresh.map(([, v]) => v.text);
+  const msg = (lines.length === 1 ? "📉 <b>Early warning: " + pfoEsc(fresh[0][1].business) + "</b>\n" + pfoEsc(lines[0]) : "📉 <b>Early warnings</b>\n" + lines.map((l) => "• " + pfoEsc(l)).join("\n")) + "\n\nOpen the portfolio to see how it compares with the others.";
+  const r = await notify(env, msg).catch((e) => ({ sent: false, reason: String(e && e.message || e) }));
+  for (const [k] of fresh) { const { telling, ...rest } = issues[k]; issues[k] = r && r.sent ? { ...rest, told: true, told_at: new Date(now).toISOString() } : rest; }
+  // if this save fails the issues stay marked as being told: never sent twice (they still show on the portfolio)
+  await clPut(env, { at, hist, issues }, "portfolio_weeks").catch(() => false);
+  return { ok: true, checked: took, warnings: Object.keys(issues).length, told: Boolean(r && r.sent), held: r && r.sent ? undefined : String((r && r.reason) || "").slice(0, 80) };
+}
+async function pfoWarnings(env, items) {
+  const rd = await secGetStrict(env, "portfolio_weeks").catch(() => ({ ok: false }));
+  if (!rd.ok) return { warnings: [], warnings_unread: true };
+  const ids = new Set((items || []).map((x) => x.id)), iss = (rd.value && rd.value.issues) || {};
+  const warnings = Object.values(iss).filter((v) => v && ids.has(v.id) && PFO_METRICS[v.metric]).map((v) => ({ id: v.id, business: v.business, metric: v.metric, label: v.label, text: v.text, values: v.values, since: v.since }))
+    .sort((a, b) => String(b.since).localeCompare(String(a.since)) || String(a.business).localeCompare(String(b.business)));
+  return { warnings, warnings_week: (rd.value && rd.value.at) || null };
 }
 // v393 (SHOULD 70a) { self: false }: a portfolio Command has no business of its own, so its own row is left out
 async function locOverview(env, opts = {}) {

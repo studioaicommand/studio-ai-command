@@ -283,6 +283,7 @@ async function teamJobList(e, event) {
   const k = (fn) => (key ? fn : () => CRON_NOT_DUE);
   // v287 (R7, SHOULD 59) Studio's own jobs never run on a client copy: their code isn't there, so they would only show as broken
   const studio = (fn) => (inst.custom ? hide() : fn);
+  const pfo397 = inst.custom && typeof pfoWarnTick === "function" && typeof planPortfolio === "function" ? await planPortfolio(e).catch(() => false) : false;
   return ([
     // 1. Keep promises to clients and leads (fast, mostly no AI cost).
     ["AI job recovery", () => recoverCommandJobs(e)],
@@ -317,6 +318,7 @@ async function teamJobList(e, event) {
     ["Leak watch", () => leakWatch(e)],
     ["Monday report", () => mondayReport(e)],
     ["Value report", () => valueMonthly(e, { when })],
+    ["Portfolio warnings", pfo397 ? () => pfoWarnTick(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v397 (SHOULD 70c1) a portfolio Command only
     ["DM desk", () => (instMods.outreach || instMods.social_outreach ? dmDaily(e) : CRON_NOT_DUE)],
     // 3. The team's AI work (each job is also queued and retried on its own).
     ["Task doer", ai(() => taskDoer(e)), { ms: 300000 }],

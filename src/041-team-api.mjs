@@ -70,7 +70,7 @@ async function route2(request, env, url, ctx) {
     else if (seg[0] === "portfolio") {
       if (!pfo) return json({ ok: false, error: "The portfolio view is for a portfolio Command. Ask Studio Flow to set this Command up as one." }, 403);
       // v395 (SHOULD 70b1) compare: like-for-like within each industry, by value per staff member (or per $1,000 revenue)
-      if (p === "/portfolio" && m === "GET") { const items = await locList(env); if (!items.length) return json({ ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [], compare: { groups: [], notes: [] } }); const ov = await locOverview(env, { self: false }); return json({ ...ov, portfolio: true, compare: locCompare(ov.rows) }); }
+      if (p === "/portfolio" && m === "GET") { const items = await locList(env); if (!items.length) return json({ ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [], compare: { groups: [], notes: [] }, warnings: [] }); const ov = await locOverview(env, { self: false }); return json({ ...ov, portfolio: true, compare: locCompare(ov.rows), ...(await pfoWarnings(env, items)) }); }
       if (p === "/portfolio/size" && m === "POST") { const r = await locSize(env, body); const { status, ...rest } = r; return json(rest, r.ok ? 200 : status || 400); }
       return json({ ok: false, error: "Not found." }, 404);
     }
