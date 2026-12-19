@@ -3282,7 +3282,9 @@ async function runTool(name, input, ctx) {
     case "find_replies": {
       const r = await findReplies(env, ctx.settings);
       if (!Array.isArray(r)) return { error: r?.error || "Couldn't read replies." };
-      return { replies: r.map((x) => ({ prospect_id: x.prospect.id, business_name: x.prospect.business_name, contact_id: x.contact_id, channel: x.channel, at: new Date(x.at).toISOString(), their_message: x.text, our_observation: x.prospect.leak, report_url: x.prospect.report_token ? `${env.PUBLIC_ORIGIN || DEFAULT_ORIGIN}/leak-report/${x.prospect.report_token}` : null })) };
+      // v391 (SHOULD 83) only people who really wrote back; opens, clicks and automatic replies are counted, not listed
+      const notReal = r.filter((x) => x.kind && x.kind !== "real");
+      return { not_replies: notReal.length ? notReal.length + " automatic replies, email opens or link clicks left out (they aren't replies)" : undefined, replies: r.filter((x) => !x.kind || x.kind === "real").map((x) => ({ prospect_id: x.prospect.id, business_name: x.prospect.business_name, contact_id: x.contact_id, channel: x.channel, at: new Date(x.at).toISOString(), their_message: x.text, our_observation: x.prospect.leak, report_url: x.prospect.report_token ? `${env.PUBLIC_ORIGIN || DEFAULT_ORIGIN}/leak-report/${x.prospect.report_token}` : null })) };
     }
     case "acquisition_costs":
       return costSummary(env, ctx.settings, clamp(input.days, 1, 365, 30));
@@ -3327,6 +3329,12 @@ async function runTool(name, input, ctx) {
       return out;
     }
     case "update_prospect": {
+      // v391 (SHOULD 83) "replied" only when a person really wrote back, never for an open, a click or an auto-reply
+      if (input.status === "replied" && typeof replyStatusRefusal === "function") {
+        const [cur] = await select(env, "agent_prospects", `id=eq.${enc2(input.id)}&select=id,status,ghl_contact_id&limit=1`).catch(() => []);
+        const no = cur ? await replyStatusRefusal(env, cur) : null;
+        if (no) return { error: no };
+      }
       const patch = { updated_at: now3() };
       if (input.status) patch.status = input.status;
       if (input.evidence) patch.evidence = String(input.evidence).slice(0, 2e3);

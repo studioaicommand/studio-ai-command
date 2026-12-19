@@ -56,15 +56,18 @@ async function findReplies(env, settings, { hours = 72 } = {}) {
     const p = byContact[c.contactId];
     const at = stamp(c.lastMessageDate);
     if (!p || at < cutoff || seen[c.id] && seen[c.id] >= at) continue;
-    let dir = c.lastMessageDirection, text = c.lastMessageBody;
-    if (!dir) {
-      const m = await getMessages(env, c.id, 3).catch(() => null);
-      const last = (m?.messages?.messages || m?.messages || [])[0];
-      dir = last?.direction;
-      text = text || last?.body;
-    }
+    let dir = c.lastMessageDirection, text = c.lastMessageBody, type = c.lastMessageType || "", subject = "";
+    if (dir && dir !== "inbound") continue;
+    // v391 (SHOULD 83) read the newest message itself (its type, the email's subject and the whole text): the
+    // conversation's summary can't tell an email open, a link click or activity from a person writing back
+    const m = await getMessages(env, c.id, 5).catch(() => null);
+    const list = (m?.messages?.messages || m?.messages || []).filter((x) => x && typeof x === "object");
+    if (list.some((x) => x.dateAdded)) list.sort((a, b) => stamp(b.dateAdded) - stamp(a.dateAdded));
+    const last = list[0];
+    if (last) { dir = last.direction; text = last.body || text; type = last.messageType || (typeof last.type === "string" ? last.type : "") || type; subject = replyMsgSubject(last); }
     if (dir !== "inbound") continue;
-    out.push({ conversation_id: c.id, at, contact_id: c.contactId, channel: c.lastMessageType || c.type || null, text: String(text || "").slice(0, 1500), prospect: p });
+    const kind = replyKind(last && last.direction === "inbound" ? last : { direction: dir, messageType: type, body: text, subject });
+    out.push({ conversation_id: c.id, at, contact_id: c.contactId, channel: type || c.type || null, text: String(text || "").slice(0, 1500), subject: subject.slice(0, 300), kind, real: kind === "real", prospect: p });
   }
   return out;
 }
@@ -77,10 +80,13 @@ async function checkReplies(env, runAgent2, { force = false } = {}) {
   for (const r of fresh) seen[r.conversation_id] = r.at;
   const keep = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 300);
   if (fresh.length) await saveSetting(env, "replies", { seen: Object.fromEntries(keep), last_check: now() });
-  const autos = fresh.filter((r) => isAutoReply(r.text, r.subject || ""));
+  // v391 (SHOULD 83) an email open, a link click or other activity is never a reply: no note, no status, no count
+  const notMsg = fresh.filter((r) => r.kind === "not_message");
+  if (notMsg.length) fresh = fresh.filter((r) => !notMsg.includes(r));
+  const autos = fresh.filter((r) => r.kind === "auto" || isAutoReply(r.text, r.subject || ""));
   for (const r of autos) { await addNote(env, r.contact_id, "Command: automatic reply (out of office or 'we got your message'). Not treated as a reply; no response drafted, follow-ups continue until a person writes back: " + String(r.text).slice(0, 300)).catch(() => {}); await addTags(env, r.contact_id, ["auto-reply-received"]).catch(() => {}); }
   if (autos.length) fresh = fresh.filter((r) => !autos.includes(r));
-  if (!fresh.length) return { checked: true, new: 0, auto_replies: autos.length };
+  if (!fresh.length) return { checked: true, new: 0, auto_replies: autos.length, not_replies: notMsg.length };
   if (typeof dealOnReply === "function") for (const r of fresh) await dealOnReply(env, r.contact_id, { source: "Outreach reply", settings }); // v390 (SHOULD 82)
   await Promise.all(fresh.map((r) => update(env, "agent_prospects", `id=eq.${r.prospect.id}`, { status: "replied", updated_at: now() }).catch(() => {
   })));

@@ -1138,7 +1138,7 @@ async function inboxHandle(env, body) {
   if (!text) return { skipped: 'empty' };
   if (inboxIsOptOut(text)) return inboxOptOut(env, contactId, text, channel);
   if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
-  if (isAutoReply(text, inbound.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
+  if (isAutoReply(text, inbound.subject || inbound.meta?.email?.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));
   if (body.event === 'sweep') { const lq = (await v101Get(env, 'inbox_quiet').catch(() => null)) || { items: [] }; if ((lq.items || []).some((x) => x.message_id === msgId)) return { skipped: 'already seen' }; }
   // v390 (SHOULD 82) a person really wrote in: make or move their deal in the GoHighLevel pipeline (never twice, never back)

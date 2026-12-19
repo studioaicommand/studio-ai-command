@@ -132,6 +132,9 @@ async function outFixTick(env) {
   let rr = await outRecheckReplies(env).catch(() => null);
   // v285 once more with the wider auto-reply check (bulk "we have received a number of enquiries" notices)
   if (rr === CRON_NOT_DUE) rr = await outRecheckReplies(env, { key: "reply_recheck_v285" }).catch(() => null);
+  // v391 (SHOULD 83) once more, strictly: a business marked replied with nothing from a person in GoHighLevel (only an
+  // email open, a link click, activity or automatic replies) goes back to sent
+  if (rr === CRON_NOT_DUE) rr = await outRecheckReplies(env, { key: "reply_recheck_v391", strict: true }).catch(() => null);
   const a = await outRepair(env).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   const b = await sbFollowTick(env).catch(() => 0);
   if (a === CRON_NOT_DUE && !b && lim === CRON_NOT_DUE && rr === CRON_NOT_DUE) return CRON_NOT_DUE;
@@ -139,18 +142,32 @@ async function outFixTick(env) {
 }
 // v179 Past "replies" are re-checked once: if everything a business sent back was automatic (out of office, a bounce,
 // "we got your message", a holiday closure), they go back to "sent", lose the replied tag and land on the call list.
-async function outRecheckReplies(env, { max = 20, key = "reply_recheck_v179" } = {}) {
+async function outRecheckReplies(env, { max = 20, key = "reply_recheck_v179", strict = false } = {}) {
   const k = key;
   const st = (await secGet(env, k).catch(() => null)) || {};
   if (st.finished) return CRON_NOT_DUE;
   const doneIds = new Set(st.ids || []);
-  const P = await select(env, "agent_prospects", "status=eq.replied&ghl_contact_id=not.is.null&select=id,business_name,ghl_contact_id&limit=1000").catch(() => []);
+  const P = await select(env, "agent_prospects", "status=eq.replied&ghl_contact_id=not.is.null&select=id,business_name,ghl_contact_id" + (strict ? ",call_status,call_outcome,dm:leak_report->dm" : "") + "&limit=1000").catch(() => null);
+  if (strict && !Array.isArray(P)) return { error: "couldn't read prospects" };
   const todo = (P || []).filter((p) => !doneIds.has(p.id));
   const reverted = st.reverted || [];
-  let n = 0;
+  let n = 0, unsure = 0;
   for (const p of todo) {
     if (n >= max) break;
     n++;
+    if (strict) {
+      // the owner's own word stays: a call where they were interested or booked, or a DM marked as replied
+      if (["interested", "booked", "connected", "awaiting_decision_maker"].includes(p.call_status) || ["interested", "booked", "awaiting_decision_maker"].includes(p.call_outcome) || (((p.dm || (p.leak_report && p.leak_report.dm)) || {}).status === "replied")) { doneIds.add(p.id); continue; }
+      const real = await contactHasRealReply(env, p.ghl_contact_id).catch(() => null);
+      if (real === null) { unsure++; continue; } // GoHighLevel didn't answer: look again next hour, never revert on a guess
+      doneIds.add(p.id);
+      if (real) continue;
+      await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { status: "sent" }).catch(() => {});
+      await removeTags(env, p.ghl_contact_id, ["outreach-replied"]).catch(() => {});
+      await addNote(env, p.ghl_contact_id, "Command: nobody at this business has actually written back (only an email open, a link click or an automatic reply), so it isn't counted as a reply. Back on the call list.").catch(() => {});
+      reverted.push(p.business_name);
+      continue;
+    }
     doneIds.add(p.id);
     const conv = await req(env, "GET", "/conversations/search?" + q({ locationId: env.GHL_LOCATION_ID, contactId: p.ghl_contact_id, limit: 3 })).catch(() => null);
     const texts = [];
@@ -164,12 +181,12 @@ async function outRecheckReplies(env, { max = 20, key = "reply_recheck_v179" } =
     await addNote(env, p.ghl_contact_id, "Command: every message back from this business was automatic (out of office, a bounce, a 'we got your message' or a holiday closure), so it isn't counted as a reply. Back on the call list.").catch(() => {});
     reverted.push(p.business_name);
   }
-  const finished = todo.length <= n;
+  const finished = todo.length <= n && !unsure;
   await secPut(env, k, { ids: [...doneIds].slice(-2000), reverted: reverted.slice(-200), finished, at: new Date().toISOString() });
   if (finished && reverted.length && telegramReady(env, await getSettings(env).catch(() => ({})))) {
-    await notify(env, "\u{1F916} <b>Automatic replies cleaned up</b>\n\n" + reverted.length + " businesses were marked as replied, but everything they sent back was automatic (out of office, bounce, holiday closure). They're back on your call list:\n" + esc2(reverted.slice(0, 40).join(", "))).catch(() => {});
+    await notify(env, strict ? "\u{1F916} <b>Reply count corrected</b>\n\n" + reverted.length + " businesses were marked as replied, but nobody there actually wrote back (only an email open, a link click or an automatic reply). They're back on your call list:\n" + esc2(reverted.slice(0, 40).join(", ")) : "\u{1F916} <b>Automatic replies cleaned up</b>\n\n" + reverted.length + " businesses were marked as replied, but everything they sent back was automatic (out of office, bounce, holiday closure). They're back on your call list:\n" + esc2(reverted.slice(0, 40).join(", "))).catch(() => {});
   }
-  return { checked: n, reverted: reverted.length, finished };
+  return { checked: n, reverted: reverted.length, finished, ...(unsure ? { not_checked_yet: unsure } : {}) };
 }
 // v179 Ty asked for 40 cold emails a day (his maximum): set once, in the cloud.
 async function outLimits179(env) {
@@ -206,7 +223,7 @@ async function outCallPoints(env, names) {
     if (gap && !/^no clea/i.test(gap)) pts.push("The gap: " + String(gap).replace(/\s+/g, " ").slice(0, 220) + (/[.!?]$/.test(gap) ? "" : "."));
     const d = (D || []).find((x) => x.business_name === p.business_name);
     // v285 someone who wrote back is never told "haven't replied yet": Ty opens with their reply
-    if (p.status === "replied") pts.push("They wrote back to your email. Open with: \"Thanks for getting back to me. I wanted to follow up properly by phone.\"");
+    if (p.status === "replied") pts.push("They wrote back to your " + (lr.dm && lr.dm.status === "replied" ? "message" : "email") + ". Open with: \"Thanks for getting back to me. I wanted to follow up properly by phone.\"");
     else if (d && d.views > 0) pts.push("They've opened what we sent " + d.views + (d.views === 1 ? " time" : " times") + ". Mention it lightly: \"I saw you had a look at the page I put together.\"");
     else if (p.status === "sent" || p.email) pts.push("They've had an email from you but haven't replied yet. \"I sent you a short note last week, just following up in person.\"");
     // v228 the ask matches the offer they were emailed
