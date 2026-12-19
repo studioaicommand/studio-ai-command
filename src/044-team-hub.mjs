@@ -129,10 +129,41 @@ async function cronDbCheck(e, now = Date.now()) {
   }
   return p;
 }
+// v384 (SHOULD 78) one run of a job at a time. The hourly run and an approved "Run again" card (cronRerun) each first
+// save their own claim row (cronrun:<time>:h:<random> for the hourly run, cronrun:<time>:j:<job hash>:<random> for a
+// rerun, with the job's name and when the claim runs out), then read the claims still live. Each saves before it reads,
+// so two runs can never both miss each other. A rerun that sees the hourly run going, or another rerun of the same job,
+// runs nothing and says why; the hourly run leaves out (as not due, streak kept) any job a rerun had already claimed.
+// A rerun that can't save or read its claim runs nothing (fail closed); the hourly run then runs as before. Claims are
+// removed when the run ends and expire on their own if the runtime cuts a run off.
+var CRON_LOCK_PRE = "cronrun:";
+var CRON_LOCK_MAX_MS = CRON_BUDGET_MS + 600000 + 60000;
+var cronLockTs = (t) => String(Math.max(0, Math.floor(t))).padStart(15, "0");
+var cronLockRe = /^cronrun:\d{15}:(h|j:[0-9a-f]{8}):[0-9a-f]{12}$/;
+function cronJobHash(name) { let h = 0x811c9dc5; for (const c of String(name)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, "0"); }
+async function cronClaim(env, kind, job, ttl) {
+  const t = Date.now(), rnd = Array.from(crypto.getRandomValues(new Uint8Array(6))).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const mine = CRON_LOCK_PRE + cronLockTs(t) + ":" + (kind === "h" ? "h" : "j:" + cronJobHash(job)) + ":" + rnd;
+  try { await call(env, "POST", "team_settings", [{ key: mine, value: { kind, job: kind === "h" ? null : String(job), until: t + ttl }, updated_at: new Date(t).toISOString() }], "return=minimal"); } catch { return null; }
+  const release = () => remove(env, "team_settings", "key=eq." + encodeURIComponent(mine)).catch(() => {});
+  let rows;
+  try { rows = await select(env, "team_settings", "select=key,value&key=like." + encodeURIComponent(CRON_LOCK_PRE) + "*&order=key.desc&limit=200"); } catch { rows = null; }
+  if (!Array.isArray(rows)) { await release(); return null; }
+  const claimsRead = rows.filter((r) => r && typeof r.key === "string" && r.key !== mine && cronLockRe.test(r.key));
+  const live = claimsRead.filter((r) => r.value && typeof r.value === "object" && Number(r.value.until) > Date.now())
+    .map((r) => ({ kind: r.value.kind === "h" ? "h" : "j", job: typeof r.value.job === "string" ? r.value.job : "" }));
+  // claims left by a run the runtime cut off are tidied one exact key at a time (never a range delete)
+  for (const r of claimsRead.filter((r) => !(r.value && typeof r.value === "object" && Number(r.value.until) > Date.now())).slice(0, 10)) await remove(env, "team_settings", "key=eq." + encodeURIComponent(r.key)).catch(() => {});
+  return { key: mine, release, live };
+}
 async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now() } = {}) {
+  const claim = typeof cronClaim === "function" ? await cronClaim(e, "h", "", CRON_LOCK_MAX_MS).catch(() => null) : null;
+  const busy = new Set((claim?.live || []).filter((c) => c.kind === "j" && c.job).map((c) => c.job));
+  try {
   const t0 = now(), out = {};
   for (const [name, fn, o = {}] of steps) {
     if (now() - t0 > budget && !o.always) { out[name] = { s: "skipped" }; continue; }
+    if (busy.has(name)) { out[name] = { s: "idle", note: "being run again from an approved card" }; continue; }
     const s0 = now(), ms = o.ms || CRON_STEP_MS; let timer;
     try {
       const r = await Promise.race([Promise.resolve().then(fn), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("still running after " + Math.round(ms / 1000) + "s, moved on")), ms); })]);
@@ -170,6 +201,7 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.", { alert: true }).catch(() => {});
   if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true, alert: true }).catch(() => {});
   return rec;
+  } finally { if (claim) await claim.release(); }
 }
 var CRON_NOT_DUE = Symbol("not due");
 var CRON_READ_RETRY_MS = 1500;
@@ -327,7 +359,16 @@ async function cronRerun(env, name) {
   const e = teamEnv(env);
   const step = (await teamJobList(e, { scheduledTime: Date.now() })).find(([n]) => n === name);
   if (!step) return { ok: false, error: "There's no background job called \"" + String(name).slice(0, 80) + "\" on this Command, so nothing ran." };
-  const [, fn, o = {}] = step, ms = o.ms || CRON_STEP_MS, t0 = Date.now();
+  const [, fn, o = {}] = step, ms = o.ms || CRON_STEP_MS;
+  // v384 (SHOULD 78) never at the same time as the hourly run or another rerun of the same job
+  const claim = await cronClaim(e, "j", name, ms + 60000).catch(() => null);
+  if (!claim) return { ok: false, ran: false, error: "Couldn't check whether " + name + " is already running (the database didn't answer), so it wasn't run again. Ask again in a few minutes." };
+  const other = claim.live.find((c) => c.kind === "h" || c.job === name);
+  if (other) { await claim.release(); return { ok: false, ran: false, busy: true, error: other.kind === "h" ? name + " wasn't run again because the hourly run is going right now and runs it too. If it still fails afterwards, ask again in a few minutes." : name + " is already being run again right now, so it wasn't started a second time." }; }
+  try { return await cronRerunLocked(e, name, fn, ms); } finally { await claim.release(); }
+}
+async function cronRerunLocked(e, name, fn, ms) {
+  const t0 = Date.now();
   let res, timer;
   try {
     const r = await Promise.race([Promise.resolve().then(fn), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("still running after " + Math.round(ms / 1000) + "s, stopped waiting")), ms); })]);
