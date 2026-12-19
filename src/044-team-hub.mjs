@@ -666,7 +666,10 @@ async function commandRoute(request, env, ctx, url) {
       const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(async (err) => { await cl.release(); throw err; });
       if (!r.ok || r.headers.get("x-sf-ai") === "limit") await cl.release(); // v303 no call started: it holds no place
       if (r.headers.get("x-sf-ai") === "limit") return jerr(METER_LIMIT_MSG, 429);
+      // v389 (SHOULD 74) OpenAI out of credit: said plainly, Health shows it, the owner is told on Telegram once a day
+      if (await oaiCreditRefused(r)) { await oaiCreditOut(e, "command").catch(() => {}); return Response.json({ ok: false, error: OAI_CREDIT_OWNER + " You can type to " + ((await instGet(e).catch(() => null))?.product_name || "Command") + " meanwhile.", voice_off: true }, { status: 503, headers: { "Cache-Control": "no-store" } }); }
       if (!r.ok) return jerr("OpenAI voice returned HTTP " + r.status + ". Check API billing and model access.", 502);
+      await oaiCreditOk(e).catch(() => {});
       // v233 remember the call so the app's once-a-minute tick meters its real length
       const callId = await voiceLiveStart(e, r, env.STUDIO_VOICE_MODEL || "gpt-realtime-2.1", { claim: cl.claim });
       return new Response(await r.text(), { headers: { "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
@@ -1742,7 +1745,7 @@ async function inboxReview(env, contactId, settings) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle };
+return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR };
 })();
 // ── end Executive Team ──
 

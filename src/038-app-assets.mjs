@@ -1245,7 +1245,8 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
         ["Payments \xB7 Stripe (read-only)", ok(th && th.stripe), th && th.stripe ? "Revenue, invoices and subscriptions" : fix],
         ["Your AI team", ok(th && th.claude), th && th.claude ? "Department heads online" : "Ask us to check your AI team"],
         ["Your data", ok(db && db.ok !== false && th && th.supabase_team_tables), "Private to your business, stored in Australia"],
-        ["Voice", "ok", "Talk to " + esc(INST.product_name || "Command") + " in this app"],
+        // v389 (SHOULD 74) voice shows when OpenAI refused it for credit
+        th && th.voice && th.voice.credit_out ? ["Voice", "warn", th.voice.note || "Voice is off: the OpenAI balance is empty."] : ["Voice", "ok", "Talk to " + esc(INST.product_name || "Command") + " in this app"],
         ["Message replies", ghlOk ? "ok" : "off", ghlOk ? "SMS, Instagram, Facebook and web chat (Autopilot \u203A Message replies)" : fix],
       ];
       // v157 email and Google, with each service's own logo
@@ -1263,7 +1264,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       ["Payments \xB7 Stripe", ok(th && th.stripe), th && th.stripe ? "Read-only key \xB7 revenue, invoices, subscriptions" : "Check STRIPE_READ_KEY"],
       ["Executive team \xB7 Claude", ok(th && th.claude), th && th.claude ? "Your AI team is online" + (th.web_search ? " \xB7 web search on" : "") : "Add ANTHROPIC_API_KEY"],
       ["Database \xB7 Supabase", ok(db && db.ok !== false && th && th.supabase_team_tables), "Memory, reports, approvals, goals"],
-      ["Voice \xB7 OpenAI realtime", "ok", "Private voice in this command centre"],
+      th && th.voice && th.voice.credit_out ? ["Voice \xB7 OpenAI realtime", "warn", th.voice.note || "Voice is off: the OpenAI balance is empty."] : ["Voice \xB7 OpenAI realtime", "ok", "Private voice in this command centre"],
       ["Public page", site && site.public_v2 ? "ok" : "warn", site && site.public_v2 ? "Upgraded page is live" : "Upgrade ready: switch it on in Autopilot"],
       ["Message replies \xB7 GHL", "ok", "SMS, Instagram, Facebook and web chat answered by Command (Autopilot \u203A Message replies)"],
       ["Advertising", "off", "Not connected yet"],

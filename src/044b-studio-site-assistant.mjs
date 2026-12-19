@@ -469,7 +469,10 @@ async function siteGuardFetch(g, request) {
     form.set('session', JSON.stringify({ type: 'realtime', model: g.env.STUDIO_VOICE_MODEL || 'gpt-realtime-2.1', instructions: siteInstructions(d.offer, 'voice') + (d.site_style ? '\n\nHOW YOU SOUND: ' + String(d.site_style).slice(0, 400) : '') + (v0.history.length ? '\n\nEARLIER IN THIS CHAT (typed):\n' + v0.history.map((h) => h.role + ': ' + h.content).join('\n').slice(-2500) : ''), tools: siteRealtimeTools, tool_choice: 'auto', max_output_tokens: 600,
       audio: { input: { transcription: { model: (globalThis.__SF_TRANSCRIBE||'gpt-transcribe') }, noise_reduction: { type: g.env.STUDIO_SITE_VOICE_NOISE || 'near_field' }, turn_detection: { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: true } }, output: { voice: (/^(cedar|ash|verse|echo|ballad|marin|coral|sage|shimmer|alloy)$/.test(d.site_voice || '') ? d.site_voice : '') || g.env.STUDIO_SITE_VOICE || 'marin' } } }));
     const r = await fetch('https://api.openai.com/v1/realtime/calls', { method: 'POST', headers: { Authorization: 'Bearer ' + g.env.OPENAI_API_KEY }, body: form, signal: AbortSignal.timeout(30000) });
+    // v389 (SHOULD 74) OpenAI out of credit: the visitor keeps typing, Ty is told on Telegram once a day, Health shows it
+    if (await oaiCreditRefused(r)) { await oaiCreditOut(g.env, 'site').catch(() => {}); throw new TestError(OAI_CREDIT_VISITOR, 503); }
     if (!r.ok) throw new TestError('Voice is briefly unavailable. You can keep typing.', 502);
+    await oaiCreditOk(g.env).catch(() => {});
     const callId = (r.headers.get('Location') || '').split('/').pop();
     if (!/^rtc_[a-zA-Z0-9_-]+$/.test(callId || '')) throw new TestError('Voice couldn\'t start safely. You can keep typing.', 502);
     const answer = await r.text();

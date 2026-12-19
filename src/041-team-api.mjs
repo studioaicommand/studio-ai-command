@@ -866,6 +866,8 @@ async function health(env) {
   out.ghl_live = !!live;
   out.calendars = Array.isArray(cals) ? cals.length : 0;
   out.ghl_calendar = out.ghl_live && out.calendars > 0;
+  // v389 (SHOULD 74) voice: on whenever there's an OpenAI key; off for credit when OpenAI last refused a call for it
+  out.voice = { on: !!env.OPENAI_API_KEY, ...(env.OPENAI_API_KEY ? await oaiCreditGet(env).catch(() => ({ credit_out: false })) : { credit_out: false }) };
   return out;
 }
 var slim = ({ candidates, ...j }) => ({ ...j, candidates: (candidates || []).map((c) => ({ name: c.business_name, state: c.state })) });

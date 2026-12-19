@@ -345,7 +345,10 @@ async function voiceStart(request, env, url, c, ctx) {
   const r = await fetch("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY }, body: form2, signal: AbortSignal.timeout(3e4) }).catch(() => null);
   if (!r || !r.ok || r.headers.get("x-sf-ai") === "limit") await cl.release(); // v303 no call started: it holds no place
   if (r && r.headers.get("x-sf-ai") === "limit") return jerr2("Voice is resting for now: please type your message and I'll help straight away.", 429);
+  // v389 (SHOULD 74) OpenAI out of credit: the visitor is offered the chat (the widget hides the mic), the owner is told once a day
+  if (r && await oaiCreditRefused(r)) { await oaiCreditOut(env, "widget").catch(() => {}); return Response.json({ ok: false, error: OAI_CREDIT_VISITOR, voice_off: true }, { status: 503, headers: cors() }); }
   if (!r || !r.ok) return jerr2("Voice is busy right now: please try again or type instead.", 502);
+  await oaiCreditOk(env).catch(() => {});
   const callId = c.id ? await voiceLiveStart(env, r, env.CLIENT_VOICE_MODEL || "gpt-realtime-2.1", { ...wVoiceOpts(c), claim: cl.claim }) : null;
   return new Response(await r.text(), { headers: { ...cors(), "Content-Type": "application/sdp", "Cache-Control": "no-store", ...(callId ? { "X-SF-Call": callId } : {}) } });
 }
@@ -499,7 +502,7 @@ VS="v"+(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Dat
 vui(true,"Connecting\u2026","Allow the microphone when asked, then just talk.");try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});try{SFO.meter(mic,"in")}catch(e){}pc=new RTCPeerConnection();var au=new Audio();au.autoplay=true;pc.ontrack=function(e){try{SFO.meter(e.streams[0],"out")}catch(x){}au.srcObject=e.streams[0]};
 pc.addTrack(mic.getTracks()[0],mic);dc=pc.createDataChannel("oai-events");dc.onmessage=function(m){try{onEv(JSON.parse(m.data))}catch(e){}};dc.onopen=function(){t0=Date.now();vui(true,"Live: say hello","");dc.send(JSON.stringify({type:"response.create"}))};
 var of=await pc.createOffer();await pc.setLocalDescription(of);var r=await fetch("/api/v1/w/"+C.k+"/voice"+Q,{method:"POST",headers:{"content-type":"application/sdp"},body:of.sdp});
-if(!r.ok){var j=await r.json().catch(function(){return{}});throw new Error(j.error||"Voice isn't available right now.")}
+if(!r.ok){var j=await r.json().catch(function(){return{}});if(j.voice_off&&talk){talk.style.display="none"}throw new Error(j.error||"Voice isn't available right now.")}
 VC=r.headers.get("X-SF-Call")||"";
 await pc.setRemoteDescription({type:"answer",sdp:await r.text()});clearInterval(tk);tk=setInterval(function(){var id=VC;if(!id)return;fetch("/api/v1/w/"+C.k+"/voice-tick"+Q,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({session:VS,call:id})}).then(function(x){return x.json()}).then(function(j){if(j&&j.stop&&VC===id)hang(j.stop)}).catch(function(){})},60000);timer=setTimeout(function(){hang("That's our time for this call. Feel free to keep chatting here, or leave your number and the team will call you.")},C.vmax*1000)}
 catch(e){hang(e&&e.name==="NotAllowedError"?"Voice needs microphone access. You can type instead.":(e.message||"Voice isn't available right now. You can type instead."))}});
