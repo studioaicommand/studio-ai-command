@@ -180,6 +180,9 @@ async function cronNotify(env) {
 ${e.cal} \xB7 ${new Date(e.startTime).toLocaleString("en-AU", { timeZone: inst253 && inst253.custom ? (tzValid(inst253.timezone) ? inst253.timezone : CLIENT_TZ_DEFAULT) : "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
 I'll prep a call brief before it starts.`, { urgent: true, settings });
     }
+    // v390 (SHOULD 82) a new booking moves that person's deal to the booked stage (or makes one there); never for a
+    // cancelled or no-show booking, and never on the very first check (that only files the bookings already there)
+    if (st.seen_events && typeof dealOnBooking === "function") for (const e of fresh.slice(0, 20)) if (e.contactId && !/cancel|no.?show|invalid/i.test(String(e.appointmentStatus || e.status || ""))) await dealOnBooking(env, e.contactId, { source: "Booking", settings });
     next.seen_events = [...seen].slice(-300);
   } catch (e) {
     console.error("booking watch:", e.message);

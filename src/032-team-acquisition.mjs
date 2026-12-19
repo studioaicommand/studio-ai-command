@@ -81,6 +81,7 @@ async function checkReplies(env, runAgent2, { force = false } = {}) {
   for (const r of autos) { await addNote(env, r.contact_id, "Command: automatic reply (out of office or 'we got your message'). Not treated as a reply; no response drafted, follow-ups continue until a person writes back: " + String(r.text).slice(0, 300)).catch(() => {}); await addTags(env, r.contact_id, ["auto-reply-received"]).catch(() => {}); }
   if (autos.length) fresh = fresh.filter((r) => !autos.includes(r));
   if (!fresh.length) return { checked: true, new: 0, auto_replies: autos.length };
+  if (typeof dealOnReply === "function") for (const r of fresh) await dealOnReply(env, r.contact_id, { source: "Outreach reply", settings }); // v390 (SHOULD 82)
   await Promise.all(fresh.map((r) => update(env, "agent_prospects", `id=eq.${r.prospect.id}`, { status: "replied", updated_at: now() }).catch(() => {
   })));
   const origin = env.PUBLIC_ORIGIN || DEFAULT_ORIGIN;

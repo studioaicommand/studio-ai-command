@@ -1141,6 +1141,8 @@ async function inboxHandle(env, body) {
   if (isAutoReply(text, inbound.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));
   if (body.event === 'sweep') { const lq = (await v101Get(env, 'inbox_quiet').catch(() => null)) || { items: [] }; if ((lq.items || []).some((x) => x.message_id === msgId)) return { skipped: 'already seen' }; }
+  // v390 (SHOULD 82) a person really wrote in: make or move their deal in the GoHighLevel pipeline (never twice, never back)
+  if (typeof dealOnReply === 'function') await dealOnReply(env, contactId, { source: INBOX_CHANNELS[channel].label + ' message', settings });
 
   // A person on the team replied recently → Command stays out of it.
   const since = Date.now() - INBOX_LIMITS.humanQuietMins * 6e4;

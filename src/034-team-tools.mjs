@@ -662,6 +662,7 @@ async function crmBook(env, p) {
   const id = d?.id || d?.appointment?.id || d?.event?.id;
   if (!id) throw new Error("The calendar didn't confirm the booking.");
   if (p.notes) await addNote(env, p.contact_id, "Booked by Studio AI: " + String(p.notes).slice(0, 2e3)).catch(() => {});
+  if (typeof dealOnBooking === "function") await dealOnBooking(env, p.contact_id, { source: "Booking" }); // v390 (SHOULD 82)
   return { ok: true, note: "Booked for " + fmtBne(new Date(st).toISOString(), btz) + " (" + tzPlace(btz) + " time).", appointment_id: id };
 }
 

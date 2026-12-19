@@ -165,7 +165,7 @@ var DEFAULT_SETTINGS = {
 async function getSettings(env) {
   let rows = [];
   try {
-    rows = await select(env, "team_settings", "select=key,value&key=not.like.wsd*:*&key=not.like.wchat:*").catch(() => select(env, "team_settings", "select=key,value"));
+    rows = await select(env, "team_settings", "key=not.like.deal:*&select=key,value&key=not.like.wsd*:*&key=not.like.wchat:*").catch(() => select(env, "team_settings", "select=key,value"));
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
@@ -178,7 +178,7 @@ async function getSettings(env) {
   if (stored.replies && typeof stored.replies === "object") out.replies = stored.replies;
   if (stored.pricing && typeof stored.pricing === "object") out.pricing = stored.pricing;
   if (Array.isArray(stored.hunts)) out.hunts = stored.hunts;
-  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach"]) if (stored[k] !== void 0) out[k] = stored[k];
+  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach", "deals"]) if (stored[k] !== void 0) out[k] = stored[k]; // v390 deals: SHOULD 82
   if (stored.site) {
     for (const k of ["public_v2", "command_v2", "command_classic"]) if (typeof stored.site[k] === "boolean") out.site[k] = stored.site[k];
   }
