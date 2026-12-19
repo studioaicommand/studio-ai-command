@@ -3004,7 +3004,34 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '<p class="sm good" style="margin-top:8px">Every business is running well.</p>') +
       '<div style="overflow-x:auto;margin-top:10px"><table class="tbl sm" style="width:100%;min-width:520px"><thead><tr><th style="text-align:left">Business</th><th>Value</th><th>Return</th><th>Bookings</th><th>Hours</th><th>Waiting</th><th></th></tr></thead><tbody>' +
       rows.map((r, i) => '<tr><td style="text-align:left"><b>' + (i + 1) + '. ' + esc(r.business) + '</b>' + (!r.online ? ' <span class="chip bad">Not answering</span>' : r.healthy === false ? ' <span class="chip warn">Needs a fix</span>' : '') + (r.last_month ? '<div class="mu xs">Last month ' + m$(r.last_month.value) + '</div>' : '') + '</td><td>' + m$(r.value) + '</td><td>' + (r.roi ? esc(r.roi) + 'x' : '–') + '</td><td>' + esc(r.bookings) + '</td><td>' + esc(r.hours) + '</td><td>' + (r.approvals_waiting == null ? '–' : esc(r.approvals_waiting)) + '</td><td><button class="btn sm ghost" data-pfo-rm="' + esc(r.id) + '">Disconnect</button></td></tr>').join('') +
-      '</tbody></table></div><details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
+      '</tbody></table></div>' + pfoCmpHtml(d, esc) + '<details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
+  }
+  // v396 (SHOULD 70b2) the like-for-like comparison from GET /portfolio (v395) on the portfolio home: per industry,
+  // ranked by value per staff member or per $1,000 of revenue, with a size box (staff, monthly revenue) on each business
+  function pfoCmpHtml(d, esc) {
+    const rows = ((d && d.rows) || []).filter((r) => !r.self);
+    if (!rows.length) return '';
+    const c = (d && d.compare) || {}, groups = c.groups || [];
+    const m$ = (x, dp) => x == null || !isFinite(+x) ? '–' : '$' + (+x).toLocaleString('en-AU', { minimumFractionDigits: dp || 0, maximumFractionDigits: dp || 0 });
+    const n1 = (x) => x == null || !isFinite(+x) ? '–' : esc((+x).toLocaleString('en-AU', { maximumFractionDigits: 1 }));
+    const sizeOf = (z) => !z ? 'No size yet' : [z.staff ? z.staff + ' staff' : '', z.revenue ? m$(z.revenue) + ' revenue a month' : ''].filter(Boolean).join(' · ');
+    const ranked = groups.some((g) => (g.rows || []).length);
+    const grp = groups.map((g) => {
+      const rs = g.rows || [], un = g.unranked || [];
+      return '<div style="margin-top:12px" data-pfo-group="' + esc(g.industry) + '"><b>' + esc(g.industry) + '</b>' + (rs.length ? ' <span class="mu xs">· value, bookings, missed calls and AI cost ' + esc(g.per_label) + '</span>' : '') +
+        (rs.length ? '<div style="overflow-x:auto;margin-top:6px"><table class="tbl sm" style="width:100%;min-width:560px"><thead><tr><th style="text-align:left">Business</th><th>Value</th><th>Bookings</th><th>Missed calls</th><th>AI cost</th><th>First reply</th><th>Google</th></tr></thead><tbody>' +
+          rs.map((r) => { const p = r.per || {}; return '<tr data-pfo-rank="' + esc(r.rank) + '"><td style="text-align:left"><b>' + esc(r.rank) + '. ' + esc(r.business) + '</b><div class="mu xs">' + esc(sizeOf(r.size)) + '</div></td><td>' + m$(p.value) + '</td><td>' + n1(p.bookings) + '</td><td>' + n1(p.missed_calls) + '</td><td>' + m$(p.ai_cost, 2) + '</td><td>' + (r.reply_minutes == null ? '–' : esc(r.reply_minutes) + ' min') + '</td><td>' + (r.rating == null ? '–' : esc(r.rating) + '★' + (r.reviews == null ? '' : ' (' + esc(r.reviews) + ')')) + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' : '') +
+        (un.length ? '<ul class="sm mu" style="margin:6px 0 0 18px;display:grid;gap:2px">' + un.map((u) => '<li data-pfo-unranked><b>' + esc(u.business) + '</b>: ' + esc(u.reason) + '</li>').join('') + '</ul>' : '') + '</div>';
+    }).join('');
+    const sizes = '<details style="margin-top:12px"' + (ranked ? '' : ' open') + '><summary class="sm"><b>Business sizes</b> <span class="mu xs">so each one is compared fairly</span></summary><p class="mu xs" style="margin:6px 0 0">Enter the number of staff, or the monthly revenue, for each business. Leave a box empty to clear it.</p>' +
+      rows.map((r) => '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px" data-pfo-size="' + esc(r.id) + '"><b class="sm" style="flex:1 1 160px">' + esc(r.business) + '</b><label class="lab xs">Staff<input class="in" inputmode="numeric" data-pfo-staff value="' + esc((r.size && r.size.staff) || '') + '" style="width:90px"></label><label class="lab xs">Monthly revenue ($)<input class="in" inputmode="decimal" data-pfo-rev value="' + esc((r.size && r.size.revenue) || '') + '" style="width:140px"></label><button class="btn sm" data-pfo-save="' + esc(r.id) + '">Save</button></div>').join('') + '</details>';
+    return '<div style="margin-top:14px"><span class="wf-eyebrow">LIKE FOR LIKE</span><h3 style="margin:4px 0">Compared by size, within each industry</h3><p class="mu sm">So a big business doesn’t come first just for being big. First reply and Google reviews are shown as they are.</p>' +
+      ((c.notes || []).length ? '<ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + c.notes.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '') + grp + sizes + '</div>';
+  }
+  // what the size box sends: empty clears it; "$12,500" is read as 12500 (the server checks the rest)
+  function pfoSizeBody(id, staff, revenue) {
+    return { id: String(id || ''), staff: String(staff == null ? '' : staff).trim(), revenue: String(revenue == null ? '' : revenue).replace(/[$, ]/g, '') };
   }
   // v394 portfolio end
   let PFO_P = null;
@@ -3034,6 +3061,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     box.innerHTML = pfoHtml(d, esc);
     const add = $('#pfoAdd', box); if (add) add.onclick = async () => { add.disabled = true; try { const r = await team('/locations/add', { method: 'POST', body: { code: $('#pfoCode', box).value.trim() } }); if (r && r.ok === false) throw new Error(r.error); toast('Connected ' + (r.business || 'that business')); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); add.disabled = false; } };
     $$('[data-pfo-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.pfoRm } }); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
+    $$('[data-pfo-save]', box).forEach((b) => b.onclick = async () => { const row = b.closest('[data-pfo-size]'); b.disabled = true; try { await team('/portfolio/size', { method: 'POST', body: pfoSizeBody(b.dataset.pfoSave, $('[data-pfo-staff]', row).value, $('[data-pfo-rev]', row).value) }); toast('Size saved'); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
   }
   const H394 = VIEWS.home;
   VIEWS.home = async (el) => {
