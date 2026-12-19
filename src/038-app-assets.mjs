@@ -3001,10 +3001,30 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     if (!d || d.empty || !(d.rows || []).length) return '<span class="wf-eyebrow">PORTFOLIO</span><h3 style="margin:4px 0">Connect the businesses this Command oversees</h3><p class="mu sm">This Command has no business of its own. Connect each business’s Command with its location code to see them side by side: what each one earned this month, bookings, what’s waiting and which needs attention. Each business keeps its own customers and messages; this only reads their totals.</p>' + form;
     const T = d.totals || {}, rows = d.rows.filter((r) => !r.self);
     return '<span class="wf-eyebrow">PORTFOLIO' + (d.month ? ' · ' + esc(d.month) : '') + '</span><h3 style="margin:4px 0">' + m$(T.value) + ' of value across ' + esc(T.sites) + ' business' + (T.sites === 1 ? '' : 'es') + '</h3><p class="mu sm">' + esc(T.bookings) + ' bookings · ' + esc(T.hours) + ' hours saved · ' + esc(T.after_hours) + ' after-hours enquiries answered · ' + esc(T.approvals_waiting) + ' waiting for approval · ' + esc(T.online) + ' of ' + esc(T.sites) + ' online</p>' +
-      ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '<p class="sm good" style="margin-top:8px">Every business is running well.</p>') +
+      ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : (pfoSlipping(d) ? '' : '<p class="sm good" style="margin-top:8px">Every business is running well.</p>')) + pfoWarnHtml(d, esc) +
       '<div style="overflow-x:auto;margin-top:10px"><table class="tbl sm" style="width:100%;min-width:520px"><thead><tr><th style="text-align:left">Business</th><th>Value</th><th>Return</th><th>Bookings</th><th>Hours</th><th>Waiting</th><th></th></tr></thead><tbody>' +
       rows.map((r, i) => '<tr><td style="text-align:left"><b>' + (i + 1) + '. ' + esc(r.business) + '</b>' + (!r.online ? ' <span class="chip bad">Not answering</span>' : r.healthy === false ? ' <span class="chip warn">Needs a fix</span>' : '') + (r.last_month ? '<div class="mu xs">Last month ' + m$(r.last_month.value) + '</div>' : '') + '</td><td>' + m$(r.value) + '</td><td>' + (r.roi ? esc(r.roi) + 'x' : '–') + '</td><td>' + esc(r.bookings) + '</td><td>' + esc(r.hours) + '</td><td>' + (r.approvals_waiting == null ? '–' : esc(r.approvals_waiting)) + '</td><td><button class="btn sm ghost" data-pfo-rm="' + esc(r.id) + '">Disconnect</button></td></tr>').join('') +
       '</tbody></table></div>' + pfoCmpHtml(d, esc) + '<details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
+  }
+  // v399 (SHOULD 70c2) the early warnings from GET /portfolio (v397) on the portfolio home, above the businesses: each
+  // business slipping two weeks running, what slipped, the three weeks' numbers and since when (newest first, as sent)
+  const PFO_SLIP = {
+    bookings: ['Bookings fell', (v) => esc0(v) + ' a week'],
+    reply_minutes: ['First reply got slower', (v) => esc0(v) + ' min'],
+    rating: ['Google rating dropped', (v) => esc0(v) + '★'],
+    ai_cost: ['AI cost went up', (v) => isFinite(+v) ? '$' + (+v).toFixed(2) + ' a week' : esc0(v)]
+  };
+  function esc0(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); }
+  function pfoSlipping(d) { return Boolean(d && (d.warnings || []).some((w) => w && PFO_SLIP[w.metric])); }
+  function pfoWarnHtml(d, esc) {
+    if (!d) return '';
+    if (d.warnings_unread) return '<p class="sm mu" style="margin-top:8px" data-pfo-warn-unread>Couldn’t check the early warnings just now. They’ll show here again once Command can read them.</p>';
+    const ws = (d.warnings || []).filter((w) => w && PFO_SLIP[w.metric]);
+    if (!ws.length) return '';
+    const day = (x) => { const t = Date.parse(x); return isFinite(t) ? new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : ''; };
+    return '<div class="wf-glass" style="margin-top:10px" data-pfo-warnings><b>Early warnings</b> <span class="mu xs">· slipping two weeks running</span><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:6px">' +
+      ws.map((w) => { const [say, unit] = PFO_SLIP[w.metric], v = Array.isArray(w.values) ? w.values.slice(-3) : [], since = day(w.since);
+        return '<li data-pfo-warn="' + esc(w.metric) + '"><b>' + esc(w.business) + '</b>: ' + say + (v.length === 3 ? ' <span class="mu">(' + v.map(unit).join(' → ') + ')</span>' : '') + (since ? '<div class="mu xs">Since ' + esc(since) + '</div>' : '') + '</li>'; }).join('') + '</ul></div>';
   }
   // v396 (SHOULD 70b2) the like-for-like comparison from GET /portfolio (v395) on the portfolio home: per industry,
   // ranked by value per staff member or per $1,000 of revenue, with a size box (staff, monthly revenue) on each business
