@@ -62,6 +62,18 @@ async function route2(request, env, url, ctx) {
   if (p === "/fleet-billing" && m === "POST") { const fk = request.headers.get("X-SF-Fleet") || ""; if (!env.FLEET_TOKEN || !safeEqual(fk, String(env.FLEET_TOKEN))) return json({ ok: false, error: "Not found." }, 404); return json(await billingFleet(env, body)); }
   // v267 plan features: a client's Command only answers for what its plan includes
   { const PLAN_ROUTE = { sources: "sources", "biz-updates": "biz_updates", locations: "locations", winback: "winback", phone: "phone" }; const pf = PLAN_ROUTE[seg[0]]; if (pf && !(await planHas(env, pf))) return json({ ok: false, error: planNeedMsg(pf), plan_needed: PLAN_FEATURES[pf] }, 403); }
+  // v393 (SHOULD 70a) portfolio mode: a Command with no business of its own that oversees the businesses connected to
+  // it (All locations). Its home is the portfolio; its own phone receptionist and inbox sweep are off.
+  if (seg[0] === "portfolio" || seg[0] === "phone" || seg[0] === "inbox-sweep" || (p === "/locations" && m === "GET")) {
+    const pfo = await planPortfolio(env);
+    if (seg[0] === "locations") { if (pfo && (await locList(env)).length) return json(await locOverview(env, { self: false })); }
+    else if (seg[0] === "portfolio") {
+      if (!pfo) return json({ ok: false, error: "The portfolio view is for a portfolio Command. Ask Studio Flow to set this Command up as one." }, 403);
+      if (p === "/portfolio" && m === "GET") { const items = await locList(env); return json(items.length ? { ...(await locOverview(env, { self: false })), portfolio: true } : { ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [] }); }
+      return json({ ok: false, error: "Not found." }, 404);
+    }
+    else if (pfo) return json({ ok: false, error: "This is a portfolio Command, so it has no phone or inbox of its own. Each business's own Command runs its phone and inbox.", portfolio: true }, 403);
+  }
   // v374 (SHOULD 57a) what this client's plan can add, and the owner's ask to Studio Flow
   if (seg[0] === "upgrades") { const ru = await upgradesRoute(p, m, body, env, request); if (ru) return ru; }
   if (seg[0] === "sources") { const rs = await srcRoute(p, m, m === "GET" ? Object.fromEntries(url.searchParams) : body, env); if (rs) return rs; }

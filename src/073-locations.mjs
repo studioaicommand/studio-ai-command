@@ -55,12 +55,13 @@ function locNotes(rows) {
   }
   return notes.slice(0, 8);
 }
-async function locOverview(env) {
-  const items = await locList(env);
-  const self = await fleetInfo(env).catch(() => null);
+// v393 (SHOULD 70a) { self: false }: a portfolio Command has no business of its own, so its own row is left out
+async function locOverview(env, opts = {}) {
+  const items = await locList(env), withSelf = opts.self !== false;
+  const self = withSelf ? await fleetInfo(env).catch(() => null) : null;
   const i = await instGet(env).catch(() => ({}));
   const live = await Promise.all(items.map((it) => fleetCall(env, it, "status", { timeout: 15e3 }).catch(() => null)));
-  const rows = [locRow({ id: "self", business: i.business_name }, self && { ...self, business: i.business_name }, true), ...items.map((it, k) => locRow(it, live[k]))];
+  const rows = [...(withSelf ? [locRow({ id: "self", business: i.business_name }, self && { ...self, business: i.business_name }, true)] : []), ...items.map((it, k) => locRow(it, live[k]))];
   const sum = (k) => rows.reduce((a, r) => a + (+r[k] || 0), 0);
   const ranked = rows.slice().sort((a, b) => b.value - a.value);
   return { ok: true, rows: ranked, totals: { value: sum("value"), bookings: sum("bookings"), hours: Math.round(sum("hours") * 10) / 10, after_hours: sum("after_hours"), approvals_waiting: sum("approvals_waiting"), sites: rows.length, online: rows.filter((r) => r.online).length }, notes: locNotes(rows), month: (rows.find((r) => r.month) || {}).month || null };

@@ -140,7 +140,7 @@ async function fleetRoute(p, m, body, env, url, seg) {
     const items = await fleetList(env);
     if (p === "/fleet" && m === "GET") {
       const live = await Promise.all(items.map((it) => fleetCall(env, it, "status").catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 120) }))));
-      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: planNorm((live[i].ok && live[i].tier) || it.tier) || "core", addons: (live[i].ok && Array.isArray(live[i].addons) ? live[i].addons : it.addons) || [], hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null, billing: billingPublic(it.billing), upgrade_asks: live[i].ok ? upgCleanAsks(live[i].upgrade_asks) : [] })) });
+      return J({ ok: true, my_version: APP.v, items: items.map((it, i) => ({ id: it.id, business: live[i].business || it.business, host: it.host, added: it.added, plan_aud: Number(it.plan_aud) > 0 ? Number(it.plan_aud) : null, tier: planNorm((live[i].ok && live[i].tier) || it.tier) || "core", addons: (live[i].ok && Array.isArray(live[i].addons) ? live[i].addons : it.addons) || [], portfolio: live[i].ok && typeof live[i].portfolio === "boolean" ? live[i].portfolio : !!it.portfolio, hosting_aud: FLEET_HOSTING_AUD, live: live[i].ok ? live[i] : null, error: live[i].ok ? null : live[i].error || "Not reachable", up_to_date: live[i].ok ? live[i].version === APP.v : null, billing: billingPublic(it.billing), upgrade_asks: live[i].ok ? upgCleanAsks(live[i].upgrade_asks) : [] })) });
     }
     if (p === "/fleet/add" && m === "POST") {
       const c = fleetDecode(body.code);
@@ -175,11 +175,17 @@ async function fleetRoute(p, m, body, env, url, seg) {
     if (seg[2] === "plan" && m === "POST" && planNorm(body.tier)) {
       body.tier = planNorm(body.tier); // v267 core, growth, multi
       const addons = Array.isArray(body.addons) ? [...new Set(body.addons.map(String).filter((f) => PLAN_FEATURES[f] && PLAN_RANK[PLAN_FEATURES[f]] > PLAN_RANK[body.tier]))] : it.addons || [];
-      const r = await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ tier: body.tier, addons }) }).catch((e) => ({ ok: false, error: e.message }));
+      // v393 (SHOULD 70a) portfolio mode: only with Multi-location; any other plan turns it off on their Command
+      if (body.portfolio != null && typeof body.portfolio !== "boolean") return J({ ok: false, error: "Portfolio mode is yes or no." }, 400);
+      if (body.portfolio === true && body.tier !== "multi") return J({ ok: false, error: "Portfolio mode is only for a Multi-location Command." }, 400);
+      const sendP = body.tier === "multi" ? (body.portfolio != null ? { portfolio: body.portfolio } : {}) : { portfolio: false };
+      const r = await fleetCall(env, it, "plan", { method: "POST", body: JSON.stringify({ tier: body.tier, addons, ...sendP }) }).catch((e) => ({ ok: false, error: e.message }));
       if (!r.ok) return J({ ok: false, error: r.error || "Couldn't reach their Command. Is it updated to v49?" }, 502);
-      await secPut(env, "fleet", { items: items.map((x) => x.id === it.id ? { ...x, tier: body.tier, addons } : x) });
-      await secLog(env, { actor: "Ty", action: "fleet_tier_set", summary: `Set ${it.business}'s plan to ${PLAN_LABEL[body.tier]}` });
-      return J({ ok: true, tier: body.tier, addons });
+      if (sendP.portfolio === true && r.portfolio !== true) return J({ ok: false, error: "Their Command saved the plan but doesn't know portfolio mode yet. Update it to v393 or later, then try again." }, 502);
+      const portfolio = r.portfolio === true;
+      await secPut(env, "fleet", { items: items.map((x) => x.id === it.id ? { ...x, tier: body.tier, addons, portfolio } : x) });
+      await secLog(env, { actor: "Ty", action: "fleet_tier_set", summary: `Set ${it.business}'s plan to ${PLAN_LABEL[body.tier]}` + (portfolio ? " (portfolio)" : "") });
+      return J({ ok: true, tier: body.tier, addons, portfolio });
     }
     if (seg[2] === "plan" && m === "POST") {
       const v = Number(body.plan_aud);

@@ -702,7 +702,7 @@ var STUDIO_ONLY_RE = /^\/api\/v1\/team\/(outreach|outreach-chat|outreach-plan|ou
 // team routes on this allow-list. Anything else (Studio's own sales, outreach, demos, fleet and finance tools, and any
 // route added later and not yet classified) is "not part of this Command". test/whitelabel-routes-v278.mjs fails if a
 // route exists in src/ that is on neither list, so nothing new can reach a client by default.
-var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "upgrades", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
+var CLIENT_TEAM_ROUTES = new Set(["actions", "admin", "ai-allowance", "ai-notice", "audit", "autopilot", "away", "billing", "biz-updates", "brain", "ceo-home", "claude-link", "gmail-watch", "chat", "charter", "client-offers", "costs", "cron-health", "departments", "dm-queue", "email-preview", "fair-use-check", "finder", "fleet-billing", "fleet-info", "fleet-topup", "fleet-topup-config", "fleet-trial", "ghl-care", "goal", "health", "upgrades", "inbox-sweep", "instance", "invite", "jobs", "lean", "locations", "memory", "mission", "monday-report", "offers", "performance", "phone", "portfolio", "records", "reports", "reviews", "settings", "setup-guide", "shifts", "site-widget", "sources", "summary", "system-check", "task-doer", "telegram", "threads", "trial", "trust", "ui-theme", "ui-usage", "value", "voice-style", "winback", "writing-voice"]);
 var STUDIO_TEAM_ROUTES = new Set(["afterhours", "analyse", "arena", "browser", "business", "calls", "book", "campaign", "clients", "cloud-browser", "demo-followups", "demos", "fleet", "growth-pack", "hunt", "imports", "leak-scan", "leak-tidy", "mac-link", "money", "nosite", "outreach", "outreach-chat", "outreach-plan", "outreach-repair", "outreach-scoreboard", "owner-find", "prospects", "rankings", "release-announce", "replies", "rescan", "scan", "scout", "snapshot", "studio-builds", "subcare", "topup-config", "website-demos", "workday"]);
 async function studioOnlyGate(request, env) {
   let p = ""; try { p = new URL(request.url).pathname; } catch { return null; }
@@ -813,7 +813,7 @@ async function instSetup(request, env, ctx) {
     invites.push({ name, role, link: origin + "/command-next#invite=" + tok });
   }
   await memSave(env, M);
-  if (sfPlanNorm(b.tier)) await secPut(env, "plan_tier", { tier: sfPlanNorm(b.tier), addons: Array.isArray(b.addons) ? [...new Set(b.addons.map(String).filter((f) => SF_PLAN_ADDONS.includes(f)))] : [], at: new Date().toISOString(), by: "Setup" });
+  if (sfPlanNorm(b.tier)) await secPut(env, "plan_tier", { tier: sfPlanNorm(b.tier), addons: Array.isArray(b.addons) ? [...new Set(b.addons.map(String).filter((f) => SF_PLAN_ADDONS.includes(f)))] : [], portfolio: sfPlanNorm(b.tier) === "multi" && b.portfolio === true, at: new Date().toISOString(), by: "Setup" });
   await secPut(env, "setup_done", { at: new Date().toISOString() });
   await secLog(env, { actor: "Setup", action: "setup", summary: `Command set up for ${inst.profile?.business_name || "a client"} with ${invites.length} invite(s)` });
   return json2({ ok: true, business: inst.profile?.business_name, applied: inst.applied || null, learned: inst.learned || null, learn_error: inst.learn_error || null, invites });
@@ -862,7 +862,7 @@ async function fleetGate(request, env, ctx) {
     const info = await r.json().catch(() => ({}));
     const i = await instGet(env);
     const s = await supportState(env);
-    return secJson({ ok: true, ...(await (async () => { const pt = (await secGet(env, "plan_tier").catch(() => null)) || {}; return { tier: sfPlanNorm(pt.tier) || (i.custom ? "core" : "multi"), addons: Array.isArray(pt.addons) ? pt.addons : [] }; })()), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
+    return secJson({ ok: true, ...(await (async () => { const pt = (await secGet(env, "plan_tier").catch(() => null)) || {}; const tier = sfPlanNorm(pt.tier) || (i.custom ? "core" : "multi"); return { tier, addons: Array.isArray(pt.addons) ? pt.addons : [], portfolio: !!(i.custom && tier === "multi" && pt.portfolio === true) }; })()), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
   }
   if (p === "trial" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
@@ -918,11 +918,15 @@ async function fleetGate(request, env, ctx) {
     if (!tier267) return secJson({ ok: false, error: "Unknown plan. Use core, growth or multi." }, 400);
     const prevTier = (await secGet(env, "plan_tier").catch(() => null)) || {};
     const addons267 = Array.isArray(b.addons) ? [...new Set(b.addons.map(String).filter((f) => SF_PLAN_ADDONS.includes(f)))] : Array.isArray(prevTier.addons) ? prevTier.addons : [];
-    await secPut(env, "plan_tier", { ...prevTier, tier: tier267, addons: addons267, at: new Date().toISOString() });
+    // v393 (SHOULD 70a) portfolio mode only goes with Multi-location; any other plan turns it off. Not sent: kept as it was.
+    if (b.portfolio != null && typeof b.portfolio !== "boolean") return secJson({ ok: false, error: "Portfolio mode is yes or no." }, 400);
+    if (b.portfolio === true && tier267 !== "multi") return secJson({ ok: false, error: "Portfolio mode is only for a Multi-location Command." }, 400);
+    const portfolio393 = tier267 === "multi" && (b.portfolio != null ? b.portfolio === true : prevTier.portfolio === true);
+    await secPut(env, "plan_tier", { ...prevTier, tier: tier267, addons: addons267, portfolio: portfolio393, at: new Date().toISOString() });
     // v374 (SHOULD 57a) the owner's asks this plan now answers are no longer waiting
     await upgSettle(env).catch(() => {});
-    await secLog(env, { actor: "Studio Flow", action: "plan_changed", summary: `Plan set to ${SF_PLAN_LABEL[tier267]}` + (addons267.length ? " with add-ons: " + addons267.join(", ") : "") });
-    return secJson({ ok: true, tier: tier267, addons: addons267 });
+    await secLog(env, { actor: "Studio Flow", action: "plan_changed", summary: `Plan set to ${SF_PLAN_LABEL[tier267]}` + (portfolio393 ? " (portfolio)" : "") + (addons267.length ? " with add-ons: " + addons267.join(", ") : "") });
+    return secJson({ ok: true, tier: tier267, addons: addons267, portfolio: portfolio393 });
   }
   if (p === "support-request" && request.method === "POST") {
     const b = await request.json().catch(() => ({}));
