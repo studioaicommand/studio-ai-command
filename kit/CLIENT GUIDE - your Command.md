@@ -38,6 +38,12 @@ Command learns how you and your team write from messages you typed yourselves (n
 - **Staff** can use the AI and help customers. They never see money, prices or plan details.
 - **Managers** can approve messages. Only you can change settings or see money.
 
+## Connect Claude
+**Settings › Security › Connect Claude** gives you a private link so you can ask Claude about your Command. Only you (the owner) can see, make or turn off this link; staff and managers can't.
+- With the link, Claude can read what's waiting for your approval (including the drafted replies and what your customers wrote), recent replies, your team's reports in full, how Command is running, AI costs and the value this month.
+- Claude can't send, approve, delete or change anything. If you switch on **Let Claude draft for my approval**, it can only save drafts as approval cards, and nothing goes out until you tap Approve.
+- Anyone who has the link can read those things, so keep it private like a password. Tap **Turn off**, or **Make a new link**, and the old link stops working straight away.
+
 ## Your free trial
 - The banner at the top shows the days left. Everything is switched on during the trial.
 - Reminders come 7 days and 2 days before the end.
