@@ -36,7 +36,7 @@ function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
 var AP_BULK_OK = new Set(["ghl_note", "ghl_task", "ghl_tags", "owner_task"]);
 // v321 (red team R29) never approved in a one-tap Approve all, on any copy: switching an outreach stream, changing a daily cap,
 // and a Claude link suggestion (claude_decide), whose approval decides another card
-var AP_NEVER_BULK = new Set(["outreach_stream", "daily_cap", "claude_decide"]);
+var AP_NEVER_BULK = new Set(["outreach_stream", "daily_cap", "claude_decide", "portfolio_report"]); // v400 the portfolio report goes outside the business: read and approved on its own
 // v385 (SHOULD 79) nor any card the Claude link made (a draft, a call log, a "Run again"): each is read and approved on its
 // own, on every copy, so nothing Claude asked for ever goes through in the same tap as the owner's own cards
 function apNeverBulk(a) { return !!a && (AP_NEVER_BULK.has(a.type) || (a.params && typeof a.params === "object" && a.params.source === "claude_link")); }

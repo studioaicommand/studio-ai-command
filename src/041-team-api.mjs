@@ -72,6 +72,8 @@ async function route2(request, env, url, ctx) {
       // v395 (SHOULD 70b1) compare: like-for-like within each industry, by value per staff member (or per $1,000 revenue)
       if (p === "/portfolio" && m === "GET") { const items = await locList(env); if (!items.length) return json({ ok: true, portfolio: true, empty: true, rows: [], totals: null, notes: [], compare: { groups: [], notes: [] }, warnings: [] }); const ov = await locOverview(env, { self: false }); return json({ ...ov, portfolio: true, compare: locCompare(ov.rows), ...(await pfoWarnings(env, items)) }); }
       if (p === "/portfolio/size" && m === "POST") { const r = await locSize(env, body); const { status, ...rest } = r; return json(rest, r.ok ? 200 : status || 400); }
+      // v400 (SHOULD 70d1) the monthly report: who gets it (the owner's list) and the months made
+      if (seg[1] === "report") { const r = await pfrRoute(p, m, body, env); if (r) { const { status, ...rest } = r; return json(rest, r.ok ? 200 : status || 400); } }
       return json({ ok: false, error: "Not found." }, 404);
     }
     else if (pfo) return json({ ok: false, error: "This is a portfolio Command, so it has no phone or inbox of its own. Each business's own Command runs its phone and inbox.", portfolio: true }, 403);

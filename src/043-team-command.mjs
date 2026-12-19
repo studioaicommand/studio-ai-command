@@ -1,5 +1,5 @@
 // src/team/command.js
-var CONFIRM_TYPES = /* @__PURE__ */ new Set(["ghl_appointment_book", "ghl_email", "ghl_sms", "stripe_draft_invoice", "outreach_email", "campaign_enrol", "ghl_appointment_cancel", "ghl_appointment_move", "ghl_contact_archive", "ghl_contact_delete"]);
+var CONFIRM_TYPES = /* @__PURE__ */ new Set(["ghl_appointment_book", "ghl_email", "ghl_sms", "stripe_draft_invoice", "outreach_email", "campaign_enrol", "ghl_appointment_cancel", "ghl_appointment_move", "ghl_contact_archive", "ghl_contact_delete", "portfolio_report"]);
 var HEAD_LIST = DEPARTMENT_IDS.map((id) => `${id} (${DEPARTMENTS[id].name})`).join(", ");
 var money2 = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-AU");
 var SHARED = [
@@ -164,6 +164,7 @@ function preview(a, full = false) {
   if (a.type === "ghl_contact_archive") return `Clear ${p.contact_name || "this contact"} out of the pipeline: tag archived${p.is_test ? " and test-contact" : ""}, mark open deals abandoned. Nothing is deleted.`;
   if (a.type === "ghl_contact_delete") return `PERMANENTLY delete ${p.contact_name || "this contact"}${p.contact_email ? " (" + p.contact_email + ")" : ""} from GHL, with its history. This can't be undone.`;
   if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;
+  if (a.type === "portfolio_report") return `Email the ${p.label || ""} portfolio report to ${[].concat(p.recipients || []).join(", ") || "nobody"}. Subject: ${p.subject}. ${cut(p.body, 600)}`; // v400 (SHOULD 70d1)
   if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + cut(p.details, 300) : ""}`;
   return a.title;
 }

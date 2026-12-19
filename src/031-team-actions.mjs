@@ -47,6 +47,9 @@ async function execute(env, type, p) {
     case "daily_cap": // v318 (BLOCKER 59a6) an approved card from the Claude link changes one Studio daily cap
       if (typeof clCapRun !== "function") throw new Error("Daily caps aren't part of this Command.");
       return clCapRun(env, p);
+    case "portfolio_report": // v400 (SHOULD 70d1) the approved monthly portfolio report, to the people on its list only
+      if (typeof pfrSend !== "function") throw new Error("The portfolio report isn't part of this Command.");
+      return pfrSend(env, p);
     case "winback_campaign":
       return wbApprove(env, p);
     case "ghl_change":

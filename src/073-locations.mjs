@@ -283,3 +283,167 @@ async function locRoute(p, m, body, env, url) {
   }
   return { ok: false, error: "Not found." };
 }
+// v400 (SHOULD 70d1) Monthly portfolio report, server side. On the 1st from 8am (the portfolio's own time zone; a run
+// missed then is made up to the 7th) a portfolio Command's hourly run writes last month's report: every business's
+// numbers from its own status (value, return, bookings, hours saved, first reply, missed calls, Google rating), its
+// trend (against the month before, when that report was kept, and its bookings week by week) and the early warnings,
+// totals only, never customers or messages. While a business isn't answering the report waits, up to a day, then
+// says plainly that its numbers aren't in. The report is saved once in Reports and ONE approval card emails it to the
+// report's recipients (set by the owner; the owner's alert email if none are set): nothing is sent until the owner
+// approves it, and only to people on that list. The report and the card have ids fixed by the month, and each
+// recipient is claimed before their email goes, so a database blip or a second approval never sends twice.
+var PFR_KEY = "portfolio_report", PFR_MAX_TO = 10;
+var PFR_EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[a-z]{2,}$/i;
+function pfrMonthLabel(key) { const [y, m] = String(key).split("-").map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" }); }
+function pfrPrevMonth(key) { const [y, m] = String(key).split("-").map(Number); return m === 1 ? (y - 1) + "-12" : y + "-" + String(m - 1).padStart(2, "0"); }
+async function pfrId(env, what) {
+  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("sf-portfolio-report|" + what + "|" + String(env.FLEET_TOKEN || env.PUBLIC_ORIGIN || ""))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-4" + h.slice(13, 16) + "-a" + h.slice(17, 20) + "-" + h.slice(20, 32);
+}
+function pfrRecipients(v) {
+  const list = (Array.isArray(v) ? v : String(v == null ? "" : v).split(/[\s,;]+/)).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
+  const bad = list.filter((x) => !PFR_EMAIL.test(x));
+  return { list: [...new Set(list.filter((x) => PFR_EMAIL.test(x)))], bad };
+}
+async function pfrRead(env) {
+  const rd = await secGetStrict(env, PFR_KEY).catch(() => ({ ok: false }));
+  if (!rd.ok) return null;
+  const v = rd.value && typeof rd.value === "object" ? rd.value : {};
+  return { recipients: Array.isArray(v.recipients) ? v.recipients.filter((x) => PFR_EMAIL.test(String(x))) : [], months: v.months && typeof v.months === "object" ? v.months : {} };
+}
+function pfrMoney(x) { return "$" + Math.round(+x || 0).toLocaleString("en-AU"); }
+function pfrBusinessLine(r) {
+  if (!r.online) return r.business + ": its Command didn't answer when this report was made, so its numbers aren't in.";
+  const bits = ["worth about " + pfrMoney(r.value) + (r.trend ? " (" + r.trend + ")" : "")];
+  if (r.roi) bits.push(r.roi + "x return");
+  bits.push(r.bookings + " booking" + (r.bookings === 1 ? "" : "s"), r.hours + " hours of staff time saved");
+  if (r.reply_minutes != null) bits.push("first reply in about " + r.reply_minutes + " min");
+  if (r.missed_calls != null) bits.push(r.missed_calls + " unanswered call" + (r.missed_calls === 1 ? "" : "s") + " in the last 30 days");
+  if (r.rating != null) bits.push("Google rating " + r.rating + (r.reviews != null ? " (" + r.reviews + " reviews)" : ""));
+  if (r.weeks && r.weeks.length >= 2) bits.push("bookings week by week: " + r.weeks.join(", "));
+  return r.business + ": " + bits.join(" · ") + ".";
+}
+async function pfrBuild(env, key, items, live, rec, tz) {
+  const label = pfrMonthLabel(key), prevKey = pfrPrevMonth(key), prev = (rec.months[prevKey] && Array.isArray(rec.months[prevKey].rows)) ? rec.months[prevKey].rows : [];
+  const wk = await secGetStrict(env, "portfolio_weeks").catch(() => ({ ok: false }));
+  const hist = (wk.ok && wk.value && wk.value.hist) || {};
+  const rows = items.map((it, i) => {
+    const st = live[i], ok = !!(st && st.ok), v = (ok && st.value) || {}, lm = v.last_month || {}, c = (ok && st.compare && typeof st.compare === "object" && st.compare) || {};
+    const business = String((ok && st.business) || it.business || "A business").slice(0, 80);
+    if (!ok) return { id: it.id, business, online: false };
+    const value = Math.round(+lm.total || 0), was = prev.find((p) => p && p.id === it.id && p.online !== false);
+    let trend = null;
+    if (was && Number.isFinite(+was.value)) { const a = +was.value, pl = pfrMonthLabel(prevKey).split(" ")[0]; trend = a > 0 ? (value === a ? "the same as " + pl : (value > a ? "up " : "down ") + Math.round(Math.abs(value - a) / a * 100) + "% on " + pl) : value > 0 ? "up from $0 in " + pl : null; }
+    const weeks = (Array.isArray(hist[it.id]) ? hist[it.id] : []).filter((h) => h && h.online && h.bookings != null && zoneNow(tz, new Date(Date.parse(h.at))).date.slice(0, 7) === key).map((h) => +h.bookings);
+    return { id: it.id, business, online: true, value, roi: lm.roi || null, bookings: +lm.bookings || 0, hours: Math.round((+lm.hours || 0) * 10) / 10, trend, weeks,
+      reply_minutes: locNum(c.reply_minutes), missed_calls: locNum(c.missed_calls), rating: locNum(c.rating), reviews: locNum(c.reviews) };
+  });
+  const on = rows.filter((r) => r.online);
+  const sum = (k) => on.reduce((a, r) => a + (+r[k] || 0), 0);
+  const warns = (await pfoWarnings(env, items).catch(() => ({ warnings: [], warnings_unread: true })));
+  const inst = await instGet(env).catch(() => ({}));
+  const name = String(inst.business_name || "Your portfolio").slice(0, 80);
+  const head = name + ": portfolio report for " + label;
+  const summary = items.length + " business" + (items.length === 1 ? "" : "es") + (on.length < items.length ? " (" + (items.length - on.length) + " not answering)" : "") + " · worth about " + pfrMoney(sum("value")) + " together · " + sum("bookings") + " bookings · " + Math.round(sum("hours") * 10) / 10 + " hours of staff time saved.";
+  const ranked = rows.slice().sort((a, b) => (b.online - a.online) || (b.value || 0) - (a.value || 0) || a.business.localeCompare(b.business));
+  const wl = warns.warnings_unread ? ["The early warnings couldn't be read when this report was made."] : warns.warnings.length ? warns.warnings.map((w) => w.text) : ["No business is slipping."];
+  const foot = "These are estimates from what each business's Command actually did. Totals only: no customer names or messages.";
+  const text = [head, "", summary, "", ...ranked.map(pfrBusinessLine), "", "Early warnings", ...wl.map((l) => "- " + l), "", foot].join("\n");
+  const md = ["**" + head + "**", "", summary, "", ...ranked.map((r) => "- " + pfrBusinessLine(r)), "", "**Early warnings**", ...wl.map((l) => "- " + l), "", foot].join("\n");
+  return { label, name, text, md, rows: rows.map((r) => ({ id: r.id, business: r.business, online: r.online, value: r.online ? r.value : null, bookings: r.online ? r.bookings : null })) };
+}
+async function pfrMonthly(env, now = Date.now()) {
+  const idle = typeof CRON_NOT_DUE !== "undefined" ? CRON_NOT_DUE : null;
+  const inst = await instGet(env).catch(() => ({}));
+  if (!inst || !inst.custom || !(typeof planPortfolio === "function" && await planPortfolio(env).catch(() => false))) return idle;
+  const ln = await localNow(env, new Date(now)), tz = ln.tz || CLIENT_TZ_DEFAULT, day = +ln.date.slice(8, 10);
+  if (day > 7 || (day === 1 && ln.hour < 8)) return idle;
+  const key = pfrPrevMonth(ln.date.slice(0, 7));
+  const rec = await pfrRead(env);
+  if (!rec) throw new Error("couldn't read whether this month's portfolio report was made, so none was made");
+  const m0 = rec.months[key];
+  if (m0 && (m0.action_id || m0.done)) return idle;
+  const items = await locList(env);
+  if (!items.length) { if (!(await clPut(env, { ...rec, months: { ...rec.months, [key]: { done: true, empty: true, at: new Date(now).toISOString() } } }, PFR_KEY))) throw new Error("couldn't save the portfolio report's month"); return { ok: true, empty: true }; }
+  const live = await Promise.all(items.map((it) => fleetCall(env, it, "status", { timeout: 15e3 }).catch(() => null)));
+  const off = items.filter((it, i) => !(live[i] && live[i].ok)).map((it) => it.business || "A business");
+  const dueAt = zoneDayStart(tz, ln.date.slice(0, 8) + "01") + 8 * 36e5;
+  if (off.length && now < dueAt + 24 * 36e5) return { ok: true, waiting: off.slice(0, 5) };
+  const R = await pfrBuild(env, key, items, live, rec, tz);
+  const reportId = await pfrId(env, "report|" + key), actionId = await pfrId(env, "card|" + key);
+  const rep = await insertIgnore(env, "team_reports", [{ id: reportId, department: "chief_of_staff", kind: "shift", subkind: "portfolio_report", title: ("Portfolio report · " + R.label).slice(0, 200), body: R.md }], "id");
+  if (Array.isArray(rep) && rep.length && typeof archiveExistingRows === "function") await archiveExistingRows(env, "team_reports", rep).catch(() => {});
+  const to = rec.recipients.length ? rec.recipients.slice(0, PFR_MAX_TO) : alertEmailTo(env) ? [alertEmailTo(env).toLowerCase()] : [];
+  const mail = !!(env.GHL_TOKEN && env.GHL_LOCATION_ID);
+  let card = null, told = false;
+  if (to.length && mail) {
+    const subject = (R.name + ": portfolio report for " + R.label).slice(0, 150);
+    const params = { month: key, label: R.label, report_id: reportId, recipients: to, subject, body: R.text.split("\n").slice(2).join("\n") };
+    const made = await insertIgnore(env, "team_actions", [{ id: actionId, department: "chief_of_staff", type: "portfolio_report", title: ("Email the " + R.label + " portfolio report to " + (to.length === 1 ? to[0] : to.length + " people")).slice(0, 200), reason: ("To: " + to.join(", ") + ". Every business's numbers for " + R.label + ", the trend and the early warnings (totals only). Nothing is sent until you approve.").slice(0, 500), params, status: "pending" }], "id");
+    card = actionId;
+    if (Array.isArray(made) && made.length) { await askTy(env, made[0]).catch(() => null); told = true; }
+  } else {
+    const why = !to.length ? "Add who gets it in the portfolio to email it." : "This Command has no email connected yet, so it can't be emailed from here. Ask Studio Flow to connect it.";
+    const r = await notify(env, "📊 <b>Your " + pfoEsc(R.label) + " portfolio report is ready</b>\nIt's in Reports. " + pfoEsc(why)).catch(() => null);
+    told = !!(r && r.sent);
+  }
+  const mark = { report_id: reportId, action_id: card, done: true, at: new Date(now).toISOString(), rows: R.rows, recipients: card ? to : [] };
+  const months = { ...rec.months, [key]: mark };
+  for (const k of Object.keys(months).sort().slice(0, -13)) delete months[k];
+  if (!(await clPut(env, { ...rec, months }, PFR_KEY))) throw new Error("couldn't save that the " + R.label + " portfolio report was made (the report and card are kept; nothing is made twice)");
+  return { ok: true, month: key, report_id: reportId, card: !!card, told };
+}
+// the approved card: the report goes by email to each person on the report's list, once each
+async function pfrSend(env, p) {
+  p = p && typeof p === "object" ? p : {};
+  const rec = await pfrRead(env);
+  if (!rec) { const e = new Error("Couldn't read who gets the portfolio report just now, so nothing was sent. Approve it again in a minute."); e.retryable = true; throw e; }
+  // only people on the report's list as it is now (the owner's alert email when the list is empty): anyone else on the
+  // card, or someone taken off the list since, is left out and named in the result
+  const fb = alertEmailTo(env);
+  const allowed = new Set((rec.recipients.length ? rec.recipients : fb ? [fb] : []).map((x) => String(x).toLowerCase()));
+  const asked = pfrRecipients(p.recipients).list, to = asked.filter((x) => allowed.has(x)), left_out = asked.filter((x) => !allowed.has(x));
+  if (!to.length) throw new Error("Not sent: " + (asked.length ? asked.join(", ") + (asked.length === 1 ? " isn't" : " aren't") + " on the portfolio report's list." : "there's no one on this card to send it to."));
+  if (!String(p.body || "").trim()) throw new Error("This report is empty, so nothing was sent.");
+  if (!(env.GHL_TOKEN && env.GHL_LOCATION_ID)) throw new Error("This Command has no email connected, so the report couldn't be sent. It's still in Reports.");
+  const sent = [], already = [], failed = [];
+  for (const email of to.slice(0, PFR_MAX_TO)) {
+    const ck = "portfolio_report_sent:" + String(p.month || "") + ":" + email;
+    let claimed;
+    try { claimed = await insertIgnore(env, "team_settings", [{ key: ck, value: { at: new Date().toISOString() } }], "key"); } catch { failed.push(email); continue; }
+    if (!Array.isArray(claimed) || !claimed.length) { already.push(email); continue; }
+    try {
+      const id = await upsertContact(env, { email, firstName: "", tags: ["portfolio-report"], source: "Command portfolio report" });
+      if (!id) throw new Error("no contact");
+      await sendEmail(env, id, String(p.subject || "Portfolio report").slice(0, 150), brandedEmail({ body: String(p.body).slice(0, 12000), kind: "message", closing: "" }));
+      sent.push(email);
+    } catch (e) {
+      failed.push(email);
+      await remove(env, "team_settings", "key=eq." + encodeURIComponent(ck)).catch(() => {});
+    }
+  }
+  // someone couldn't be reached: the card waits again and approving it again sends only to them (the others are claimed)
+  if (failed.length) { const e = new Error((sent.length || already.length ? "Sent to " + [...sent, ...already].join(", ") + ", but " : "") + "the report couldn't be emailed to " + failed.join(", ") + " just now. Approve it again in a minute to send it to " + (failed.length === 1 ? "them" : "those") + " only."); e.retryable = true; throw e; }
+  return { ok: true, sent, already_sent: already, failed, left_out };
+}
+// GET /portfolio/report: who gets the report and the months made; POST /portfolio/report/recipients: the owner's list
+async function pfrRoute(p, m, body, env) {
+  if (p === "/portfolio/report" && m === "GET") {
+    const rec = await pfrRead(env);
+    if (!rec) return { ok: false, status: 503, error: "Couldn't read the portfolio report just now. Try again in a minute." };
+    const months = Object.entries(rec.months).filter(([, v]) => v && !v.empty).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12).map(([k, v]) => ({ month: k, label: pfrMonthLabel(k), report_id: v.report_id || null, action_id: v.action_id || null, at: v.at || null, recipients: Array.isArray(v.recipients) ? v.recipients : [] }));
+    return { ok: true, recipients: rec.recipients, fallback: rec.recipients.length ? null : alertEmailTo(env), months };
+  }
+  if (p === "/portfolio/report/recipients" && m === "POST") {
+    body = body && typeof body === "object" ? body : {};
+    const { list, bad } = pfrRecipients(body.emails);
+    if (bad.length) return { ok: false, error: "That isn't an email address: " + bad.slice(0, 3).join(", ") + "." };
+    if (list.length > PFR_MAX_TO) return { ok: false, error: "The report can go to " + PFR_MAX_TO + " people at most." };
+    const rec = await pfrRead(env);
+    if (!rec) return { ok: false, status: 503, error: "Couldn't read the report's list just now, so nothing was changed. Try again in a minute." };
+    if (!(await clPut(env, { ...rec, recipients: list }, PFR_KEY))) return { ok: false, status: 503, error: "Couldn't save that just now. Try again." };
+    await audit(env, { actor: "owner", action: "portfolio_report_recipients", target_type: "settings", target_id: PFR_KEY, summary: "Portfolio report goes to " + (list.length ? list.length + " " + (list.length === 1 ? "person" : "people") : "the owner only") }).catch(() => {});
+    return { ok: true, recipients: list };
+  }
+  return null;
+}
