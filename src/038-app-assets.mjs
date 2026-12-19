@@ -732,6 +732,7 @@ ${STUDIO_APP_BUSINESS}
   const VOICE = (() => {
     let peer = null, channel = null, mic = null, speaker = null, ac = null, micA = null, spkA = null, timer = null, connectTimer = null, callId = null, tickT = null, gen = 0, starting = false, muted = false, toolQ = Promise.resolve();
     const used = new Set(), bins = new Uint8Array(256);
+    let vSid = "", vTurn = 0, vHeard = ""; const vPend = new Set(); // v392 (SHOULD 82) this call, how many times the owner has spoken, the last words
     const V = { on: false, st: "idle", label: "Ready. Tap the mic to talk.", muted: false };
     const level = () => {
       const a = V.st === "speaking" ? spkA : V.st === "listening" ? micA : null;
@@ -801,7 +802,8 @@ ${STUDIO_APP_BUSINESS}
         let result;
         try {
           const args = JSON.parse(it.arguments || "{}");
-          result = (await op("/tool", { method: "POST", body: { name: it.name, arguments: args,request_id:it.call_id }, long: true })).result;
+          for (let w = 0; w < 40 && vPend.size; w++) await new Promise((ok) => setTimeout(ok, 100)); // v392 (SHOULD 82) let what the owner just said land first
+          result = (await op("/tool", { method: "POST", body: { name: it.name, arguments: args,request_id:it.call_id, voice: { s: vSid, n: vTurn, heard: vHeard } }, long: true })).result;
           if (/approval|decide|enrol|goal|remember|autopilot|shift|client|offer/.test(it.name)) { bust("summary", "pending", "goals", "settings"); refreshBadges(true); }
           if (result && result.display) { HOLO.show(result.display); result = Object.assign({}, result, { display: "shown on Ty's screen" }); }
         } catch (e) { result = { ok: false, error: e.message }; }
@@ -815,7 +817,9 @@ ${STUDIO_APP_BUSINESS}
       const t = d.type;
       if (t === "input_audio_buffer.speech_started") set("listening", "Listening\u2026");
       else if (t === "input_audio_buffer.speech_stopped") set("thinking", "Thinking\u2026");
-      else if (t === "conversation.item.input_audio_transcription.completed") { if (d.transcript) {pushMsg({ role: "u", text: d.transcript, id: "u_" + d.item_id });archiveVoiceTurn('user',d.transcript,d.item_id);} }
+      else if (t === "input_audio_buffer.committed") { if (d.item_id) vPend.add(d.item_id); }
+      else if (t === "conversation.item.input_audio_transcription.failed") { if (vPend.delete(d.item_id)) { vTurn++; vHeard = ""; } }
+      else if (t === "conversation.item.input_audio_transcription.completed") { vPend.delete(d.item_id); vTurn++; vHeard = String(d.transcript || "").slice(0, 200); if (d.transcript) {pushMsg({ role: "u", text: d.transcript, id: "u_" + d.item_id });archiveVoiceTurn('user',d.transcript,d.item_id);} }
       else if (t === "response.output_audio_transcript.delta") { const id = "a_" + (d.item_id || d.response_id), cur = CHAT.find((x) => x.id === id); pushMsg({ role: "a", id, text: (cur ? cur.text : "") + (d.delta || "") }); }
       else if (t === "response.output_audio_transcript.done") {pushMsg({role:'a',id:'a_'+(d.item_id||d.response_id),text:d.transcript||''});archiveVoiceTurn('assistant',d.transcript,d.item_id||d.response_id);}
       else if (t === "output_audio_buffer.started") set("speaking", "Studio is speaking\u2026");
@@ -829,6 +833,7 @@ ${STUDIO_APP_BUSINESS}
     V.start = async () => {
       if (V.on || starting) { speaker && speaker.play().catch(() => {}); return; }
       starting = true;
+      vSid = window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2, 12); vTurn = 0; vHeard = ""; vPend.clear(); // v392 (SHOULD 82)
       const g = ++gen;
       set("thinking", "Connecting voice\u2026");
       try {

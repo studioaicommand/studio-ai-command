@@ -15,7 +15,7 @@ globalThis.fetch = async (u, init = {}) => {
   if (u.startsWith("https://sb.test/rest/v1/")) {
     const [path, qs = ""] = u.slice(24).split("?"); const t = DB[path] || (DB[path] = []); const f = parseQ(qs);
     if (method === "GET") { const lim = Number(new URLSearchParams(qs).get("limit")) || 1e9; return Response.json(t.filter((r) => match(r, f)).slice(0, lim)); }
-    if (method === "POST") { const rows = (Array.isArray(body) ? body : [body]).map((r) => ({ id: "00000000-0000-4000-8000-" + String(++seq).padStart(12, "0"), created_at: new Date().toISOString(), ...r })); t.push(...rows); return Response.json(rows); }
+    if (method === "POST") { const rows = (Array.isArray(body) ? body : [body]).map((r) => ({ id: "00000000-0000-4000-8000-" + String(++seq).padStart(12, "0"), created_at: new Date().toISOString(), ...r })); for (const r of rows) { const i = /on_conflict=key/.test(qs) ? t.findIndex((x) => x.key === r.key) : -1; if (i >= 0) t[i] = r; else t.push(r); } return Response.json(rows); } // v392: an upsert on key replaces the row, like Postgres
     if (method === "PATCH") { const rows = t.filter((r) => match(r, f)); rows.forEach((r) => Object.assign(r, body)); return Response.json(rows); }
     return Response.json([]);
   }
@@ -30,7 +30,9 @@ globalThis.fetch = async (u, init = {}) => {
 };
 const mod = await import(W);
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "k", TEAM_API_KEY: "team", SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "s", GHL_TOKEN: "g", GHL_LOCATION_ID: "loc", TELEGRAM_BOT_TOKEN: "t", ANTHROPIC_API_KEY: "a" };
-const tool = async (name, args) => { const r = await mod.default.fetch(new Request("https://studioflowandsystems.app/api/v1/operator/tool", { method: "POST", headers: { Authorization: "Bearer k", "Content-Type": "application/json" }, body: JSON.stringify({ name, arguments: args }) }), env, { waitUntil() {} }); return (await r.json()).result; };
+// v392 (SHOULD 82) each call is one spoken turn of one voice call; a call carrying a code is the owner saying "yes" straight after
+let vTurn = 0; const VSID = "cc000000-0000-4000-8000-000000000001";
+const tool = async (name, args) => { const r = await mod.default.fetch(new Request("https://studioflowandsystems.app/api/v1/operator/tool", { method: "POST", headers: { Authorization: "Bearer k", "Content-Type": "application/json" }, body: JSON.stringify({ name, arguments: args, voice: { s: VSID, n: ++vTurn, heard: args && args.confirm_code ? "yes" : "what's waiting for me?" } }) }), env, { waitUntil() {} }); return (await r.json()).result; };
 
 // 1) Propose a cancel from Command -> Telegram card with Approve/Reject, nothing sent to GHL yet
 let r = await tool("propose_ghl_appointment_cancel", { appointment_id: "apptXYZ789", contact_name: "Ty (test)", when: "Thu 5 Nov 8:00am", reason: "Ty's own test booking" });

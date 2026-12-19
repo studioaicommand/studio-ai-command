@@ -816,6 +816,53 @@ async function cmdCodesFinish(env, st, reply) {
   if (waiting.length && st.ok) st.ok = await cmdCodesSave(env, st.key, [...st.handed.keys()], { rh: await cmdReplyHash(out) }); // v370 (R38) stamped with the reply that shows them
   return out;
 }
+// v392 (SHOULD 82) voice: each voice tool call (the realtime model calling /api/v1/operator/tool) is its own request with no
+// "message", so the yes rule of chat (R33) didn't hold and the model could use a code straight back. The voice page now sends,
+// with every tool call, its own call id (s), how many times the owner has spoken in this call (n) and the words of the last time
+// (heard); none of it can come from the voice model. The server keeps the codes handed out in each spoken turn of each call
+// (wsdcc:pending[:person]@v<s>), and a code works only in the very next spoken turn, only if that turn is a plain yes, and only in
+// the same call. A page that sends no turn, or a record that can't be read, means the code counts for nothing (the tool runs
+// without it, so it can only read back again).
+var VOICE_SID_RE = /^[a-z0-9-]{8,64}$/i;
+async function voiceCodedTool(env, name, args, run, person, voice) {
+  const a = args && typeof args === "object" ? args : {};
+  const code = String(a.confirm_code || "").trim().toLowerCase();
+  const s = voice && typeof voice.s === "string" && VOICE_SID_RE.test(voice.s) ? voice.s : "";
+  const n = voice && Number.isInteger(voice.n) && voice.n >= 0 && voice.n < 1e6 ? voice.n : -1;
+  const heard = voice && typeof voice.heard === "string" ? voice.heard.slice(0, 200) : "";
+  const strip = (why) => async () => { const out = await run({ ...a, confirm_code: undefined }); return out && typeof out === "object" ? { ...out, code_not_used: why } : out; };
+  const NOT_YET = "That code didn't count: in a voice call the owner's yes has to be the very next thing they say after the read-back, a plain yes, and it wasn't. Nothing was done with it. Read this back, ask, and stop.";
+  if (!s || n < 0) return code ? strip(NOT_YET)() : run(a);
+  const key = cmdCodesKey(person, "v" + s.replace(/-/g, ""));
+  const rows = await select(env, "team_settings", "select=key,value&key=eq." + enc(key) + "&limit=1").catch(() => null);
+  if (!Array.isArray(rows)) return code ? strip(NOT_YET)() : run(a);
+  const v = rows[0]?.value || {};
+  const rn = Number.isInteger(v.n) ? v.n : -1;
+  let codes = Array.isArray(v.codes) ? v.codes.filter((h) => typeof h === "string").slice(-20) : [];
+  let acc = Array.isArray(v.acc) ? v.acc.filter((h) => typeof h === "string").slice(-20) : [];
+  let changed = false;
+  if (n !== rn) { // the owner has spoken since the last tool call: what was waiting counts only for a plain yes, said straight after
+    acc = n === rn + 1 && cmdPlainYes(heard) ? codes : [];
+    codes = []; changed = true;
+  }
+  const h = code ? await cmdCodeHash(code) : null;
+  const ok = !!(h && acc.includes(h));
+  if (changed) { // save the new turn first: if it can't be saved, nothing from before it counts
+    const saved = !!await upsert(env, "team_settings", [{ key, value: { n, codes, acc, at: Date.now() }, updated_at: new Date().toISOString() }], "key").then(() => true).catch(() => false);
+    if (!saved) return code ? strip(NOT_YET)() : run(a);
+  }
+  let out = code && !ok ? await strip(codes.includes(h) ? "That code was only just given to you, in this same turn. Read the read-back to the owner and stop: it works once they say yes, straight after." : NOT_YET)() : await run(a);
+  const handed = [];
+  for (const m of JSON.stringify(out || {}).slice(0, 2e4).matchAll(/"confirm_code":"([^"]{3,40})"/g)) handed.push(await cmdCodeHash(m[1].trim().toLowerCase()));
+  const used = ok && out && typeof out === "object" && !out.needs_confirmation;
+  if (handed.length || used) {
+    codes = [...new Set([...codes, ...handed])].slice(-20);
+    if (used) acc = acc.filter((x) => x !== h);
+    await upsert(env, "team_settings", [{ key, value: { n, codes, acc, at: Date.now() }, updated_at: new Date().toISOString() }], "key").catch(() => null);
+    if (Math.random() < 0.2) await remove(env, "team_settings", "key=like.wsdcc:pending*@v*&updated_at=lt." + new Date(Date.now() - 6 * 36e5).toISOString()).catch(() => null); // old calls
+  }
+  return out;
+}
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null, conv = null }) {
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },

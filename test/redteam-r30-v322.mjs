@@ -33,7 +33,9 @@ hooks.before = async (u, m, init) => {
 };
 const rpc = (mp, method, params, id = 1) => raw("POST", mp, { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
 const decideCard = async (mp, args) => { const r = await rpc(mp, "tools/call", { name: "decide_card", arguments: args }); try { return JSON.parse(r.j?.result?.content?.[0]?.text || "null"); } catch { return null; } };
-const tool = async (name, args) => { const r = await raw("POST", "/api/v1/operator/tool", { name, arguments: args }, true); return r.j?.result ?? r.j; };
+// v392 (SHOULD 82) each call is one spoken turn of one voice call; a call carrying a code is the owner saying "yes" straight after
+let vTurn = 0; const VSID = "cc000000-0000-4000-8000-000000000030";
+const tool = async (name, args) => { const r = await raw("POST", "/api/v1/operator/tool", { name, arguments: args, voice: { s: VSID, n: ++vTurn, heard: args && args.confirm_code ? "yes" : "what's waiting for me?" } }, true); return r.j?.result ?? r.j; };
 const all = () => S.DB.team_actions || (S.DB.team_actions = []);
 const card = (id) => all().find((a) => a.id === id);
 const toWho = (id) => sent.filter((b) => b.contactId === id).length;
@@ -87,6 +89,7 @@ try {
   ok(r?.ok === false && /couldn't read/i.test(r?.error || "") && toWho("c-pat1") === 0 && card(sT).status === "pending", "If the original can't be read, nothing is done");
 
   // the right code sends it once
+  await tool("decide_approval", { id: sE, decision: "approve" }); // v392 (SHOULD 82) read back again: in voice the yes comes straight after the read-back
   r = await tool("decide_approval", { id: sE, decision: "approve", confirm_code: code });
   ok(r?.ok === true && !r?.needs_confirmation, "With the right code read back, the suggestion is approved");
   ok(toWho("c-mia1") === 1 && card(E).status === "done", "Mia's email goes out once and the original is done");
