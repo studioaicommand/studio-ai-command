@@ -37,6 +37,9 @@ var AP_BULK_OK = new Set(["ghl_note", "ghl_task", "ghl_tags", "owner_task"]);
 // v321 (red team R29) never approved in a one-tap Approve all, on any copy: switching an outreach stream, changing a daily cap,
 // and a Claude link suggestion (claude_decide), whose approval decides another card
 var AP_NEVER_BULK = new Set(["outreach_stream", "daily_cap", "claude_decide"]);
+// v385 (SHOULD 79) nor any card the Claude link made (a draft, a call log, a "Run again"): each is read and approved on its
+// own, on every copy, so nothing Claude asked for ever goes through in the same tap as the owner's own cards
+function apNeverBulk(a) { return !!a && (AP_NEVER_BULK.has(a.type) || (a.params && typeof a.params === "object" && a.params.source === "claude_link")); }
 // v293 (red team R22) a tag card can take a customer's opt-out tags off or add a tag that starts a GoHighLevel
 // workflow which messages them, so in one tap only a tag card that removes nothing and adds only stop-sending or
 // status tags goes through (the same rule decide() uses for automatic). Every other tag card is read on its own.
@@ -118,17 +121,17 @@ async function apDecisionList(env) {
   // v317 (59a5) pausing or resuming an outreach stream is never in a one-tap Approve all, on any copy; v318 (59a6) nor a daily cap change
   // v321 (red team R29) nor a suggestion from the Claude link (claude_decide): approving one decides the card it points at, which
   // can be a cap change, a stream switch or a customer message, so each suggestion is read and approved on its own, on every copy
-  await secPut(env, "ap_list", { ids: list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").filter((a) => !AP_NEVER_BULK.has(a.type)).map((a) => a.id), at: new Date().toISOString() });
+  await secPut(env, "ap_list", { ids: list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").filter((a) => !apNeverBulk(a)).map((a) => a.id), at: new Date().toISOString() });
   const lines = ["\u{1F4CB} <b>" + (ask.length ? ask.length + " thing" + (ask.length === 1 ? "" : "s") + " need" + (ask.length === 1 ? "s" : "") + " you" : "Nothing needs you") + "</b>"];
   list.forEach((a, i) => lines.push((i + 1) + ". " + esc(String(a.title).slice(0, 110))));
   if (ask.length > list.length) lines.push("…and " + (ask.length - list.length) + " more in Approvals.");
   if (auto.length) lines.push("\n\u{1F916} " + auto.length + " will send on autopilot today unless you stop them.");
   const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
   const client = (await apCfg(env).catch(() => ({}))).client;
-  const bulk = client ? list.filter(apBulkOk) : list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").filter((a) => !AP_NEVER_BULK.has(a.type));
+  const bulk = list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").filter((a) => !apNeverBulk(a)).filter((a) => !client || apBulkOk(a));
   if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
-  if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions, tag changes that could start a message, and anything that contacts someone are approved one at a time.");
-  else if (!client && bulk.length < list.length) lines.push("\nOutreach switches, daily cap changes and Claude's suggestions are approved one at a time.");
+  if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions, tag changes that could start a message, and anything that contacts someone or came from Claude are approved one at a time.");
+  else if (!client && bulk.length < list.length) lines.push("\nOutreach switches, daily cap changes and anything that came from Claude are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
   return { sent: true, items: list.length };
 }
@@ -146,10 +149,10 @@ async function apApproveList(env) {
   if (!client && (l.ids || []).length) {
     // v321 (red team R29) on Studio's own copy look again at each card's type and hold back the never-in-bulk ones, so a list
     // saved before this check (or edited) can't slip one through; the list itself was already filtered when it was posted
-    try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type&limit=40"); } catch { rows = []; }
+    try { rows = await select(env, "team_actions", "id=in.(" + l.ids.map((x) => encodeURIComponent(x)).join(",") + ")&select=id,type,params&limit=40"); } catch { rows = []; }
     if (!Array.isArray(rows)) rows = [];
   }
-  const skip = new Set(client ? (rows || []).filter((a) => !apBulkOk(a)).map((a) => a.id) : (rows || []).filter((a) => AP_NEVER_BULK.has(a.type)).map((a) => a.id));
+  const skip = new Set((rows || []).filter((a) => apNeverBulk(a) || (client && !apBulkOk(a))).map((a) => a.id));
   for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch { held++; } }
   await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
   return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "");
