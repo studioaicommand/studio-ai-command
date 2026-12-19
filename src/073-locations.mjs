@@ -432,7 +432,20 @@ async function pfrRoute(p, m, body, env) {
     const rec = await pfrRead(env);
     if (!rec) return { ok: false, status: 503, error: "Couldn't read the portfolio report just now. Try again in a minute." };
     const months = Object.entries(rec.months).filter(([, v]) => v && !v.empty).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12).map(([k, v]) => ({ month: k, label: pfrMonthLabel(k), report_id: v.report_id || null, action_id: v.action_id || null, at: v.at || null, recipients: Array.isArray(v.recipients) ? v.recipients : [] }));
-    return { ok: true, recipients: rec.recipients, fallback: rec.recipients.length ? null : alertEmailTo(env), months };
+    // v401 (SHOULD 70d2) where each month's email card stands, so the portfolio home can say it (and approve a waiting
+    // one there, since a portfolio Command has no Approvals screen); a card that can't be read is said so, never guessed
+    const ids = months.map((x) => x.action_id).filter((x) => /^[0-9a-f-]{36}$/.test(String(x)));
+    let cards_unread = false, rows = [];
+    if (ids.length) { try { rows = await select(env, "team_actions", "id=in.(" + ids.join(",") + ")&select=id,status,result"); if (!Array.isArray(rows)) throw new Error("bad read"); } catch { cards_unread = true; rows = []; } }
+    const ST = { pending: "waiting", running: "sending", done: "emailed", failed: "failed", rejected: "skipped" };
+    for (const x of months) {
+      if (!x.action_id) { x.status = "not_emailed"; continue; }
+      const c = rows.find((r) => r && r.id === x.action_id), res = (c && c.result && typeof c.result === "object") ? c.result : {};
+      x.status = c ? (ST[c.status] || null) : null;
+      x.note = c ? String(c.status === "pending" ? res.held || "" : c.status === "failed" ? res.error || "" : "").slice(0, 300) || null : null;
+      if (c && c.status === "done") { x.sent = Array.isArray(res.sent) ? res.sent.length + (Array.isArray(res.already_sent) ? res.already_sent.length : 0) : x.recipients.length; }
+    }
+    return { ok: true, recipients: rec.recipients, fallback: rec.recipients.length ? null : alertEmailTo(env), months, ...(cards_unread ? { cards_unread: true } : {}) };
   }
   if (p === "/portfolio/report/recipients" && m === "POST") {
     body = body && typeof body === "object" ? body : {};

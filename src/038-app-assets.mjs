@@ -3004,8 +3004,42 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       ((d.notes || []).length ? '<div class="wf-glass" style="margin-top:10px"><b>Needs attention</b><ul class="sm" style="margin:6px 0 0 18px;display:grid;gap:4px">' + d.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : (pfoSlipping(d) ? '' : '<p class="sm good" style="margin-top:8px">Every business is running well.</p>')) + pfoWarnHtml(d, esc) +
       '<div style="overflow-x:auto;margin-top:10px"><table class="tbl sm" style="width:100%;min-width:520px"><thead><tr><th style="text-align:left">Business</th><th>Value</th><th>Return</th><th>Bookings</th><th>Hours</th><th>Waiting</th><th></th></tr></thead><tbody>' +
       rows.map((r, i) => '<tr><td style="text-align:left"><b>' + (i + 1) + '. ' + esc(r.business) + '</b>' + (!r.online ? ' <span class="chip bad">Not answering</span>' : r.healthy === false ? ' <span class="chip warn">Needs a fix</span>' : '') + (r.last_month ? '<div class="mu xs">Last month ' + m$(r.last_month.value) + '</div>' : '') + '</td><td>' + m$(r.value) + '</td><td>' + (r.roi ? esc(r.roi) + 'x' : '–') + '</td><td>' + esc(r.bookings) + '</td><td>' + esc(r.hours) + '</td><td>' + (r.approvals_waiting == null ? '–' : esc(r.approvals_waiting)) + '</td><td><button class="btn sm ghost" data-pfo-rm="' + esc(r.id) + '">Disconnect</button></td></tr>').join('') +
-      '</tbody></table></div>' + pfoCmpHtml(d, esc) + '<details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
+      '</tbody></table></div>' + pfoCmpHtml(d, esc) + pfrHtml(d.report, esc) + '<details style="margin-top:10px"><summary class="sm"><b>Connect another business</b></summary>' + form + '</details>';
   }
+  // v401 (SHOULD 70d2) the monthly report on the portfolio home (GET /portfolio/report, v400): who gets it, with a box
+  // to change the list, and the latest reports linked to Reports with where each one's email stands. A waiting report
+  // can be approved or skipped here, since a portfolio Command has no Approvals screen; nothing is emailed before that.
+  function pfrHtml(r, esc) {
+    if (!r) return '';
+    const head = '<div style="margin-top:14px" data-pfr><span class="wf-eyebrow">MONTHLY REPORT</span><h3 style="margin:4px 0">The report for your investors</h3>';
+    if (r.ok === false) return head + '<p class="sm mu" data-pfr-unread>Couldn’t load the monthly report just now. Its list and past reports will show here again once Command can read them.</p></div>';
+    const to = (r.recipients || []).filter(Boolean), months = (r.months || []).slice(0, 6);
+    const who = to.length ? '<p class="sm" data-pfr-to>Goes to: <b>' + to.map(esc).join(', ') + '</b></p>'
+      : r.fallback ? '<p class="sm" data-pfr-to>No one is on the list yet, so it goes to you at <b>' + esc(r.fallback) + '</b>.</p>'
+      : '<p class="sm warn" data-pfr-to>No one is on the list yet, so it can’t be emailed. Add who gets it below.</p>';
+    const form = '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="lab" style="flex:1 1 300px">Who gets it (up to 10 email addresses, separated by commas)<input class="in" id="pfrTo" inputmode="email" autocomplete="off" value="' + esc(to.join(', ')) + '" placeholder="investor@example.com, partner@example.com"></label><button class="btn" data-pfr-save>Save list</button></div><p class="mu xs" style="margin:4px 0 0">Leave it empty to send it only to you.</p>';
+    const ppl = (n) => n + ' ' + (n === 1 ? 'person' : 'people');
+    const line = (x) => {
+      const link = x.report_id ? '<a href="#/reports/' + esc(x.report_id) + '"><b>' + esc(x.label) + '</b></a>' : '<b>' + esc(x.label) + '</b>';
+      const rs = (x.recipients || []).filter(Boolean);
+      let st = '', more = '';
+      if (x.status === 'waiting') {
+        st = '<span class="chip warn">Waiting for your approval</span>';
+        more = '<div class="mu xs">Goes to ' + (rs.length ? rs.map(esc).join(', ') : 'the people on the list') + ' once you approve it.' + (x.note ? ' ' + esc(x.note) : '') + '</div><div class="row" style="gap:8px;margin-top:6px"><button class="btn sm ok" data-pfr-approve="' + esc(x.action_id) + '">Approve and email</button><button class="btn sm ghost" data-pfr-skip="' + esc(x.action_id) + '">Skip</button></div>';
+      } else if (x.status === 'sending') st = '<span class="chip">Sending now</span>';
+      else if (x.status === 'emailed') st = '<span class="chip good">Emailed to ' + esc(ppl(+x.sent || rs.length)) + '</span>';
+      else if (x.status === 'failed') { st = '<span class="chip bad">Couldn’t be emailed</span>'; if (x.note) more = '<div class="mu xs">' + esc(x.note) + '</div>'; }
+      else if (x.status === 'skipped') st = '<span class="chip">Skipped, not emailed</span>';
+      else if (x.status === 'not_emailed') { st = '<span class="chip">Not emailed</span>'; more = '<div class="mu xs">No one was on the list, or email wasn’t connected, when it was made.</div>'; }
+      else st = '<span class="chip">' + (r.cards_unread ? 'Couldn’t check whether it was emailed' : 'Email card not found') + '</span>';
+      return '<li data-pfr-month="' + esc(x.month) + '">' + link + ' ' + st + more + '</li>';
+    };
+    const list = months.length ? '<ul class="sm" style="margin:8px 0 0 18px;display:grid;gap:8px" data-pfr-months>' + months.map(line).join('') + '</ul>'
+      : '<p class="sm mu" style="margin-top:8px" data-pfr-none>No report yet. The first one is made on the 1st of next month and waits here for your approval.</p>';
+    return head + '<p class="mu sm">Made on the 1st from each business’s totals (no customer names or messages). Nothing is emailed until you approve it.</p>' + who + form + '<div style="margin-top:12px"><b class="sm">Latest reports</b>' + list + '</div></div>';
+  }
+  // what Save list sends: the box's text as it is (the server reads commas, semicolons and spaces and checks each address)
+  function pfrBody(text) { return { emails: String(text == null ? '' : text).trim() }; }
   // v399 (SHOULD 70c2) the early warnings from GET /portfolio (v397) on the portfolio home, above the businesses: each
   // business slipping two weeks running, what slipped, the three weeks' numbers and since when (newest first, as sent)
   const PFO_SLIP = {
@@ -3076,9 +3110,12 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   async function v394portfolio(el) {
     el.innerHTML = '<section class="wf-glass" id="pfoBox">' + sk(90) + '</section>';
     const box = $('#pfoBox', el);
-    let d; try { d = await team('/portfolio'); } catch (e) { box.innerHTML = '<span class="wf-eyebrow">PORTFOLIO</span><p class="mu sm">' + esc(e.message) + '</p>'; return; }
+    let d, rp; const rq = team('/portfolio/report').catch(() => ({ ok: false })); try { d = await team('/portfolio'); rp = await rq; } catch (e) { box.innerHTML = '<span class="wf-eyebrow">PORTFOLIO</span><p class="mu sm">' + esc(e.message) + '</p>'; return; }
     if (!still('home', el)) return;
-    box.innerHTML = pfoHtml(d, esc);
+    box.innerHTML = pfoHtml({ ...d, report: rp }, esc);
+    const sv = $('[data-pfr-save]', box); if (sv) sv.onclick = async () => { sv.disabled = true; try { const r = await team('/portfolio/report/recipients', { method: 'POST', body: pfrBody($('#pfrTo', box).value) }); toast(r.recipients && r.recipients.length ? 'The report goes to ' + r.recipients.length + (r.recipients.length === 1 ? ' person' : ' people') : 'The report goes only to you'); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); sv.disabled = false; } };
+    $$('[data-pfr-approve]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/actions/' + b.dataset.pfrApprove + '/approve', { method: 'POST', body: {}, long: true }); toast('Report emailed'); } catch (e) { toast(e.message, 'bad'); } v394portfolio(el); });
+    $$('[data-pfr-skip]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/actions/' + b.dataset.pfrSkip + '/reject', { method: 'POST', body: {} }); toast('Skipped. It stays in Reports.'); } catch (e) { toast(e.message, 'bad'); } v394portfolio(el); });
     const add = $('#pfoAdd', box); if (add) add.onclick = async () => { add.disabled = true; try { const r = await team('/locations/add', { method: 'POST', body: { code: $('#pfoCode', box).value.trim() } }); if (r && r.ok === false) throw new Error(r.error); toast('Connected ' + (r.business || 'that business')); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); add.disabled = false; } };
     $$('[data-pfo-rm]', box).forEach((b) => b.onclick = async () => { b.disabled = true; try { await team('/locations/remove', { method: 'POST', body: { id: b.dataset.pfoRm } }); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
     $$('[data-pfo-save]', box).forEach((b) => b.onclick = async () => { const row = b.closest('[data-pfo-size]'); b.disabled = true; try { await team('/portfolio/size', { method: 'POST', body: pfoSizeBody(b.dataset.pfoSave, $('[data-pfo-staff]', row).value, $('[data-pfo-rev]', row).value) }); toast('Size saved'); v394portfolio(el); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } });
