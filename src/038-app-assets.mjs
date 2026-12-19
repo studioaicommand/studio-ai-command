@@ -1654,8 +1654,10 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   function flHealth(x) {
     const h = x.live && x.live.health; if (!h) return '';
     const stale = h.last_run_at && Date.now() - Date.parse(h.last_run_at) > 3 * 36e5, bad = (h.failing || []).length;
-    const head = bad || stale ? '<b class="bad">Needs a fix</b>' : '<b class="good">Healthy</b>';
-    return '<div class="fl-margin"><span class="sm">Health: ' + head + ' · hourly run ' + esc(h.last_run_at ? flWhen(h.last_run_at) : 'not yet') + (h.api_errors_24h ? ' · ' + esc(h.api_errors_24h) + ' server error' + (h.api_errors_24h === 1 ? '' : 's') + ' today' : '') + ((h.failing_detail || []).length ? '<br><span class="mu xs">' + h.failing_detail.map(esc).join('<br>') + '</span>' : '') + '</span></div>';
+    // v382 (SHOULD 76) the 5-minute voice call check, wherever voice is on
+    const vc = h.voice_on === true, vcStale = vc && (!h.voice_check_at || Date.now() - Date.parse(h.voice_check_at) > 30 * 6e4), vcBad = vc && (h.voice_check_failing || []).length;
+    const head = bad || stale || vcStale || vcBad ? '<b class="bad">Needs a fix</b>' : '<b class="good">Healthy</b>';
+    return '<div class="fl-margin"><span class="sm">Health: ' + head + ' · hourly run ' + esc(h.last_run_at ? flWhen(h.last_run_at) : 'not yet') + (vc ? ' · voice call check ' + esc(h.voice_check_at ? flWhen(h.voice_check_at) : 'never ran') + (vcBad ? ' (failing)' : '') : '') + (h.api_errors_24h ? ' · ' + esc(h.api_errors_24h) + ' server error' + (h.api_errors_24h === 1 ? '' : 's') + ' today' : '') + ((h.failing_detail || []).length ? '<br><span class="mu xs">' + h.failing_detail.map(esc).join('<br>') + '</span>' : '') + '</span></div>';
   }
   async function flTrialAct(id, act, x, redraw) {
     let body = { action: act };

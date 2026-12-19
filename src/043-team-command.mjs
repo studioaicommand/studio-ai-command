@@ -344,13 +344,14 @@ function commandInstructions(snapshot2, mode = "voice", { withSnapshot = true } 
 async function systemCheck(env, page) {
   if (page === "hourly_run") {
     const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
-    if (!ch.at) return { ok: true, note: "No hourly run has been recorded yet since the reliable hourly run went live. The first record appears after the next run on the hour." };
+    const five = await voiceCheckGet(env).catch(() => null); // v382 (SHOULD 76) the 5-minute voice call check too
+    if (!ch.at) return { ok: true, note: "No hourly run has been recorded yet since the reliable hourly run went live. The first record appears after the next run on the hour.", five_minute_check: five };
     const steps = Object.entries(ch.steps || {});
     return { ok: true, last_run: ch.at, took_seconds: Math.round((ch.took_ms || 0) / 1000), jobs: steps.length,
       ok_count: steps.filter(([, v]) => v.s === "ok").length, idle_not_due: steps.filter(([, v]) => v.s === "idle").map(([k]) => k),
       failed_this_run: steps.filter(([, v]) => v.s === "fail").map(([k, v]) => ({ job: k, error: v.err })),
       failing_runs_in_a_row: Object.entries(ch.streaks || {}).map(([job, runs]) => ({ job, runs })),
-      skipped_out_of_time: ch.skipped || [], recent_runs: (ch.history || []).slice(0, 6) };
+      skipped_out_of_time: ch.skipped || [], recent_runs: (ch.history || []).slice(0, 6), five_minute_check: five };
   }
   if (page === "arena") {
     const st = (await secGet(env, "arena").catch(() => null)) || { runs: [] };

@@ -177,15 +177,57 @@ async function teamScheduled(event, env) {
   const e = teamEnv(env);
   // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
   if (event && event.cron === TEAM_CRON.voice) {
-    const vs = await voiceSweep(e).catch((x) => { console.error("Voice calls (5-minute sweep):", String((x && x.message) || x).slice(0, 200)); return { error: "sweep failed" }; });
+    const steps = {};
+    const vs = await voiceCheckStep(steps, "Voice calls", () => voiceSweep(e), "Voice calls (5-minute sweep):");
     // v324 (BLOCKER 59b2b1) a cloud browser task carries on by itself (Studio's own Command; a client copy has no cloud browser)
-    await Promise.resolve().then(() => cbAuto(e)).catch((x) => console.error("Cloud browser (5-minute carry on):", String((x && x.message) || x).slice(0, 200)));
-    // v327 (59b3) an open cloud browser's GoHighLevel sign-in is kept, even when the owner signed in and walked away
-    await Promise.resolve().then(() => cbSigninTick(e)).catch((x) => console.error("Cloud browser (keep sign-in):", String((x && x.message) || x).slice(0, 200)));
+    // v382 (SHOULD 76) the last run and any failure of each 5-minute step is kept; a client copy has no cloud browser, so
+    // it keeps the voice step only (its two cloud browser steps stay the silent no-ops they always were)
+    const custom = !!(await instGet(e).catch(() => ({ custom: !!e.FLEET_TOKEN }))).custom;
+    if (custom) { await Promise.resolve().then(() => cbAuto(e)).catch(() => {}); await Promise.resolve().then(() => cbSigninTick(e)).catch(() => {}); }
+    else {
+      await voiceCheckStep(steps, "Cloud browser carry on", () => cbAuto(e), "Cloud browser (5-minute carry on):");
+      // v327 (59b3) an open cloud browser's GoHighLevel sign-in is kept, even when the owner signed in and walked away
+      await voiceCheckStep(steps, "Cloud browser sign-in", () => cbSigninTick(e), "Cloud browser (keep sign-in):");
+    }
+    await voiceCheckSave(e, steps).catch((x) => console.error("Voice call check (record):", String((x && x.message) || x).slice(0, 200)));
     return vs;
   }
   return cronRun(e, await teamJobList(e, event));
 }
+// v382 (SHOULD 76) the 5-minute trigger keeps one small record (voice_check): when it last ran and how each of its steps
+// went, with the last failure of each step. Nothing is sent from here (no Telegram): Health, system_check, the Claude link
+// and Studio's fleet watch read it, so a trigger that was never added, stopped, or keeps failing is seen.
+var VOICE_CHECK_KEY = "voice_check";
+var VOICE_CHECK_STALE_MIN = 30;
+async function voiceCheckStep(steps, name, fn, label) {
+  const s0 = Date.now();
+  try {
+    const r = await fn();
+    const err = r && typeof r === "object" && !Array.isArray(r) && typeof r.error === "string" && r.error.trim() ? r.error : "";
+    steps[name] = err ? { s: "fail", ms: Date.now() - s0, err: err.slice(0, 200) } : { s: "ok", ms: Date.now() - s0 };
+    if (err) console.error(label, err.slice(0, 200));
+    return r;
+  } catch (x) {
+    const err = String((x && x.message) || x).slice(0, 200);
+    steps[name] = { s: "fail", ms: Date.now() - s0, err };
+    console.error(label, err);
+    return { error: "sweep failed" };
+  }
+}
+async function voiceCheckSave(env, steps) {
+  const prev = (await secGet(env, VOICE_CHECK_KEY).catch(() => null)) || {};
+  const at = new Date().toISOString(), last_fail = { ...(prev.last_fail && typeof prev.last_fail === "object" && !Array.isArray(prev.last_fail) ? prev.last_fail : {}) };
+  for (const [k, v] of Object.entries(steps)) if (v.s === "fail") last_fail[k] = { at, err: v.err };
+  await secPut(env, VOICE_CHECK_KEY, { at, steps, last_fail });
+}
+function voiceCheckView(v) {
+  v = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  const at = typeof v.at === "string" && Number.isFinite(Date.parse(v.at)) ? v.at : null, steps = v.steps && typeof v.steps === "object" ? v.steps : {};
+  const ago = at ? Math.max(0, Math.round((Date.now() - Date.parse(at)) / 6e4)) : null;
+  return { last_run: at, minutes_ago: ago, stale: ago === null || ago > VOICE_CHECK_STALE_MIN, steps, failing: Object.entries(steps).filter(([, x]) => x && x.s === "fail").map(([k, x]) => k + ": " + String(x.err || "").slice(0, 140)), last_fail: v.last_fail && typeof v.last_fail === "object" ? v.last_fail : {},
+    note: at ? "The 5-minute voice call check last ran " + (ago < 1 ? "just now" : ago + " min ago") + "." : "The 5-minute voice call check hasn't run yet (its second cron trigger may be missing)." };
+}
+async function voiceCheckGet(env) { return voiceCheckView(await secGet(env, VOICE_CHECK_KEY).catch(() => null)); }
 // v311 the hourly job list on its own, so one job can be run again by name (an approved "Run again" card, BLOCKER 59a3)
 // with exactly the same gates as the hourly run (AI paused, weekends, plan, Studio-only jobs left out on a client copy).
 async function teamJobList(e, event) {

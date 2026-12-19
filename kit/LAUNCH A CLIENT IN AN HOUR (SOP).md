@@ -17,7 +17,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
 ## Make their copy (5 minutes)
 - [ ] Double-click **New client Command.command** and answer the questions.
 - [ ] Copy the **connect code** it prints, then open your Command › Clients › Client Commands › Connect.
-- [ ] Check their card says **Up to date**, and Health shows the last hourly run.
+- [ ] Check their card says **Up to date**, and Health shows the last hourly run (and, within 10 minutes, the voice call check: their second, 5-minute schedule).
 - [ ] Move the private details from "Client setups" into Apple Passwords, then delete the file.
 - [ ] Check the kit said "added to the hourly outside watch". If it printed "One more step", add the address to CLIENT_ORIGINS on GitHub as shown (2 minutes).
 
@@ -45,7 +45,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Book a 15-minute check-in for day 7.
 
 ## During the trial (you get these on Telegram automatically)
-- **Health:** a job keeps failing, the hourly run stops, or their Command isn't answering. Fix it within 24 hours: ask for support access on their card to look (they approve it, it's logged, and you can't send, pay or delete).
+- **Health:** a job keeps failing, the hourly run stops, the 5-minute voice call check hasn't run in 30 minutes (run Update all clients to add its trigger), or their Command isn't answering. Fix it within 24 hours: ask for support access on their card to look (they approve it, it's logged, and you can't send, pay or delete).
 - **Setup stalled for 2 days:** give them a quick call.
 - **7 days left / 2 days left:** call them about keeping it.
 - **Trial finished:** their background AI pauses. Mark it paid, extend it or leave it.

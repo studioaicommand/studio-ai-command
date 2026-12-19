@@ -420,7 +420,7 @@ async function clTool(env, name, a) {
     case "system_health": {
       const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
       const h = await health(env).catch((e) => ({ error: String(e?.message || e) }));
-      return { last_run: ch.at || null, took_seconds: ch.took_ms ? Math.round(ch.took_ms / 1000) : null, failing: Object.entries(ch.streaks || {}).map(([job, runs]) => ({ job, runs_in_a_row: runs, last_error: ch.steps?.[job]?.err || "" })), skipped: ch.skipped || [], steps: ch.steps || {}, history: (ch.history || []).slice(0, 12), health: h };
+      return { last_run: ch.at || null, took_seconds: ch.took_ms ? Math.round(ch.took_ms / 1000) : null, failing: Object.entries(ch.streaks || {}).map(([job, runs]) => ({ job, runs_in_a_row: runs, last_error: ch.steps?.[job]?.err || "" })), skipped: ch.skipped || [], steps: ch.steps || {}, history: (ch.history || []).slice(0, 12), five_minute: await voiceCheckGet(env).catch(() => null), health: h };
     }
     case "ai_costs": { // v288 where AI money goes, by job, with cache hit rates (read-only numbers, no content)
       const d = Math.max(1, Math.min(31, Number(a.days) || 7));

@@ -82,8 +82,8 @@ const healthAfter = JSON.stringify(C.team_settings.find((x) => x.key === "cron_h
 assert(healthAfter === healthBefore, "The 5-minute trigger runs no other hourly job: no job health record is written");
 assert(!other.length, "...no Telegram, AI, GoHighLevel or any other outside call (" + other.slice(0, 3).join(", ") + ")");
 const newKeys = C.team_settings.map((x) => x.key).filter((k) => !keysBefore.has(k));
-assert(newKeys.every((k) => /^(voice_live|vstart:|fair_use|meter)/.test(k)), "...and saves nothing but voice call records (" + newKeys.join(", ") + ")");
-assert(dbHits.filter((x) => x.m !== "GET").every((x) => x.path === "team_usage" || (x.path === "team_settings" && (x.keys.length ? x.keys.every((k) => /^(voice_live|vstart:)/.test(k)) : /voice_live|vstart:/.test(x.qs)))), "...every database write is a voice record or its bill");
+assert(newKeys.every((k) => /^(voice_live|vstart:|fair_use|meter)/.test(k) || k === "voice_check"), "...and saves nothing but voice call records and its own last-run record (v382 SHOULD 76) (" + newKeys.join(", ") + ")");
+assert(dbHits.filter((x) => x.m !== "GET").every((x) => x.path === "team_usage" || (x.path === "team_settings" && (x.keys.length ? x.keys.every((k) => /^(voice_live|vstart:)/.test(k) || k === "voice_check") : /voice_live|vstart:/.test(x.qs)))), "...every database write is a voice record or its bill");
 
 // 4. A second short trigger with nothing due does nothing.
 oa.length = 0; const b4 = sum(rtRows(C));
