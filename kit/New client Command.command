@@ -13,7 +13,7 @@ ZONE_NAME="${ZONE_NAME:-studioflowandsystems.app}"
 say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
-die() { printf '\n\033[1;31m✗ %s\033[0m\n\nNothing secret was saved. Fix that and run this again.\n' "$*"; exit 1; }
+die() { printf '\n\033[1;31m✗ %s\033[0m\n\nFix that and run this again (a run again keeps the same keys).\n' "$*"; exit 1; }
 ask() { local v; read -r -p "  $1: " v; printf '%s' "$v"; }
 asks() { local v; read -r -s -p "  $1: " v; echo >&2; printf '%s' "$v"; }
 for t in curl jq openssl; do command -v "$t" >/dev/null || die "$t is missing. Update macOS (Sequoia includes jq) or run: brew install $t"; done
@@ -106,10 +106,34 @@ fi
 LIVEV="$(grep -o 'var APP = { "v": "[0-9a-f]*"' "$WORKER" | head -1 | grep -o '[0-9a-f]\{10\}"$' | tr -d '"' || true)"
 ok "Copying version ${LIVEV:-unknown} (the same one you run)"
 
+# v386 (SHOULD 73) a run again for the same web name keeps the keys from the first run. New keys on a run again
+# would leave everything the first run sealed or signed unreadable: the security log's first entry ("Command set up
+# for ...") then shows as changed after it was written, saved keys in the vault can't be opened and the connect
+# code stops working. The keys are saved (only on this Mac, private) before anything is made, and read back here.
+mkdir -p "$ROOT/Client setups"
+KEYS_FILE="$ROOT/Client setups/$SLUG keys (KEEP PRIVATE).txt"
+keyline() { sed -n "s/^$1=//p" "$KEYS_FILE" | head -1 | tr -d '[:space:]'; }
+if [ -f "$KEYS_FILE" ]; then
+  KEY="$(keyline KEY)"; SEAL="$(keyline SEAL_KEY)"; SETUP="$(keyline SETUP_TOKEN)"; FLEET="$(keyline FLEET_TOKEN)"; DBPASS="$(keyline DB_PASSWORD)"
+  for v in "$KEY" "$SEAL" "$SETUP" "$FLEET"; do [[ "$v" =~ ^[0-9a-f]{48,64}$ ]] || die "The saved keys in \"Client setups/$SLUG keys (KEEP PRIVATE).txt\" can't be read. Don't delete it: ask Claude to look at it."; done
+  [[ "$DBPASS" =~ ^[A-Za-z0-9]{16,64}$ ]] || DBPASS="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
+  ok "Run again for $SLUG: keeping the keys from the first run"
+else
+  # No saved keys but their Command is already on Cloudflare (made on another Mac or by an older kit): new keys
+  # would replace the ones it was set up with, so stop instead.
+  EXISTS="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CFT" "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG/settings" 2>/dev/null || true)"
+  [ "$EXISTS" = "200" ] && die "command-$SLUG is already on Cloudflare and this Mac doesn't have its keys, so running this again would replace them (its security log and saved keys would stop working). Use a new web name. If the earlier run stopped before step 4/5 (Brand, industry template and invites), you can delete the Worker command-$SLUG in Cloudflare and run this again."
+  KEY="$(openssl rand -hex 24)"; SEAL="$(openssl rand -hex 32)"; SETUP="$(openssl rand -hex 24)"; FLEET="$(openssl rand -hex 24)"
+  DBPASS="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
+  ( umask 077; { echo "Keys for command-$SLUG, saved before anything was made. The setup kit reads this file if you run it"
+    echo "again for $SLUG, so a run again keeps the same keys. Keep it private; delete it once the keys are in Apple Passwords."
+    echo "KEY=$KEY"; echo "SEAL_KEY=$SEAL"; echo "SETUP_TOKEN=$SETUP"; echo "FLEET_TOKEN=$FLEET"; echo "DB_PASSWORD=$DBPASS"; } > "$KEYS_FILE" )
+  chmod 600 "$KEYS_FILE"
+fi
+
 say "1/5 Database in Sydney"
 ORG="$(sb "$SB_API/v1/organizations" | jq -r '.[0].slug // .[0].id // empty')" || die "Supabase didn't accept that token."
 [ -n "$ORG" ] || die "No Supabase organisation found."
-DBPASS="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
 # No paid size is asked for, so this works on Supabase's free plan too (free allows 2 active projects).
 PROJ="$(jq -n --arg n "command-$SLUG" --arg o "$ORG" --arg p "$DBPASS" '{name:$n, organization_slug:$o, db_pass:$p, region:"ap-southeast-2"}')"
 # A run that stopped part-way left its database behind: pick it up again instead of making a second one.
@@ -135,7 +159,6 @@ SVC="$(echo "$KEYS" | jq -r '([.[] | select(.name=="service_role")][0].api_key) 
 SB_URL="${SB_URL_OVERRIDE:-https://$REF.supabase.co}"
 
 say "2/5 Their Command"
-KEY="$(openssl rand -hex 24)"; SEAL="$(openssl rand -hex 32)"; SETUP="$(openssl rand -hex 24)"; FLEET="$(openssl rand -hex 24)"
 HOST="$SLUG.$ZONE_NAME"; BASE="${CLIENT_URL_BASE:-https://$HOST}"
 # A brand-new web address can take a while to reach this Mac's DNS, so ask Cloudflare's DNS directly.
 DOH=(); [ -z "${CLIENT_URL_BASE:-}" ] && DOH=(--doh-url https://cloudflare-dns.com/dns-query)
@@ -218,7 +241,7 @@ else
   WATCHED=""; WATCH_NOTE="NOT YET: add $ORIGIN to CLIENT_ORIGINS (GitHub > studio-ai-command > Settings > Secrets and variables > Actions > Variables > CLIENT_ORIGINS > edit: add a comma, then $ORIGIN; or New repository variable CLIENT_ORIGINS if it isn't there)"
   printf '  \033[33m!\033[0m Couldn'"'"'t add %s to the hourly outside watch by itself (GitHub CLI "gh" not installed or not signed in).\n' "$ORIGIN"
 fi
-mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
+OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
 {
   echo "$BUSINESS: Command copy (set up $(date '+%d %b %Y %H:%M'))"
   echo
@@ -243,7 +266,7 @@ mkdir -p "$ROOT/Client setups"; OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).tx
   echo "SEAL_KEY (vault, never change):                                  $SEAL"
   echo "Database password:                                               $DBPASS"
   echo
-  echo "Save these in Apple Passwords, then you can delete this file."
+  echo "Save these in Apple Passwords, then you can delete this file and \"$SLUG keys (KEEP PRIVATE).txt\"."
 } > "$OUT"
 chmod 600 "$OUT"
 ok "Saved to: Client setups/$SLUG (KEEP PRIVATE).txt"
