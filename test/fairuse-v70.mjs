@@ -3,12 +3,16 @@
 const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1); } console.log("✓", m); };
 const now = new Date().toISOString();
+// v383 this month's usage rows were written two minutes before Studio counts them (not in the very second of the count,
+// which the meter counts twice to be safe), so the A$45 counted is the only spend before the chat below
+const before = new Date(Date.now() - 120e3).toISOString();
 const DB = { team_settings: [{ key: "instance", value: { business_name: "Glow Lab Skin Clinic", product_name: "Glow Lab Command", owner_first: "Sarah", industry: "skin clinic", colours: { primary: "#a0766a" }, modules: {} } }],
-  team_usage: [{ cost_aud: 30, created_at: now }, { cost_aud: 15, created_at: now }], team_actions: [], sec_settings: [] };
+  team_usage: [{ cost_aud: 30, created_at: before }, { cost_aud: 15, created_at: before }], team_actions: [], sec_settings: [] };
 const asks = [], tg = [];
 globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.method || "GET").toUpperCase(); let body; try { body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch {}
   if (u.includes("sb.test/rest/v1/")) { const [path, qs = ""] = u.split("/rest/v1/")[1].split("?"); const t = DB[path] || (DB[path] = []); const q = decodeURIComponent(qs);
-    if (m === "GET") { const key = (q.match(/key=eq\.([^&]+)/) || [])[1], keys = (q.match(/key=in\.\(([^)]+)\)/) || [])[1]; return Response.json(t.filter((r) => key ? r.key === key : keys ? keys.split(",").includes(r.key) : true)); }
+    // v383 created_at=gte. is honoured like Postgres (the meter now reads the usage rows since the hourly count before an AI call)
+    if (m === "GET") { const key = (q.match(/key=eq\.([^&]+)/) || [])[1], keys = (q.match(/key=in\.\(([^)]+)\)/) || [])[1], since = (q.match(/created_at=gte\.([^&]+)/) || [])[1]; return Response.json(t.filter((r) => (key ? r.key === key : keys ? keys.split(",").includes(r.key) : true) && (!since || String(r.created_at || "") >= since))); }
     if (m === "POST") { for (const r of [].concat(body)) { const i = r.key ? t.findIndex((x) => x.key === r.key) : -1; if (i >= 0) t[i] = r; else t.push(r); } return Response.json([].concat(body)); }
     if (m === "PATCH") return Response.json([]); return Response.json([]); }
   if (u.includes("api.anthropic.com")) { asks.push(body); return Response.json({ content: [{ type: "text", text: "Done." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }); }

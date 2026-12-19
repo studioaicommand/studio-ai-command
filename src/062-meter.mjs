@@ -83,10 +83,87 @@ async function meterDrain() {
   const rows = METER_Q.splice(0);
   const settings = await getSettings(env).catch(() => ({}));
   const fx = +(settings?.pricing?.usd_aud) > 0.5 ? +settings.pricing.usd_aud : 1.55;
+  AI_RES.fx = fx;
   try {
     await insert(env, "team_usage", rows.map((r) => ({ department: r.dept, source: "meter:" + r.stage, model: r.model, calls: 1, input_tokens: r.inp || 0, output_tokens: r.out || 0, cache_write_tokens: (r.w5 || 0) + (r.w1 || 0), cache_read_tokens: r.hit || 0, web_searches: r.searches || 0, cost_usd: Math.round(r.usd * 1e6) / 1e6, cost_aud: Math.round(r.usd * fx * 1e6) / 1e6, prospects: 0, enrols: 0 })));
   } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); return; }
+  // v383 a call's reservation is freed only once its real cost is saved (a failed save keeps it until it expires)
+  await Promise.all(rows.filter((r) => r.resv).map((r) => aiReserveFree(env, r.resv)));
   await meterLiveCheck(env).catch(() => {});
+}
+// v383 (SHOULD 77) The live check above acts only after a call is paid for, so every call already on its way when the
+// limit was crossed still went through (50 website chats at once with A$10 left: all 50 answered by the AI). Now, on a
+// Command with a hard monthly AI limit this month, every AI call through the meter (Claude, OpenAI images and voice)
+// first saves a short-lived reservation row in team_settings (key aires:<time>:<running number>:<random>, value
+// { at, aud }) of what it is likely to cost: its own request's worst case (input at ~4 characters a token plus all of
+// max_tokens, at the model's price) or what the last call of the same job cost in this copy, whichever is more. It goes
+// ahead only while the month total (the hourly figure plus every usage row since it was counted) plus the reservations
+// made before its own is under the limit; otherwise its reservation is removed and it gets the same "allowance reached"
+// answer as the hard stop, without the limit being saved on (nothing more was spent; the live check saves it once the
+// calls on their way are paid for). So calls at once are let through in order until the money left is spoken for, and
+// the month ends at most one call past the limit. A reservation is removed once the call's real cost is saved, or at
+// once when the call fails; one older than AI_RESERVE_TTL_MS (default 6 minutes, past every AI time limit) counts for
+// nothing and is tidied away. Like the live check this never guesses: if the status, the reservation or the usage rows
+// can't be read or saved, the call goes ahead as before (the hourly check and the live check stay the backstop).
+// A Command with no hard limit this month (Studio's own) writes no reservation and makes no extra database call
+// beyond reading its status.
+var AI_RES = { seq: 0, last: 0, tidy: 0, fx: 1.55, lastUsd: {} };
+function aiReserveKey(t, n, rnd) { return "aires:" + String(Math.max(0, Math.floor(t))).padStart(15, "0") + ":" + String(n % 1e6).padStart(6, "0") + ":" + rnd; }
+function aiReserveEstUsd(kind, url, init, who, env) {
+  let usd = 0;
+  try {
+    if (kind === "claude") {
+      const b = JSON.parse(init && typeof init.body === "string" ? init.body : "{}");
+      const r = meterRates(b.model || "", null);
+      const tin = Math.ceil(JSON.stringify([b.system || "", b.messages || [], b.tools || []]).length / 4);
+      const tout = Math.min(Math.max(0, +b.max_tokens || 4096), 128000);
+      usd = (tin * r.in + tout * r.out) / 1e6;
+    } else if (kind === "image") usd = +(env && env.IMAGE_COST_USD) || 0.04;
+    else if (kind) usd = meterVoiceCost(kind, init, env || {}).usd;
+  } catch {}
+  const seen = +AI_RES.lastUsd[who.stage + "|" + kind] || 0;
+  return Math.max(usd, seen, 0);
+}
+async function aiReserveFree(env, key) {
+  if (typeof key !== "string" || !/^aires:\d{15}:\d{6}:[0-9a-f]{12}$/.test(key)) return;
+  await remove(env, "team_settings", "key=eq." + encodeURIComponent(key)).catch(() => {});
+}
+async function aiReserve(env, usd) {
+  let fu = null;
+  try { const rows = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1"); fu = Array.isArray(rows) && rows[0] && rows[0].value; } catch { return null; }
+  if (!fu || fu.month !== aiMonth() || fu.hard || !(+fu.hard_aud > 0)) return null;
+  const since = Date.parse(fu.counted_to || fu.at || "");
+  if (!Number.isFinite(since)) return null;
+  const ttl = cfRate(env, "AI_RESERVE_TTL_MS", 36e4);
+  const t = Math.max(Date.now(), AI_RES.last); AI_RES.last = t;
+  const rnd = [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const key = aiReserveKey(t, ++AI_RES.seq, rnd);
+  const aud = Math.round(Math.max(0, +usd || 0) * (+AI_RES.fx > 0.5 ? +AI_RES.fx : 1.55) * 1e4) / 1e4;
+  try { await call(env, "POST", "team_settings", [{ key, value: { at: t, aud }, updated_at: new Date(t).toISOString() }], "return=minimal"); }
+  catch { return null; }
+  let ahead = 0, extra = 0;
+  try {
+    const rows = await select(env, "team_settings", "select=key,value&key=like." + encodeURIComponent("aires:") + "*&key=gte." + encodeURIComponent(aiReserveKey(t - ttl, 0, "")) + "&key=lt." + encodeURIComponent(key) + "&limit=5000");
+    if (!Array.isArray(rows)) throw new Error("reservations read failed");
+    for (const r of rows) {
+      const k = String((r && r.key) || ""), m = k.match(/^aires:(\d{15}):\d{6}:[0-9a-f]{0,12}$/);
+      if (!m || k >= key || t - +m[1] >= ttl) continue;
+      ahead += Math.max(0, +(r.value && r.value.aud) || 0);
+    }
+    extra = await fairUseSpend(env, new Date(since));
+  } catch { await aiReserveFree(env, key); return null; }
+  // tidy (at most once a minute per copy): expired reservations are read, then each is removed by its exact key, so a
+  // filter the database didn't apply can never remove anything but an expired reservation
+  if (t - AI_RES.tidy > 6e4) {
+    AI_RES.tidy = t;
+    const cut = aiReserveKey(t - ttl, 0, "");
+    select(env, "team_settings", "select=key&key=like." + encodeURIComponent("aires:") + "*&key=lt." + encodeURIComponent(cut) + "&limit=200")
+      .then((old) => Promise.all((Array.isArray(old) ? old : []).map((r) => String((r && r.key) || "")).filter((k) => /^aires:\d{15}:\d{6}:[0-9a-f]{12}$/.test(k) && k < cut).map((k) => aiReserveFree(env, k))))
+      .catch(() => {});
+  }
+  const total = Math.round(((+fu.spend_aud || 0) + extra + ahead) * 100) / 100;
+  if (total >= +fu.hard_aud) { await aiReserveFree(env, key); console.error("AI call held: A$" + total + " of A$" + fu.hard_aud + " spent or on its way"); return { refused: true, total }; }
+  return { key };
 }
 // v308 (red team R6c) the hard monthly AI limit flips as the money is spent, not only in the hourly check: after the
 // meter saves its rows, the month total is the hourly figure plus every usage row made since that figure was counted
@@ -459,23 +536,39 @@ function meterInstall(env, ctx) {
     const who = meterStage();
     let model = "";
     try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
-    const res = isClaude ? await aiGuardFetch(orig, input, init) : await orig(input, init);
+    // v383 (SHOULD 77) the money left this month is spoken for before the call, not after it is paid for
+    const rkind = isClaude ? "claude" : isImg ? "image" : voice;
+    let resv = null;
+    if (rkind) {
+      const env0 = globalThis.__sfMeterEnv;
+      const got = env0 ? await aiReserve(env0, aiReserveEstUsd(rkind, url, init, who, env0)).catch(() => null) : null;
+      if (got && got.refused) return new Response(JSON.stringify({ type: "error", error: { type: "permission_error", message: METER_LIMIT_MSG } }), { status: 403, headers: { "content-type": "application/json", "x-sf-ai": "limit" } });
+      resv = got && got.key ? got.key : null;
+    }
+    let res;
+    try { res = isClaude ? await aiGuardFetch(orig, input, init) : await orig(input, init); }
+    catch (e) { if (resv) await aiReserveFree(globalThis.__sfMeterEnv, resv); throw e; }
+    const seen = (usd) => { if (rkind && Number.isFinite(+usd) && +usd > 0) AI_RES.lastUsd[who.stage + "|" + rkind] = +usd; };
+    let kept = false;
     try {
       if (isClaude && res.ok && !/event-stream/.test(res.headers.get("content-type") || "")) {
         const d = await res.clone().json();
         const c = meterCost(d.model || model, d.usage);
-        meterPush({ ...who, model: d.model || model, ...c });
+        seen(c.usd); meterPush({ ...who, model: d.model || model, ...c, resv }); kept = !!resv;
       } else if (isImg && res.ok) {
         const d = await res.clone().json().catch(() => ({}));
         const n = Math.max(1, (d.data || []).length);
-        meterPush({ ...who, model: model || "openai-image", usd: n * (+globalThis.__sfMeterEnv?.IMAGE_COST_USD || 0.04), stage: who.stage === "other" ? "images" : who.stage });
+        const iu = n * (+globalThis.__sfMeterEnv?.IMAGE_COST_USD || 0.04);
+        seen(iu); meterPush({ ...who, model: model || "openai-image", usd: iu, stage: who.stage === "other" ? "images" : who.stage, resv }); kept = !!resv;
       } else if (voice && res.ok) {
         const v = meterVoiceCost(voice, init, globalThis.__sfMeterEnv || {});
-        meterPush({ ...who, model: v.model, usd: v.usd, stage: who.stage === "other" ? "voice" : who.stage });
+        seen(v.usd); meterPush({ ...who, model: v.model, usd: v.usd, stage: who.stage === "other" ? "voice" : who.stage, resv }); kept = !!resv;
       } else if (isPlaces && res.ok) {
         meterPush({ ...who, model: "google-places", usd: +globalThis.__sfMeterEnv?.PLACES_COST_USD || 0.032 });
       }
     } catch {}
+    // a failed call, a stream (not metered here) or one whose cost couldn't be read frees its place at once
+    if (resv && !kept) await aiReserveFree(globalThis.__sfMeterEnv, resv);
     return res;
   };
   if (acc) Object.defineProperty(globalThis, "fetch", { configurable: true, get: () => meterFetch, set: (f) => desc.set.call(globalThis, f) });
