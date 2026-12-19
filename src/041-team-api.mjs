@@ -772,8 +772,17 @@ function cacheMore(body) {
         if (lp && !lp.cache_control && ["text", "tool_result", "image", "document"].includes(lp.type) && !(lp.type === "text" && !lp.text)) {
           parts[j] = { ...lp, cache_control: { type: "ephemeral" } };
           out = { ...out, messages: [...msgs.slice(0, i), { ...m, content: parts }] };
+          n++;
         }
       }
+    }
+    // v398 a web search call with no cache mark at all (short instructions, one question: the website demo's reviews
+    // search, lead finders, no-website finder) sent every search round's results at full price. With one cache mark
+    // in the request, the searches inside that call reuse what came before at a tenth of the price. The mark goes on
+    // the last tool (fixed, before the question), so the instructions, tools and question are sent exactly as before.
+    if (n === 0 && Array.isArray(out.tools) && out.tools.length && out.tools.some((t) => t && /^web_(search|fetch)_/.test(String(t.type || "")))) {
+      const k = out.tools.length - 1, t = out.tools[k];
+      if (t && typeof t === "object" && !t.cache_control) out = { ...out, tools: [...out.tools.slice(0, k), { ...t, cache_control: { type: "ephemeral" } }] };
     }
     return out;
   } catch { return body; }
