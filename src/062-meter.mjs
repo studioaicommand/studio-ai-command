@@ -131,6 +131,9 @@ async function aiReserveFree(env, key) {
 async function aiReserve(env, usd) {
   let fu = null;
   try { const rows = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1"); fu = Array.isArray(rows) && rows[0] && rows[0].value; } catch { return null; }
+  // v387 (red team R39) a month already saved as stopped is refused here, and this copy remembers it, so a copy that read
+  // "limit not on" less than a minute before (meterHardStop's memory) makes no more AI calls once another copy saved it on
+  if (fu && fu.hard && String(fu.month || "") === aiMonth()) { globalThis.__sfHardStop = { at: Date.now(), v: true }; return { refused: true, total: +fu.spend_aud || 0 }; }
   if (!fu || fu.month !== aiMonth() || fu.hard || !(+fu.hard_aud > 0)) return null;
   const since = Date.parse(fu.counted_to || fu.at || "");
   if (!Number.isFinite(since)) return null;
