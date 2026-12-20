@@ -3162,12 +3162,29 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   // Google opens the review there. Nothing is posted for the owner.
   async function v410reviews(el, view) {
     let d; try { d = await team('/reviews'); } catch { return; }
-    const list = (d && Array.isArray(d.replies) ? d.replies : []).filter((x) => x && x.reply).slice(0, 5);
+    // v412 (PREMIUM 1c) a private make-it-right message still waiting for the owner sits next to the review it belongs to,
+    // with Send private message (asks first) and Not now; a waiting one is shown even when its review has no public draft
+    const rs = (d && Array.isArray(d.rescues) ? d.rescues : []).filter((x) => x && x.action_id && x.message).slice(0, 5);
+    const rk = {}; rs.forEach((x) => { if (x.key) rk[x.key] = x; });
+    const list0 = (d && Array.isArray(d.replies) ? d.replies : []).filter((x) => x && x.reply);
+    const list = rs.map((x) => { const r = list0.find((y) => y.key && y.key === x.key); return r || { key: x.key, author: x.author, stars: x.stars, text: x.text, link: x.link, reply: x.reply || '' }; }).concat(list0.filter((y) => !(y.key && rk[y.key]))).slice(0, Math.max(5, rs.length));
     if (!list.length || !still(view, el)) return;
     const box = document.createElement('section'); box.className = 'wf-glass v410rev'; box.style.marginTop = '14px';
-    box.innerHTML = '<span class="wf-eyebrow">NEW GOOGLE REVIEWS</span><h3 style="margin:4px 0">' + (list.length === 1 ? 'A reply is ready for your new review' : 'Replies are ready for ' + list.length + ' new reviews') + '</h3><p class="mu sm">Copy the reply, open the review on Google and paste it as your reply. Nothing is posted for you.</p>' +
-      list.map((x, i) => '<article class="wf-workitem"><div class="grow"><h4>' + esc(x.author) + ' <span class="chip">' + esc(String(+x.stars || '')) + '★</span></h4>' + (x.text ? '<p class="mu sm">“' + esc(x.text) + '”</p>' : '') + '<p class="sm" data-v410-reply="' + i + '">' + esc(x.reply) + '</p></div><div class="acts"><button class="btn pri sm" data-v410-copy="' + i + '">Copy reply</button>' + (String(x.link || '').indexOf('https://') === 0 ? '<a class="btn sm" href="' + esc(x.link) + '" target="_blank" rel="noopener">Reply on Google</a>' : '') + '</div></article>').join('');
+    const nr = list.filter((x) => x.reply).length;
+    const head = rs.length ? (rs.length === 1 ? 'A private message to ' + esc(rs[0].to || rs[0].author) + ' is waiting for you' : rs.length + ' private messages after unhappy reviews are waiting for you') : (list.length === 1 ? 'A reply is ready for your new review' : 'Replies are ready for ' + list.length + ' new reviews');
+    box.innerHTML = '<span class="wf-eyebrow">NEW GOOGLE REVIEWS</span><h3 style="margin:4px 0">' + head + '</h3><p class="mu sm">' + (nr ? 'Copy the reply, open the review on Google and paste it as your reply. Nothing is posted for you.' : 'Nothing is posted for you.') + (rs.length ? ' A private message only goes when you press Send.' : '') + '</p>' +
+      list.map((x, i) => { const m = x.key && rk[x.key];
+        return '<article class="wf-workitem' + (m ? ' v412rm' : '') + '"><div class="grow"><h4>' + esc(x.author) + ' <span class="chip">' + esc(String(+x.stars || '')) + '★</span></h4>' + (x.text ? '<p class="mu sm">“' + esc(x.text) + '”</p>' : '') + (x.reply ? '<p class="sm" data-v410-reply="' + i + '">' + esc(x.reply) + '</p>' : '') +
+          (m ? '<div class="v412msg" style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08)"><p class="sm" style="margin:0 0 4px"><b>Private ' + (m.channel === 'sms' ? 'text' : 'email') + ' to ' + esc(m.to || x.author) + ', waiting for your approval</b></p>' + (m.subject ? '<p class="sm mu" style="margin:0 0 4px">Subject: ' + esc(m.subject) + '</p>' : '') + '<p class="sm" style="margin:0;white-space:pre-wrap">' + esc(m.message) + '</p></div>' : '') +
+          '</div><div class="acts">' + (x.reply ? '<button class="btn ' + (m ? '' : 'pri ') + 'sm" data-v410-copy="' + i + '">Copy reply</button>' : '') + (String(x.link || '').indexOf('https://') === 0 ? '<a class="btn sm" href="' + esc(x.link) + '" target="_blank" rel="noopener">Reply on Google</a>' : '') +
+          (m ? '<button class="btn pri sm" data-v412-send="' + i + '">Send private message</button><button class="btn sm" data-v412-skip="' + i + '">Not now</button>' : '') + '</div></article>'; }).join('');
     box.querySelectorAll('[data-v410-copy]').forEach((b) => b.onclick = () => { const x = list[+b.dataset.v410Copy]; navigator.clipboard.writeText(x.reply).then(() => toast('Reply copied. Paste it on Google.', 'ok'), () => toast('Your browser blocked copying. Select the reply and copy it.', 'warn')); });
+    const again = () => { if (box.parentNode) box.parentNode.removeChild(box); if (still(view, el)) v410reviews(el, view); };
+    box.querySelectorAll('[data-v412-send]').forEach((b) => b.onclick = async () => { const m = rk[list[+b.dataset.v412Send].key]; if (!m) return;
+      if (!(await modal({ title: 'Send this private message to ' + (m.to || m.author) + '?', text: (m.subject ? 'Subject: ' + m.subject + '\\n\\n' : '') + m.message, ok: 'Yes, send it' }))) return;
+      b.disabled = true; try { await team('/actions/' + m.action_id + '/approve', { method: 'POST', body: {}, long: true }); toast('Sent to ' + (m.to || m.author) + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
+    box.querySelectorAll('[data-v412-skip]').forEach((b) => b.onclick = async () => { const m = rk[list[+b.dataset.v412Skip].key]; if (!m) return;
+      b.disabled = true; try { await team('/actions/' + m.action_id + '/reject', { method: 'POST', body: {} }); toast('Not sent. Nothing goes to ' + (m.to || m.author) + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
     const hero = el.querySelector('.v142');
     if (hero && hero.parentNode === el) hero.after(box); else el.prepend(box);
     return box;

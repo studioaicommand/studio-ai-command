@@ -12,6 +12,7 @@ var VALUE_KINDS = {
   reply: { label: "Enquiries and messages answered", min: 6 },
   followup: { label: "Follow-ups sent", min: 4 },
   review: { label: "Review requests sent", min: 4 },
+  rescue: { label: "Unhappy reviews followed up privately to make it right", min: 10 }, // v412 (PREMIUM 1c)
   admin: { label: "Admin done (notes, tags, tasks, moved bookings)", min: 2 },
   outreach: { label: "Outreach emails and DMs sent", min: 8 },
   demo: { label: "Website demos built", min: 45 },
@@ -60,6 +61,8 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
     let k = VALUE_TYPE[a.type];
     if (!k) continue;
     if (k === "followup" && a.params && a.params.kind === "review") k = "review";
+    // v412 (PREMIUM 1c) a make-it-right message the owner approved after a 1-3 star review is a rescued review
+    if (k === "followup" && a.params && a.params.kind === "review_rescue") k = "rescue";
     n[k]++;
     if (k === "reply") { answered++; if (valueAfterHours(a.created_at || a.decided_at)) after++; }
     if (k === "booking") ev.push({ at: a.decided_at, kind: k, text: String(a.title || "Booking made").slice(0, 120), value: cfg.per_booking });
@@ -93,7 +96,7 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
     business: cfg.business, custom: cfg.custom,
     settings: { per_booking: cfg.per_booking, per_booking_source: cfg.per_booking_source, booking_unit: cfg.booking_unit, hourly_rate: cfg.hourly_rate, hourly_source: cfg.hourly_source, plan_aud: cfg.plan_aud, plan_source: cfg.plan_source },
     bookings: n.booking, booking_value: bookingValue, hours_saved: hours, time_value: timeValue, total_value: total,
-    answered, after_hours: after,
+    answered, after_hours: after, rescued_reviews: n.rescue,
     cost: { plan_aud: plan, ai_aud: cfg.custom ? null : ai, total: cost, note: cfg.custom ? (cfg.plan_aud ? "Your Command plan" + (offset === 0 && ran < days ? ", so far this month" : "") : "Add what Command costs you to see your return") : "AI and phone spend" + (plan ? " plus your other tools" : "") },
     roi: cost > 0 ? Math.round(total / cost * 10) / 10 : null,
     lines, events: events ? ev.slice(0, 12) : undefined

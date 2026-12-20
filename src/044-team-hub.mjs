@@ -1926,6 +1926,24 @@ function revRescueCard(rec, x) {
     (rec.action_id ? "\n" + esc2(rec.matched || rec.author) + " is one of your customers, so I've drafted a private message to make it right. It's the next card: nothing is sent until you approve it.\n" : rec.contact_id ? "\n" + esc2(rec.matched || rec.author) + " is one of your customers. I couldn't draft a private message this time.\n" : "") +
     "\nNothing is posted: copy the reply and paste it on Google.";
 }
+// v412 (PREMIUM 1c) the make-it-right messages still waiting for the owner, each with the review it belongs to, for
+// Overview (a client's home) and Today (Studio's own Command). Only a card that is still pending is listed; a card that
+// can't be read is left out (the owner still has it in Approvals and on Telegram).
+async function revRescueList(env, d) {
+  const recs = Object.entries((d && d.rescue) || {}).filter(([, r]) => r && r.action_id);
+  if (!recs.length) return [];
+  const ids = [...new Set(recs.map(([, r]) => String(r.action_id)))].filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, REV_RESCUE_KEEP);
+  if (!ids.length) return [];
+  const rows = await select(env, "team_actions", "id=in.(" + ids.join(",") + ")&select=id,status,title,params&limit=" + ids.length).catch(() => null);
+  if (!Array.isArray(rows)) return [];
+  const by = Object.fromEntries(rows.map((a) => [String(a.id), a]));
+  return recs.map(([k, r]) => {
+    const a = by[String(r.action_id)];
+    if (!a || a.status !== "pending" || !(a.params && a.params.kind === "review_rescue")) return null;
+    const p = a.params, x = d.replies && d.replies[k];
+    return { key: k, author: r.author, stars: r.stars, text: r.text || "", at: r.at, link: r.link || (x && x.link) || "", made: r.made, reply: (x && x.reply) || "", action_id: a.id, to: p.contact_name || r.matched || r.author, channel: p.channel === "sms" ? "sms" : "email", subject: p.subject || "", message: p.message || "" };
+  }).filter(Boolean).sort((a, b) => String(b.made).localeCompare(String(a.made)));
+}
 async function inboxReview(env, contactId, settings) {
   const cfg = inboxSettings(settings);
   if (cfg.reviews === 'off') return { skipped: 'reviews off' };
