@@ -55,6 +55,7 @@ var METER_STAGES = [
   [/\b(ah[A-Z]\w*)\b/, "after_hours", "head_of_sales"],
   [/\b(outreach\w*|campaign\w*|enrol\w*|dm[A-Z]\w*|writeEmail\w*|coldEmail\w*|sequence\w*)\b/, "outreach_writing", "head_of_sales"],
   [/\b(siteDemoChat|demoChat\w*|widget\w*|receptionist\w*)\b/i, "receptionist", "head_of_sales"],
+  [/\b(aiSeen\w*)\b/, "ai_visibility", "head_of_marketing"], // v413 (PREMIUM 2a) the monthly AI assistant check
   [/\b(reply\w*|inbox\w*|draftReply\w*)\b/i, "replies", "head_of_sales"],
   [/\b(commandChat)\b/, "command_chat", "chief_of_staff"],
   [/\b(agResearchOne|agTick)\b/, "background_jobs", "chief_of_staff"],

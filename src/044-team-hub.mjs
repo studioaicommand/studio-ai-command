@@ -361,6 +361,7 @@ async function teamJobList(e, event) {
     ["Outreach autopilot", out(ai(async () => outreachAutopilot(e, await getSettings(e).catch(() => null))))],
     ["Scout", out(ai(() => scoutDaily(e)))],
     ["Team leader", ai(() => coachDaily(e))],
+    ["AI assistant check", aiAny(() => (typeof aiSeenMonthly === "function" ? aiSeenMonthly(e, { when }) : CRON_NOT_DUE)), { ms: 180000 }], // v413 (PREMIUM 2a) once a month: do AI assistants recommend this business?
     ["Design retro", out(ai(() => (brisbaneNow().hour === 8 && new Date().getUTCDay() === 0 ? wsdRetro(e) : CRON_NOT_DUE)))],
     ["Website demos", out(ai(() => continueDemos(e, 2))), { ms: 240000 }],
     ...(inst.custom ? [] : studioHubJobs(e, out, ai) || []), // v343 (58b8b5) Studio-only jobs named in 043e, left out of a client build

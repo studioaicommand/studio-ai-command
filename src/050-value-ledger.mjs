@@ -149,6 +149,8 @@ async function valueMonthlyEmail(env, L, text) {
   return { sent: true };
 }
 async function valueRoute(p, m, body, env) {
+  // v413 (PREMIUM 2a) the monthly "do AI assistants recommend you?" check (src/080-ai-seen.mjs), owner only like the rest of /value
+  if (p.startsWith("/value/ai-seen") && typeof aiSeenRoute === "function") { const r = await aiSeenRoute(p, m, body, env); if (r) return r; }
   if (p === "/value" && m === "GET") return json(await valueLedger(env, { offset: body.month === "last" ? -1 : 0 }));
   if (p === "/value/settings" && m === "POST") {
     // v251 never save over values that couldn't be read (that would wipe the others and the "report sent" mark)
