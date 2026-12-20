@@ -1684,8 +1684,9 @@ async function reviewDesk(env, { force = false } = {}) {
   // that local day; a run that failed (GoHighLevel down) leaves the day open, so the next hour tries again
   const now261 = await localNow(env);
   const today = now261.date;
-  if (!force && (now261.hour < 9 || d.last_run === today)) return { skipped: "not time yet" };
-  const out = { asked: 0, new_reviews: [], matched: [], chased: [] };
+  // v411 (PREMIUM 1b) between the daily runs, a quick look every 2 hours (7am to 9pm local) for a new 1 to 3 star review
+  if (!force && (now261.hour < 9 || d.last_run === today)) return await revQuick(env, d, settings, now261);
+  const out = { asked: 0, new_reviews: [], matched: [], chased: [], rescued: [] };
   // 1. who has been asked (tag added by Ty, Command or a GHL "job done" event)
   // v261 a GoHighLevel failure (outage, expired key) is an error: the day isn't marked done, so the next hour tries again
   let asked;
@@ -1704,6 +1705,7 @@ async function reviewDesk(env, { force = false } = {}) {
   out.asked = Object.keys(d.asked).length;
   // 2. new Google reviews: tell Ty, and stop the reminder for anyone we asked who has now left one
   const g = await reviewPlace(env, d).catch(() => null);
+  const low = [];
   if (g) {
     d.rating = g.rating; d.count = g.count;
     for (const r of g.reviews) {
@@ -1712,10 +1714,14 @@ async function reviewDesk(env, { force = false } = {}) {
       d.seen[k] = new Date().toISOString();
       const hit = Object.entries(d.asked).find(([, a]) => !a.reviewed && revMatch(r.author, a.name));
       if (hit) { await addTags(env, hit[0], [REVIEW_LEFT]).catch(() => {}); hit[1].reviewed = new Date().toISOString(); out.matched.push(hit[1].name); }
+      // v411 (PREMIUM 1b) a 1 to 3 star review found by the daily run: its summary line and reply card are the alert;
+      // the private make-it-right message for a known customer follows as its own approval card
+      if (revBad(r)) low.push({ ...r, contact_id: hit ? hit[0] : null, matched: hit ? hit[1].name : null });
       out.new_reviews.push({ ...r, matched: hit ? hit[1].name : null });
     }
     // v410 (PREMIUM 1a) a short reply ready to paste for each new review (nothing is posted)
     out.replies = await revReplies(env, d, out.new_reviews).catch((e) => { console.error("review replies:", String(e && e.message || e).slice(0, 150)); return []; });
+    d.quick_at = new Date().toISOString();
   } else if (!d.told_key && !env.GOOGLE_PLACES_KEY) {
     d.told_key = true;
     await notify(env, "⭐ <b>Review desk</b>\nI can't see your Google reviews yet. Add a Google Places API key as GOOGLE_PLACES_KEY in Cloudflare and I'll check them every morning, thank you for new ones and stop reminders for people who've already left one. Until then, tell me \"Jess left a review\" and I'll tag them.").catch(() => {});
@@ -1753,6 +1759,11 @@ async function reviewDesk(env, { force = false } = {}) {
     const lines = out.new_reviews.slice(0, 5).map((r) => "⭐".repeat(Math.max(1, Math.min(5, r.stars))) + " <b>" + esc2(r.author) + "</b>" + (r.text ? ": <i>" + esc2(r.text.slice(0, 160)) + "</i>" : "") + (r.matched ? "\n   ✅ One of your clients: I've tagged them review-left, so their reminder won't go out." : ""));
     await notify(env, "⭐ <b>New Google review" + (out.new_reviews.length > 1 ? "s" : "") + "</b>" + (d.rating ? " (now " + d.rating + "★ from " + d.count + ")" : "") + "\n" + lines.join("\n")).catch(() => {});
     for (const x of out.replies || []) await notify(env, revReplyCard(x), { buttons: revReplyButtons(x) }).catch(() => {});
+  }
+  if (low.length || Object.values(d.rescue || {}).some((x) => !x.alerted)) {
+    for (const r of low) { const x = await revRescue(env, d, r, settings, cfg, { told: true }).catch((e) => { console.error("review rescue:", String(e && e.message || e).slice(0, 150)); return null; }); if (x) out.rescued.push(x); }
+    await revRescueRetry(env, d, settings, cfg, out.rescued);
+    await saveSetting(env, "review_desk", d);
   }
   if (out.read_failed) return { error: "couldn't check earlier review nudges for " + out.read_failed + " client(s); they're tried again next run", ...out };
   return { ok: true, ...out, rating: d.rating || null, count: d.count || null, watching: !!g };
@@ -1818,6 +1829,102 @@ function revReplyButtons(x) {
   if (x.reply && x.reply.length <= 256) row.push({ text: "📋 Copy reply", copy_text: { text: x.reply } });
   if (/^https:\/\//.test(x.link || "")) row.push({ text: "Reply on Google", url: x.link });
   return row.length ? [row] : null;
+}
+// v411 (PREMIUM 1b) Bad review rescue. A new 1 to 3 star Google review reaches the owner straight away (the daily run is
+// at 9am; in between Command looks every 2 hours from 7am to 9pm local time, one Places read each, only when a Places key
+// is set) as its own card: what they wrote, a calm public reply ready to paste (Copy, Reply on Google) and, when the
+// reviewer is one of the customers asked for a review (revMatch), a private make-it-right message drafted as an approval
+// card. That message is never sent by itself: not by the review "auto" setting, not by autopilot, not in an Approve all.
+// Each review is handled once (review_desk.rescue); an alert that couldn't go (quiet hours, away) is tried again.
+var REV_QUICK_MIN = 120, REV_RESCUE_KEEP = 20;
+function revBad(r) { const n = +r.stars || 0; return n >= 1 && n <= 3; }
+async function revQuick(env, d, settings, now) {
+  if (!env.GOOGLE_PLACES_KEY) return { skipped: "not time yet" };
+  if (now.hour < 7 || now.hour >= 21) return { skipped: "not time yet" };
+  if (d.quick_at && Date.now() - Date.parse(d.quick_at) < REV_QUICK_MIN * 6e4) return { skipped: "not time yet" };
+  const cfg = inboxSettings(settings);
+  d.quick_at = new Date().toISOString();
+  const out = { ok: true, quick: true, rescued: [] };
+  const g = await reviewPlace(env, d).catch(() => null);
+  if (g) {
+    d.rating = g.rating; d.count = g.count;
+    for (const r of g.reviews) {
+      if (!revBad(r)) continue; // 4 and 5 stars wait for the morning summary
+      const k = revNorm(r.author) + "|" + r.at;
+      if (d.seen[k]) continue;
+      d.seen[k] = new Date().toISOString();
+      const hit = Object.entries(d.asked || {}).find(([, a]) => !a.reviewed && revMatch(r.author, a.name));
+      if (hit) { await addTags(env, hit[0], [REVIEW_LEFT]).catch(() => {}); hit[1].reviewed = new Date().toISOString(); }
+      const x = await revRescue(env, d, { ...r, contact_id: hit ? hit[0] : null, matched: hit ? hit[1].name : null }, settings, cfg).catch((e) => { console.error("review rescue:", String(e && e.message || e).slice(0, 150)); return null; });
+      if (x) out.rescued.push(x);
+    }
+  }
+  await revRescueRetry(env, d, settings, cfg, out.rescued);
+  await saveSetting(env, "review_desk", d);
+  return out;
+}
+async function revRescue(env, d, r, settings, cfg, { told = false } = {}) {
+  d.rescue = d.rescue && typeof d.rescue === "object" ? d.rescue : {};
+  const k = revNorm(r.author) + "|" + r.at;
+  const rec = d.rescue[k] || (d.rescue[k] = { author: r.author, stars: r.stars, text: r.text, at: r.at, link: r.link || "", made: new Date().toISOString(), contact_id: r.contact_id || null, matched: r.matched || null });
+  // the public reply (PREMIUM 1a's draft, written calm and kind for an unhappy review)
+  if (!(d.replies && d.replies[k])) await revReplies(env, d, [r]).catch(() => []);
+  // the private make-it-right message, only for a customer we know, as an approval
+  if (rec.contact_id && !rec.action_id && !rec.no_private) {
+    const pm = await revPrivate(env, rec, cfg).catch((e) => { console.error("review rescue message:", String(e && e.message || e).slice(0, 150)); return null; });
+    if (pm && pm.id) rec.action_id = pm.id; else if (pm && pm.none) rec.no_private = pm.none;
+  }
+  if (!rec.alerted && told) { rec.alerted = new Date().toISOString(); if (rec.action_row) await askTy(env, rec.action_row, { urgent: true, settings }).catch(() => null); delete rec.action_row; }
+  if (!rec.alerted) {
+    const x = d.replies && d.replies[k];
+    const sent = await notify(env, revRescueCard(rec, x), { buttons: x ? revReplyButtons(x) : null, settings }).catch(() => null);
+    if (sent && sent.sent) {
+      rec.alerted = new Date().toISOString();
+      if (rec.action_id && rec.action_row) await askTy(env, rec.action_row, { urgent: true, settings }).catch(() => null);
+      delete rec.action_row;
+    }
+  }
+  const ks = Object.keys(d.rescue).sort((a, b) => String(d.rescue[b].made).localeCompare(String(d.rescue[a].made)));
+  for (const kk of ks.slice(REV_RESCUE_KEEP)) delete d.rescue[kk];
+  return { author: rec.author, stars: rec.stars, alerted: !!rec.alerted, reply: !!(d.replies && d.replies[k]), private_message: rec.action_id || null };
+}
+// an alert held back (quiet hours, away) in the last 2 days goes on the next look
+async function revRescueRetry(env, d, settings, cfg, done) {
+  for (const [k, rec] of Object.entries(d.rescue || {})) {
+    if (rec.alerted || Date.now() - Date.parse(rec.made) > 2 * 864e5 || done.some((x) => x.author === rec.author && x.alerted)) continue;
+    const x = await revRescue(env, d, rec, settings, cfg).catch(() => null);
+    if (x && x.alerted) done.push(x);
+  }
+}
+async function revPrivate(env, rec, cfg) {
+  const prior = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review_rescue&params->>contact_id=eq." + encodeURIComponent(rec.contact_id) + "&select=id,status,created_at&limit=5").catch(() => null);
+  if (!Array.isArray(prior)) return null; // can't tell: tried again next look
+  if (prior.some((a) => Date.now() - Date.parse(a.created_at) < 30 * 864e5)) return { none: "already drafted" };
+  let contact = {}; try { contact = (await getContact(env, rec.contact_id))?.contact || {}; } catch (e) { return null; }
+  if (contact.dnd) return { none: "do not disturb" };
+  const channel = contact.phone && cfg.sms_live && cfg.sms !== "off" ? "sms" : contact.email ? "email" : null;
+  if (!channel) return { none: "no phone or email" };
+  const inst = await instGet(env).catch(() => ({})) || {};
+  const cl = !!inst.custom;
+  const owner = cl ? String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "the owner") : "Ty";
+  const first = contact.firstName || String(rec.matched || rec.author || "").split(" ")[0] || "";
+  const direction = "Write ONE short, kind, private message from " + owner + " (the owner) to " + (first || "them") + ". They have just left a " + (+rec.stars || 1) + "-star Google review. Say sorry their experience wasn't what they hoped, thank them for telling us, and ask if they'd be open to a quick chat so we can make it right. Never ask them to change or remove the review, never argue, never offer a refund, discount or anything else the owner hasn't said, no links." + (channel === "email" ? ' This is an EMAIL: put "Subject: " and a short subject on the first line, then start with "Hi ' + first + '," and sign off "' + owner + '".' : " This is an SMS: under 300 characters, sign off " + owner + ", end with 'Reply STOP to opt out.'");
+  const draft = await inboxWrite(env, channel, contact, [{ role: "user", content: "(They left this " + (+rec.stars || 1) + "-star Google review: " + String(rec.text || "(no words)").slice(0, 300) + ")" }], direction, { voice: true });
+  if (!draft || !draft.reply) return null;
+  let subject = "", message = draft.reply;
+  if (channel === "email") { const m = message.match(/^\s*Subject:\s*(.+)\n+/i); subject = m ? m[1].trim().slice(0, 120) : "I'm sorry about your visit"; message = m ? message.slice(m[0].length) : message; }
+  const name = rec.matched || [contact.firstName, contact.lastName].filter(Boolean).join(" ") || rec.author;
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Make it right with " + name + " (" + (+rec.stars || 1) + "★ review)").slice(0, 200), reason: ("A private message after their " + (+rec.stars || 1) + "-star Google review. Never sent until you approve it.").slice(0, 500), params: { kind: "review_rescue", contact_id: rec.contact_id, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, stars: +rec.stars || 0 }, status: "pending" }]);
+  if (!row) return null;
+  rec.action_row = row;
+  return { id: row.id };
+}
+function revRescueCard(rec, x) {
+  const st = "⭐".repeat(Math.max(1, Math.min(5, +rec.stars || 1)));
+  return "⚠️ <b>New " + (+rec.stars || 1) + "-star Google review from " + esc2(rec.author) + "</b> (" + st + ")\n" + (rec.text ? "They wrote: <i>" + esc2(String(rec.text).slice(0, 300)) + "</i>\n" : "") +
+    (x && x.reply ? "\nA calm reply you could post:\n" + esc2(x.reply) + "\n" : "\nI couldn't draft a public reply this time.\n") +
+    (rec.action_id ? "\n" + esc2(rec.matched || rec.author) + " is one of your customers, so I've drafted a private message to make it right. It's the next card: nothing is sent until you approve it.\n" : rec.contact_id ? "\n" + esc2(rec.matched || rec.author) + " is one of your customers. I couldn't draft a private message this time.\n" : "") +
+    "\nNothing is posted: copy the reply and paste it on Google.";
 }
 async function inboxReview(env, contactId, settings) {
   const cfg = inboxSettings(settings);
