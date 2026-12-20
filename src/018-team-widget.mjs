@@ -175,7 +175,7 @@ async function chat(request, env, url, c, ctx) {
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json2({ ok: false, error: "Type a message." }, 400);
   const preview2 = url.searchParams.get("preview") === "1" || !!b.preview;
   // v256 the daily chat cap resets at midnight in this Command's own time zone (Brisbane on Studio's own Command)
-  const day = zoneNow(await localTz(env)).date, used = c.day === day ? c.day_count || 0 : 0;
+  const tz404 = await localTz(env), day = zoneNow(tz404).date, used = c.day === day ? c.day_count || 0 : 0;
   if (used >= CLIENT_DAILY_LIMIT) return json2({ ok: true, reply: "Sorry, our online assistant is very busy right now. Please call us and the team will help." });
   // v307 (red team R6b) one visitor address (Cloudflare's CF-Connecting-IP, which a visitor can't set) gets at most
   // CHAT_PER_IP_MINUTE chats a minute, so one script can't use up the day's 800 chats or the AI allowance in seconds by
@@ -185,7 +185,11 @@ async function chat(request, env, url, c, ctx) {
   // gets a "please wait a minute" answer with no AI call, and its row is removed (rejected chats never pile up rows, and an
   // earlier chat's count never depends on a later one). When the count can't be saved, no AI is called (the no-AI fallback).
   const cid307 = String(c.id || "none").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), ip307 = chatIpBucket(String(request.headers.get("CF-Connecting-IP") || "").trim().slice(0, 64)); // v314 IPv6 by its /64
-  let ipOk307 = true, ipPre307 = "", ipT307 = 0;
+  // v404 (SHOULD 80) the minute looked back over can start on the day before: just after the Command's own midnight a chat
+  // also counts this address's rows from the last minute of the day before (their keys carry that day), so the count no
+  // longer starts again from zero at midnight (15 chats at 11:59:59 pm and 15 at 12:00 am got 24 AI answers).
+  let ipOk307 = true, ipPre307 = "", ipT307 = 0, ipPrev404 = "", ipTrim404 = "";
+  const yday404 = new Date(Date.parse(day + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
   if (ip307) {
     let n307 = null, mine307 = "";
     try {
@@ -196,6 +200,14 @@ async function chat(request, env, url, c, ctx) {
       await call(env, "POST", "team_settings", [{ key: mine307, value: { at: ipT307 } }], "return=minimal");
       const rows307 = await select(env, "team_settings", "select=key&key=like." + ipPre307 + "*&key=gte." + ipPre307 + String(ipT307 - 6e4).padStart(15, "0") + "&key=lte." + mine307 + "&limit=" + (CHAT_PER_IP_MINUTE + 1));
       n307 = Array.isArray(rows307) ? rows307.length : null;
+      const prevDay404 = zoneNow(tz404, new Date(ipT307 - 6e4)).date;
+      if (n307 !== null && prevDay404 !== day) {
+        ipPrev404 = "wchat:ip-" + cid307 + ":" + prevDay404 + ":" + h307 + ":";
+        const rowsP404 = await select(env, "team_settings", "select=key&key=like." + ipPrev404 + "*&key=gte." + ipPrev404 + String(ipT307 - 6e4).padStart(15, "0") + "&limit=" + (CHAT_PER_IP_MINUTE + 1));
+        n307 = Array.isArray(rowsP404) ? n307 + rowsP404.length : null;
+      }
+      // in the first hour of a day this address's rows from the day before are trimmed once they're a minute old
+      if (zoneNow(tz404, new Date(ipT307 - 36e5)).date !== day) ipTrim404 = "wchat:ip-" + cid307 + ":" + yday404 + ":" + h307 + ":";
     } catch {
     }
     if (n307 !== null && n307 > CHAT_PER_IP_MINUTE) {
@@ -251,10 +263,14 @@ async function chat(request, env, url, c, ctx) {
     });
     if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:" + cid292 + ":*&key=lt." + wk292).catch(() => {
     }); // v292 the first chat of a day clears earlier days' count rows
-    if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:ip-" + cid307 + ":*&key=lt.wchat:ip-" + cid307 + ":" + day + ":").catch(() => {
-    }); // v307 ...and earlier days' per-address rows
+    // v307 ...and earlier days' per-address rows; v404 the day before's are kept (a chat just after midnight still counts
+    // the last minute before it), so only days before yesterday go here, and yesterday's go on the following day.
+    if (n292 === 1) await remove(env, "team_settings", "key=like.wchat:ip-" + cid307 + ":*&key=lt.wchat:ip-" + cid307 + ":" + yday404 + ":").catch(() => {
+    });
     if (ipPre307) await remove(env, "team_settings", "key=like." + ipPre307 + "*&key=lt." + ipPre307 + String(ipT307 - 6e4).padStart(15, "0")).catch(() => {
     }); // v307 this address's rows older than a minute are no longer needed
+    if (ipTrim404) await remove(env, "team_settings", "key=like." + ipTrim404 + "*&key=lt." + ipTrim404 + String(ipT307 - 6e4).padStart(15, "0")).catch(() => {
+    }); // v404 ...also those from the day before
     // v295 (red team R23) one alert per chat: a later message in the same chat with the same name and contact details
     // doesn't text and email the owner again (the first alert already named them).
     const leadKey = (l) => [l?.name, String(l?.phone || "").replace(/[^\d+]/g, ""), String(l?.email || "").toLowerCase()].join("|");
