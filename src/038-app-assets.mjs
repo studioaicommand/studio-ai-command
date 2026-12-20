@@ -3142,6 +3142,20 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     if (el.dataset.embed || !(INST && INST.custom) || !(await pfoCheck())) return H394(el);
     return v394portfolio(el);
   };
+  // v409 location card start
+  // (SHOULD 88) Money is off on every client copy (v275), so a client's All locations card, with its own location code
+  // and Connect location, is drawn on Value instead: owner only, on a client copy, never on a portfolio Command (its home
+  // already is the portfolio) or an embedded view. Money stays off. On Core or Growth the card is the calm plan card.
+  function locOnValue(inst, me, el) { return !!(inst && inst.custom) && !(el && el.dataset && el.dataset.embed) && !(me && me.role && me.role !== 'owner'); }
+  const V409 = VIEWS.value;
+  VIEWS.value = async (el, last) => {
+    await V409(el, last);
+    if (!still('value', el) || !locOnValue(INST, ME, el)) return;
+    if (await pfoCheck()) return;
+    if (!still('value', el)) return;
+    return v240locations(el);
+  };
+  // v409 location card end
     VIEWS.money = async (el) => {
       await money(el);
       if (!still('money', el)) return;

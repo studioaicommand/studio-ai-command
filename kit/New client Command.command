@@ -216,7 +216,7 @@ fi
 
 CONNECT="SFC1.$(jq -cn --arg h "https://$HOST" --arg t "$FLEET" --arg b "$BUSINESS" '{h:$h,t:$t,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
 # v246 (SHOULD 47) the location code: a read-only key (HMAC of the fleet key, status totals only) the owner may have
-# for Money › All locations. Never give the owner the connect code above: it is Studio's admin key for this Command.
+# for Value › All locations. Never give the owner the connect code above: it is Studio's admin key for this Command.
 LOCKEY="$(printf '%s' 'sf-location-read-v1' | openssl dgst -sha256 -hmac "$FLEET" | awk '{print $NF}')"
 LOCCODE="SFL1.$(jq -cn --arg h "https://$HOST" --arg k "$LOCKEY" --arg b "$BUSINESS" '{h:$h,k:$k,b:$b}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
 say "5/5 Hourly outside watch and the private details"
@@ -265,7 +265,7 @@ OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
   echo "Connect code (STUDIO ONLY, never give it to the client; paste into your Command > Clients > Client Commands):"
   echo "  $CONNECT"
   echo
-  echo "Location code (safe to give the owner, only for Money > All locations on their other sites; reads totals only):"
+  echo "Location code (safe to give the owner, only for Value > All locations on their other sites; reads totals only):"
   echo "  $LOCCODE"
   echo
   echo "Backup access key (Studio key, needs their Telegram for codes): $KEY"

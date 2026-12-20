@@ -63,6 +63,7 @@ Command learns how you and your team write from messages you typed yourselves (n
 ## Adding more
 - **Settings › Upgrades** shows what your plan can add, one card each in plain words, with your own numbers where they help (for example calls you missed).
 - Tap **Ask Studio Flow to switch this on** and Studio Flow will talk it through with you. Nothing switches on or is charged until you have agreed it with them.
+- **More than one location?** On the Multi-location plan, **Value › All locations** shows your sites side by side. On each other site, open **Value › All locations › Copy this location's code** and paste it into **Connect location** on the site you use most. A location code only reads that site's totals.
 
 ## Your AI allowance
 - Your plan includes a monthly AI allowance. If it's ever used up, AI replies and drafts pause until the 1st, you're told straight away, and nothing is lost: messages still arrive in your inbox. Studio Flow can raise it.

@@ -1,6 +1,6 @@
 // v240 (backlog 42) All locations: one owner, several businesses or sites, each with its own Command (its own data,
 // numbers and inbox, kept apart). On any one of them (the "home" Command) the owner connects the others with their
-// connect codes, and Money › All locations rolls them up: value and return this month, bookings, hours saved,
+// connect codes, and Value › All locations (Money until v409) rolls them up: value and return this month, bookings, hours saved,
 // approvals waiting, health and channel ticks per site, totals, a ranking, and plain "needs attention" notes.
 // It reads only each site's status (the same yes/no and totals Studio's console sees): never customers or messages.
 // Client copies only (Studio's own Command uses Clients › Client Commands for this).
@@ -8,7 +8,7 @@ async function locList(env) { const x = await secGet(env, "locations").catch(() 
 // v246 (SHOULD 47) Location codes: a read-only key per site, so the owner never holds Studio's admin key (FLEET_TOKEN).
 // The key is HMAC-SHA256(FLEET_TOKEN, "sf-location-read-v1") in hex: nothing new to store, it can't be turned back into
 // the FLEET_TOKEN, and the site's fleet link accepts it for GET /api/v1/fleet/status only (every other fleet action: 404).
-// The owner copies "This location's code" (SFL1...) from each site's Money › All locations card; the kit prints it too.
+// The owner copies "This location's code" (SFL1...) from each site's Value › All locations card; the kit prints it too.
 var LOC_KEY_LABEL = "sf-location-read-v1";
 async function locKeyFor(env) {
   if (!env.FLEET_TOKEN) return null;
@@ -22,7 +22,7 @@ function locCodeOf(host, key, business) {
 }
 function locDecode(code) {
   const c = String(code || "").trim();
-  if (/^SFC1\./.test(c)) throw new Error("That's Studio Flow's private connect code, not a location code. Open the other location's Command › Money › All locations and copy \"This location's code\" (it starts SFL1).");
+  if (/^SFC1\./.test(c)) throw new Error("That's Studio Flow's private connect code, not a location code. Open the other location's Command › Value › All locations and copy \"This location's code\" (it starts SFL1).");
   let o;
   try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(c.replace(/^SFL1\./, "").replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0)))); } catch { throw new Error("That location code isn't right. Copy it again from the other location's All locations card."); }
   const host = String(o.h || "").replace(/\/+$/, "");
