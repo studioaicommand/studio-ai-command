@@ -217,7 +217,7 @@ async function healthGate(env, out) {
   if (!out || !out.reply || out.handoff || !(await healthMode(env).catch(() => false))) return out;
   const strong = healthFlags(out.reply).filter((f) => f.strong);
   if (!strong.length) return out;
-  return { reply: "", handoff: true, reason: "Health check: the reply looked like " + strong.map((f) => f.label).join(" and ") + ", so it wasn't sent automatically. Suggested words: " + String(out.reply).slice(0, 600) };
+  return { reply: "", handoff: true, reason: "Health check: the reply looked like " + strong.map((f) => f.label).join(" and ") + ", so it wasn't sent automatically. Suggested words: " + String(out.reply).slice(0, 600), ...(out.intent ? { intent: out.intent } : {}), ...(out.label ? { label: out.label } : {}) }; // v419 keeps the conversation's label
 }
 
 async function askTy(env, action, { urgent = false, settings = null } = {}) {
