@@ -10,7 +10,7 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 ## Your first week
 1. **Get set up** (it opens on its own). Follow each step. Each one is checked live, so you'll know it worked.
 2. **Telegram:** connect it. This is where your AI team asks for your OK, and where your morning brief arrives at 7am your time.
-3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, and drafts replies for you to approve.
+3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, drafts replies for you to approve, and keeps your pipeline up to date (see Deals in your pipeline below).
 4. **Ideal clients** (in the Sales menu): describe who you'd love to work with, or tap **Suggest it for me**, then press **Find more**.
 
 ## Every day
@@ -24,6 +24,16 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 - **Email:** tap **Email for my OK**. It only ever goes to an address they published, after you approve it. It's sent from your GoHighLevel and says who it's from, with an easy way for them to say no.
 - Mark people **They replied**, **Skip** or **Don't contact**. Command learns from the hellos that get replies and from your edits, and never suggests a "don't contact" person again.
 - If you turn it on, a fresh batch arrives every Monday morning.
+
+## Deals in your pipeline
+- When someone really writes in (never an automatic reply, an unsubscribe or an email open), Command gives them one deal in your own GoHighLevel pipeline at the Contacted stage, and a booking moves it to Booked.
+- It never makes a second deal for the same person, never moves a deal backwards and never touches a deal that is won or lost.
+- To stop it, go to **Settings › Brand & features › Deals in your pipeline** and tap **Turn off deals**. Deals already there stay as they are. Tap **Turn on deals** to start again.
+
+## Your Gmail
+- **Settings › Security › Gmail** lets Command tell you on Telegram when a real email lands in your Gmail Primary inbox, and once a day it lists emails still waiting for your reply. Newsletters and no-reply mail never ping.
+- It runs from a small script in your own Google account (the card shows the steps), so Command never holds your Google password.
+- If the card says **Not heard from Gmail since** a time, Google has stopped the script: open your project on script.google.com, choose **startCommandWatch** and press **Run** again. Command also tells you on Telegram once it has been quiet for 3 hours.
 
 ## Your website receptionist
 - **Settings › Brand & features › Website receptionist** gives you one line of code. Paste it into your website (or send it to your web person) and a chat button in your brand colour appears.
@@ -49,6 +59,10 @@ Command learns how you and your team write from messages you typed yourselves (n
 - Reminders come 7 days and 2 days before the end.
 - To keep Command, tap **Keep Command** in the banner.
 - If a trial ends without being continued, your website chat, inbox and phone keep answering your customers and nothing is deleted. Only the AI team's background work pauses.
+
+## Adding more
+- **Settings › Upgrades** shows what your plan can add, one card each in plain words, with your own numbers where they help (for example calls you missed).
+- Tap **Ask Studio Flow to switch this on** and Studio Flow will talk it through with you. Nothing switches on or is charged until you have agreed it with them.
 
 ## Your AI allowance
 - Your plan includes a monthly AI allowance. If it's ever used up, AI replies and drafts pause until the 1st, you're told straight away, and nothing is lost: messages still arrive in your inbox. Studio Flow can raise it.

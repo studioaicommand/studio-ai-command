@@ -2119,6 +2119,23 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     });
   };
   queueMicrotask(() => { const B87 = VIEWS.brand; if (B87) VIEWS.brand = async (el) => { await B87(el); if (still('brand', el)) lookCard(el); }; });
+  // v407 deals card start (SHOULD 86) Settings › Brand & features › Deals in your pipeline: the owner's switch for the
+  // deals Command makes and moves in their own GoHighLevel pipeline (v390). Owner only (managers and staff never see it).
+  function dealsCardHtml(on) {
+    return '<span class="wf-eyebrow">DEALS IN YOUR PIPELINE</span><h3 style="margin:4px 0">' + (on ? 'On: Command keeps your pipeline up to date' : 'Off: Command leaves your pipeline alone') + '</h3>' +
+      '<p class="mu sm">When someone really writes in (never an automatic reply, an unsubscribe or an email open), Command gives them one deal in your GoHighLevel pipeline at the Contacted stage, and a booking moves it to Booked. It never makes a second deal for the same person, never moves one backwards and never touches a deal that is won or lost.' + (on ? '' : ' While it is off, no deal is made or moved; deals already there stay as they are.') + '</p>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm' + (on ? '' : ' pri') + '" data-deals-set="' + (on ? 'off' : 'on') + '">' + (on ? 'Turn off deals' : 'Turn on deals') + '</button></div>';
+  }
+  // v407 deals card end
+  const dealsCard = async (host) => {
+    if (typeof ME !== 'undefined' && ME && ME.role && ME.role !== 'owner') return;
+    let s; try { s = (await team('/settings')).settings; } catch (e) { return; }
+    if (!still('brand', host)) return;
+    const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'v407deals';
+    const draw = (on) => { box.innerHTML = dealsCardHtml(on); const b = box.querySelector('[data-deals-set]'); if (b) b.onclick = async () => { const next = b.dataset.dealsSet === 'on'; b.disabled = true; try { await team('/settings', { method: 'POST', body: { deals: { on: next } } }); toast(next ? 'Deals are on' : 'Deals are off', 'ok'); draw(next); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } }; };
+    draw(!(s && s.deals && s.deals.on === false)); host.append(box);
+  };
+  queueMicrotask(() => { const B407 = VIEWS.brand; if (B407) VIEWS.brand = async (el) => { await B407(el); if (still('brand', el)) dealsCard(el); }; });
   // v91 Do it for me: ask Command to do something in Command Chrome, and watch it live
   VIEWS.chrome = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';

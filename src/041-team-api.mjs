@@ -300,6 +300,12 @@ async function route2(request, env, url, ctx) {
       });
       await saveSetting(env, "shifts", next);
     }
+    // v407 (SHOULD 86) the owner's switch for deals in their GoHighLevel pipeline (v390): only "on" changes, the
+    // pipeline picked stays; managers and staff never reach here (owner-only settings, src/045-team-members.mjs)
+    if (body.deals && typeof body.deals === "object" && typeof body.deals.on === "boolean") {
+      const d407 = cur.deals && typeof cur.deals === "object" ? cur.deals : {};
+      await saveSetting(env, "deals", { ...d407, on: body.deals.on, updated_at: new Date().toISOString() });
+    }
     if (body.mission && Number(body.mission.target_monthly_aud) > 0) {
       const t = Math.round(Number(body.mission.target_monthly_aud));
       await saveSetting(env, "mission", { target_monthly_aud: t, label: "$" + (t >= 1e3 ? Math.round(t / 100) / 10 + "k" : t) + " a month" });
