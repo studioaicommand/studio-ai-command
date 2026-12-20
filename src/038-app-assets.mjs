@@ -3156,6 +3156,26 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     return v240locations(el);
   };
   // v409 location card end
+  // v410 review replies start
+  // (PREMIUM 1a) New Google reviews with a reply ready to paste: on Today (Studio's own Command) and on Overview (a
+  // client's home; never a portfolio Command or an embedded view). Copy reply puts it on the clipboard and Reply on
+  // Google opens the review there. Nothing is posted for the owner.
+  async function v410reviews(el, view) {
+    let d; try { d = await team('/reviews'); } catch { return; }
+    const list = (d && Array.isArray(d.replies) ? d.replies : []).filter((x) => x && x.reply).slice(0, 5);
+    if (!list.length || !still(view, el)) return;
+    const box = document.createElement('section'); box.className = 'wf-glass v410rev'; box.style.marginTop = '14px';
+    box.innerHTML = '<span class="wf-eyebrow">NEW GOOGLE REVIEWS</span><h3 style="margin:4px 0">' + (list.length === 1 ? 'A reply is ready for your new review' : 'Replies are ready for ' + list.length + ' new reviews') + '</h3><p class="mu sm">Copy the reply, open the review on Google and paste it as your reply. Nothing is posted for you.</p>' +
+      list.map((x, i) => '<article class="wf-workitem"><div class="grow"><h4>' + esc(x.author) + ' <span class="chip">' + esc(String(+x.stars || '')) + '★</span></h4>' + (x.text ? '<p class="mu sm">“' + esc(x.text) + '”</p>' : '') + '<p class="sm" data-v410-reply="' + i + '">' + esc(x.reply) + '</p></div><div class="acts"><button class="btn pri sm" data-v410-copy="' + i + '">Copy reply</button>' + (String(x.link || '').indexOf('https://') === 0 ? '<a class="btn sm" href="' + esc(x.link) + '" target="_blank" rel="noopener">Reply on Google</a>' : '') + '</div></article>').join('');
+    box.querySelectorAll('[data-v410-copy]').forEach((b) => b.onclick = () => { const x = list[+b.dataset.v410Copy]; navigator.clipboard.writeText(x.reply).then(() => toast('Reply copied. Paste it on Google.', 'ok'), () => toast('Your browser blocked copying. Select the reply and copy it.', 'warn')); });
+    const hero = el.querySelector('.v142');
+    if (hero && hero.parentNode === el) hero.after(box); else el.prepend(box);
+    return box;
+  }
+  const T410 = VIEWS.today, H410 = VIEWS.home;
+  if (T410) VIEWS.today = async (el) => { await T410(el); if (el.dataset.embed || !still('today', el)) return; return v410reviews(el, 'today'); };
+  if (H410) VIEWS.home = async (el) => { await H410(el); if (el.dataset.embed || !still('home', el) || !(INST && INST.custom)) return; if (await pfoCheck()) return; if (!still('home', el)) return; return v410reviews(el, 'home'); };
+  // v410 review replies end
     VIEWS.money = async (el) => {
       await money(el);
       if (!still('money', el)) return;

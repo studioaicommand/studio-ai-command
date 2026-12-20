@@ -1664,7 +1664,7 @@ async function reviewPlace(env, d) {
   }
   const p = await fetch("https://places.googleapis.com/v1/places/" + encodeURIComponent(id), { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "rating,userRatingCount,reviews" }, signal: AbortSignal.timeout(15e3) }).then((x) => x.json()).catch(() => null);
   if (!p) return null;
-  return { rating: p.rating || null, count: p.userRatingCount || 0, reviews: (p.reviews || []).map((x) => ({ author: String(x.authorAttribution?.displayName || "").slice(0, 80), stars: x.rating || 0, text: String(x.text?.text || x.originalText?.text || "").slice(0, 300), at: x.publishTime || "" })).filter((x) => x.author) };
+  return { rating: p.rating || null, count: p.userRatingCount || 0, reviews: (p.reviews || []).map((x) => ({ author: String(x.authorAttribution?.displayName || "").slice(0, 80), stars: x.rating || 0, text: String(x.text?.text || x.originalText?.text || "").slice(0, 300), at: x.publishTime || "", link: revLink(x.googleMapsUri, id) })).filter((x) => x.author) };
 }
 var revNorm = (s2) => String(s2 || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
 function revMatch(author, contactName) {
@@ -1714,6 +1714,8 @@ async function reviewDesk(env, { force = false } = {}) {
       if (hit) { await addTags(env, hit[0], [REVIEW_LEFT]).catch(() => {}); hit[1].reviewed = new Date().toISOString(); out.matched.push(hit[1].name); }
       out.new_reviews.push({ ...r, matched: hit ? hit[1].name : null });
     }
+    // v410 (PREMIUM 1a) a short reply ready to paste for each new review (nothing is posted)
+    out.replies = await revReplies(env, d, out.new_reviews).catch((e) => { console.error("review replies:", String(e && e.message || e).slice(0, 150)); return []; });
   } else if (!d.told_key && !env.GOOGLE_PLACES_KEY) {
     d.told_key = true;
     await notify(env, "⭐ <b>Review desk</b>\nI can't see your Google reviews yet. Add a Google Places API key as GOOGLE_PLACES_KEY in Cloudflare and I'll check them every morning, thank you for new ones and stop reminders for people who've already left one. Until then, tell me \"Jess left a review\" and I'll tag them.").catch(() => {});
@@ -1750,9 +1752,72 @@ async function reviewDesk(env, { force = false } = {}) {
   if (out.new_reviews.length) {
     const lines = out.new_reviews.slice(0, 5).map((r) => "⭐".repeat(Math.max(1, Math.min(5, r.stars))) + " <b>" + esc2(r.author) + "</b>" + (r.text ? ": <i>" + esc2(r.text.slice(0, 160)) + "</i>" : "") + (r.matched ? "\n   ✅ One of your clients: I've tagged them review-left, so their reminder won't go out." : ""));
     await notify(env, "⭐ <b>New Google review" + (out.new_reviews.length > 1 ? "s" : "") + "</b>" + (d.rating ? " (now " + d.rating + "★ from " + d.count + ")" : "") + "\n" + lines.join("\n")).catch(() => {});
+    for (const x of out.replies || []) await notify(env, revReplyCard(x), { buttons: revReplyButtons(x) }).catch(() => {});
   }
   if (out.read_failed) return { error: "couldn't check earlier review nudges for " + out.read_failed + " client(s); they're tried again next run", ...out };
   return { ok: true, ...out, rating: d.rating || null, count: d.count || null, watching: !!g };
+}
+// v410 (PREMIUM 1a) Draft replies to new Google reviews. Each new review (up to 5 a run, published in the last 30 days)
+// gets a 1-3 sentence reply in the owner's voice: thanks them by first name, mentions the service only if the review
+// does, invents nothing. It is saved with the review (review_desk.replies, the last 10) and shown on Today / Overview
+// and in Telegram with a Copy button and a "Reply on Google" link. Nothing is ever posted. On a client copy the reply
+// is written for the client's own business and signed by nobody; a draft naming Studio or Ty is thrown away. With no
+// AI key, AI paused or over its limit, the review is still reported, just with no draft.
+var REV_REPLY_MAX = 5, REV_REPLY_KEEP = 10, REV_REPLY_DAYS = 30;
+function revLink(u, placeId) {
+  u = String(u || "");
+  if (/^https:\/\/(www\.|maps\.)?google\.[a-z.]{2,8}\/[^\s"'<>]*$/i.test(u) || /^https:\/\/maps\.app\.goo\.gl\/[\w-]+$/.test(u)) return u.slice(0, 500);
+  return placeId ? "https://search.google.com/local/reviews?placeid=" + encodeURIComponent(placeId) : "";
+}
+async function revReplies(env, d, list) {
+  d.replies = d.replies && typeof d.replies === "object" ? d.replies : {};
+  const out = [];
+  if (!env.ANTHROPIC_API_KEY) return out;
+  const inst = await instGet(env).catch(() => ({})) || {};
+  for (const r of list) {
+    if (out.length >= REV_REPLY_MAX) break;
+    const t = Date.parse(r.at);
+    if (Number.isFinite(t) && Date.now() - t > REV_REPLY_DAYS * 864e5) continue;
+    const k = revNorm(r.author) + "|" + r.at;
+    if (d.replies[k]) continue;
+    let reply = "";
+    try { reply = await replyReviewDraft(env, r, inst); } catch (e) { console.error("review reply:", String(e && e.message || e).slice(0, 150)); if (/AI paused|allowance|limit|credit/i.test(String(e && e.message))) break; continue; }
+    if (!reply) continue;
+    const x = { author: r.author, stars: r.stars, text: r.text, at: r.at, link: r.link || "", reply, made: new Date().toISOString() };
+    d.replies[k] = x; out.push(x);
+  }
+  const ks = Object.keys(d.replies).sort((a, b) => String(d.replies[b].made).localeCompare(String(d.replies[a].made)));
+  for (const k of ks.slice(REV_REPLY_KEEP)) delete d.replies[k];
+  return out;
+}
+async function replyReviewDraft(env, r, inst) {
+  const cl = !!(inst && inst.custom);
+  const biz = cl ? String(inst.business_name || "the business") : "Studio Flow & Systems";
+  const owner = cl ? String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "the owner") : "Ty";
+  const first = String(r.author || "").trim().split(/\s+/)[0] || "";
+  const system = "You write the public reply from " + biz + " to one Google review, as " + owner + " (the owner) would write it. " +
+    "1 to 3 short sentences, under 240 characters, plain text, no hashtags, no emoji unless the review uses them, no sign-off and no name at the end. " +
+    "Thank " + (first ? first + " by their first name" : "them") + ". Mention the service or detail only if the review itself mentions it. Never invent anything: no names of staff, prices, offers, dates or promises the review doesn't give. " +
+    "If the review is unhappy (1 to 3 stars or a complaint), stay calm and kind, say sorry they had that experience and invite them to get in touch directly; never argue and never admit fault in detail. " +
+    "Never ask for another review, never mention AI, never mention any other business." + (await voiceText(env).catch(() => "")) +
+    '\nAnswer ONLY with JSON on one line: {"reply": "<the reply>"}';
+  const data = await callClaude(env, { model: env.REVIEW_MODEL || WSD_FAST(env), max_tokens: 400, system, messages: [{ role: "user", content: "Google review from " + String(r.author || "a customer").slice(0, 80) + ", " + (+r.stars || 0) + " stars:\n" + (r.text ? String(r.text).slice(0, 300) : "(no words, just the stars)") }] });
+  const raw = (data && data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("").trim();
+  let reply = raw;
+  try { const m = raw.match(/\{[\s\S]*\}/); if (m) { const j = JSON.parse(m[0]); if (typeof j.reply === "string") reply = j.reply; } } catch {}
+  reply = String(reply || "").replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ").slice(0, 600).trim();
+  if (!reply || reply.length < 8) return "";
+  if (cl && /studio\s*flow|studio ai|\bTy\b/i.test(reply)) return "";
+  return reply;
+}
+function revReplyCard(x) {
+  return "✍️ <b>Reply ready for " + esc2(x.author) + "'s review</b> (" + "⭐".repeat(Math.max(1, Math.min(5, +x.stars || 1))) + ")\n" + (x.text ? "They wrote: <i>" + esc2(String(x.text).slice(0, 160)) + "</i>\n" : "") + "\n" + esc2(x.reply) + "\n\nNothing is posted: copy it and paste it as your reply on Google.";
+}
+function revReplyButtons(x) {
+  const row = [];
+  if (x.reply && x.reply.length <= 256) row.push({ text: "📋 Copy reply", copy_text: { text: x.reply } });
+  if (/^https:\/\//.test(x.link || "")) row.push({ text: "Reply on Google", url: x.link });
+  return row.length ? [row] : null;
 }
 async function inboxReview(env, contactId, settings) {
   const cfg = inboxSettings(settings);
