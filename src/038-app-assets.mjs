@@ -1796,6 +1796,13 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
 
   // v45 Phone AI: calls the AI receptionist answered, plus the phone script builder.
   function phWhen(v) { return v ? new Date(v).toLocaleString('en-AU', { timeZone: APP_TZ_V, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''; }
+  // v415 (PREMIUM 3a) each call's label: its kind, the caller's mood when it wasn't neutral, and "could be money"
+  function phLabel(l) {
+    if (!l || !l.type) return '';
+    const mood = { happy: ['Happy', 'ok'], unhappy: ['Unhappy', 'bad'], angry: ['Angry', 'bad'] }[l.mood];
+    return '<span class="chip" data-ph-type="' + esc(l.type) + '">' + esc(l.word || l.type) + '</span>' + (mood ? '<span class="chip ' + mood[1] + '">' + mood[0] + '</span>' : '') +
+      (l.money ? '<span class="chip warn" data-ph-money="1">Could be money' + (l.service ? ': ' + esc(l.service) : '') + '</span>' : '');
+  }
   VIEWS.calls = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
     { const lk = document.createElement('section'); lk.className = 'wf-glass'; if (await planLock(lk, 'phone')) { if (still('calls', el)) { el.innerHTML = ''; el.append(lk); } return; } }
@@ -1804,7 +1811,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     if (!still('calls', el)) return;
     const T = d.totals || {}, st = d.status;
     const row = (c) => '<article class="ph-call' + (c.urgent ? ' urgent' : '') + '"><div class="ph-top"><div><b>' + esc(c.who || 'Unknown caller') + '</b>' + (c.business ? '<span class="mu sm"> · ' + esc(c.business) + '</span>' : '') + '<div class="mu xs">' + esc(phWhen(c.at)) + (c.from ? ' · ' + esc(c.from) : '') + ' · ' + esc(c.minutes) + ' min</div></div><div class="ph-chips">' +
-      (c.urgent ? '<span class="chip bad">Follow up</span>' : '') + (c.booked ? '<span class="chip ok">Booked</span>' : '') + (c.transferred ? '<span class="chip">Transferred</span>' : '') + '</div></div>' +
+      (c.urgent ? '<span class="chip bad">Follow up</span>' : '') + (c.booked ? '<span class="chip ok">Booked</span>' : '') + (c.transferred ? '<span class="chip">Transferred</span>' : '') + phLabel(c.label) + '</div></div>' +
       (c.summary ? '<p class="sm">' + esc(c.summary) + '</p>' : '<p class="mu sm">No summary from GHL for this call.</p>') + '</article>';
     el.innerHTML = '<section class="wf-glass wf-intro"><div><span class="wf-eyebrow">PHONE AI</span><h2>Every call your AI receptionist answers.</h2><p class="mu">Who rang, what they wanted, and what happened. Urgent calls and bookings also go to Telegram.</p></div></section>' +
       '<div class="wd-metrics"><div class="wf-glass"><span class="mu sm">Calls (14 days)</span><strong>' + esc(T.calls || 0) + '</strong></div><div class="wf-glass"><span class="mu sm">Booked in</span><strong>' + esc(T.booked || 0) + '</strong></div><div class="wf-glass"><span class="mu sm">To follow up</span><strong>' + esc(T.urgent || 0) + '</strong></div><div class="wf-glass"><span class="mu sm">Minutes</span><strong>' + esc(T.minutes || 0) + '</strong></div></div>' +

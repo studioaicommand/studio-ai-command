@@ -738,11 +738,13 @@ async function phoneSave(env, log, { quiet = false } = {}) {
   const cost = Math.round(mins * rate * 100) / 100;
   const urgent = transferred || /\b(urgent|emergency|complain\w*|unhappy|angry|upset|refund|asap|straight away|right now)\b/i.test(summary);
   const transcript = phoneTranscript(log.transcript);
+  // v415 (PREMIUM 3a) the call's label (type, mood, could-have-been-money and the service asked about), saved with it
+  const lab415 = typeof callLabelFor === "function" ? await callLabelFor(env, { summary, transcript, booked, transferred }) : { skip: "off" };
   await saveRecord(env, {
     source: "call", external_key: key, role: "system", actor: "Phone AI", contact_id: log.contactId || null,
     conversation_id: "phone:" + (log.contactId || log.fromNumber || log.id), occurred_at: log.createdAt,
     content: `Phone AI call with ${who}${biz ? " (" + biz + ")" : ""}, ${Math.round(mins * 10) / 10} min.${booked ? " Booked an appointment." : ""}${transferred ? " Transferred to the team." : ""}${texted ? " Sent a text." : ""}\n\nSummary: ${summary || "(none)"}\n\nTranscript:\n${transcript.slice(0, 2e4)}`,
-    metadata: { kind: "voice_ai", call_id: log.id, from: log.fromNumber || null, duration_sec: secs, booked, transferred, texted, urgent, cost_aud: cost, who, business: biz, summary: summary.slice(0, 1200), actions: acts.map((a) => a.actionType + (a.actionName ? ": " + a.actionName : "")).slice(0, 12) }
+    metadata: { kind: "voice_ai", call_id: log.id, from: log.fromNumber || null, duration_sec: secs, booked, transferred, texted, urgent, cost_aud: cost, who, business: biz, summary: summary.slice(0, 1200), actions: acts.map((a) => a.actionType + (a.actionName ? ": " + a.actionName : "")).slice(0, 12), label: lab415.label || null, ...(lab415.skip ? { label_skip: lab415.skip } : {}) }
   });
   await insert(env, "team_usage", [{ department: "phone_ai", source: "voice_ai", model: "ghl-voice-ai", calls: 1, cost_aud: cost }]).catch(() => {});
   if (log.contactId) await addTags(env, log.contactId, ["phone-ai-call", ...(booked ? ["booked-by-phone-ai"] : [])]).catch(() => {});
@@ -798,12 +800,14 @@ async function phoneFollowup(env, { log, c, who, summary, transcript, booked, ur
   await inboxRemember(env, saved, await askTy(env, saved, { urgent, settings }).catch(() => null));
   return { queued: true, handoff };
 }
+// v415 (PREMIUM 3a) the saved label as the screens and the phone_calls tool show it
+function phoneLabelOut(l) { return l && typeof l === "object" && l.type ? { type: String(l.type), word: String(l.word || ""), mood: String(l.mood || ""), money: !!l.money, service: String(l.service || "") } : null; }
 async function phoneList(env, { days = 7, limit = 30 } = {}) {
   const since = new Date(Date.now() - clamp(days, 1, 90, 7) * 864e5).toISOString();
   const rows = await select(env, "studio_command_records", `source=eq.call&external_key=like.voiceai*&occurred_at=gte.${encodeURIComponent(since)}&select=id,occurred_at,contact_id,metadata&order=occurred_at.desc&limit=${clamp(limit, 1, 200, 30)}`).catch(() => []);
-  const calls = rows.map((r) => { const m = r.metadata || {}; return { id: r.id, at: r.occurred_at, who: m.who, business: m.business, from: m.from, minutes: Math.round((m.duration_sec || 0) / 6) / 10, booked: !!m.booked, transferred: !!m.transferred, urgent: !!m.urgent, summary: m.summary, contact_id: r.contact_id }; });
+  const calls = rows.map((r) => { const m = r.metadata || {}; return { id: r.id, at: r.occurred_at, who: m.who, business: m.business, from: m.from, minutes: Math.round((m.duration_sec || 0) / 6) / 10, booked: !!m.booked, transferred: !!m.transferred, urgent: !!m.urgent, summary: m.summary, contact_id: r.contact_id, label: phoneLabelOut(m.label) }; });
   const all = rows.map((r) => r.metadata || {});
-  return { days: clamp(days, 1, 90, 7), calls, totals: { calls: all.length, booked: all.filter((m) => m.booked).length, urgent: all.filter((m) => m.urgent).length, minutes: Math.round(all.reduce((a, m) => a + (m.duration_sec || 0), 0) / 6) / 10, cost_aud: Math.round(all.reduce((a, m) => a + (Number(m.cost_aud) || 0), 0) * 100) / 100 } };
+  return { days: clamp(days, 1, 90, 7), calls, totals: { calls: all.length, booked: all.filter((m) => m.booked).length, urgent: all.filter((m) => m.urgent).length, could_be_money: all.filter((m) => m.label && m.label.money).length, minutes: Math.round(all.reduce((a, m) => a + (m.duration_sec || 0), 0) / 6) / 10, cost_aud: Math.round(all.reduce((a, m) => a + (Number(m.cost_aud) || 0), 0) * 100) / 100 } };
 }
 Object.assign(TOOL_DEFS, {
   find_no_website_businesses: {
@@ -823,7 +827,7 @@ Object.assign(TOOL_DEFS, {
     input_schema: { type: "object", properties: { domain: { type: "string", description: "Their website, e.g. harbourphysio.com.au" }, keyword: { type: "string", description: "What a customer types, e.g. physio noosa" }, location: { type: "string", description: "Suburb or city, e.g. Noosa Heads QLD" } }, required: ["domain", "keyword"] }
   },
   phone_calls: {
-    description: "Recent calls answered by the Phone AI receptionist: who rang, what they wanted, whether it booked them in or transferred them, and urgent ones to follow up. Use for 'who called', 'any missed calls', 'what did the phone AI do'.",
+    description: "Recent calls answered by the Phone AI receptionist: who rang, what they wanted, whether it booked them in or transferred them, urgent ones to follow up, and each call's label (new booking, new enquiry, existing customer, complaint, price check or spam, the caller's mood, and could_be_money with the service asked about when they asked about a service and weren't booked in). Use for 'who called', 'any missed calls', 'what did the phone AI do'.",
     input_schema: { type: "object", properties: { days: { type: "integer", description: "How far back (default 7)." } } }
   }
 });
