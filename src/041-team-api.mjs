@@ -200,10 +200,19 @@ async function route2(request, env, url, ctx) {
     const messages = await select(env, "team_messages", `thread_id=eq.${enc3(seg[1])}&order=created_at.asc&limit=200`);
     return json({ ok: true, thread, messages });
   }
+  // v402 (SHOULD 70e1) a team member (not the owner) never sees or decides the owner's own cards (the portfolio report)
+  const mh402 = request.headers.get("x-sf-member") || "", member402 = !!mh402 && mh402.split("|")[1] !== "owner";
+  const ownerCard402 = (a) => typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a);
   if (p === "/actions" && m === "GET") {
     const status = url.searchParams.get("status") || "pending";
     const q2 = status === "history" ? "status=in.(done,failed,rejected)&order=decided_at.desc&limit=50" : `status=eq.${enc3(status)}&order=created_at.asc&limit=100`;
-    return json({ ok: true, actions: await select(env, "team_actions", q2) });
+    const rows402 = await select(env, "team_actions", q2);
+    return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerCard402(a)) : rows402 });
+  }
+  if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject") && m === "POST") {
+    let c402;
+    try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
+    if (c402.some(ownerCard402)) return json({ ok: false, error: "Only the owner can decide the portfolio report." }, 403);
   }
   if (p === "/actions/bulk-approve" && m === "POST") {
     const ids = Array.isArray(body.ids) ? body.ids.slice(0, 25) : [];
@@ -244,10 +253,12 @@ async function route2(request, env, url, ctx) {
   if (p === "/reports" && m === "GET") {
     const q2 = ["order=created_at.desc", `limit=${Math.min(+url.searchParams.get("limit") || 30, 100)}`, "select=id,department,kind,subkind,title,created_at"];
     for (const k of ["department", "kind"]) if (url.searchParams.get(k)) q2.push(`${k}=eq.${enc3(url.searchParams.get(k))}`);
-    return json({ ok: true, reports: await select(env, "team_reports", q2.join("&")), place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) });
+    const rep402 = await select(env, "team_reports", q2.join("&"));
+    return json({ ok: true, reports: member402 && Array.isArray(rep402) ? rep402.filter((r) => !(typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r))) : rep402, place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) });
   }
   if (seg[0] === "reports" && seg[1] && m === "GET") {
     const [r] = await select(env, "team_reports", `id=eq.${enc3(seg[1])}&limit=1`);
+    if (r && member402 && typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r)) return json({ ok: false, error: "Not found" }, 404); // v402 (SHOULD 70e1)
     return r ? json({ ok: true, report: r }) : json({ ok: false, error: "Not found" }, 404);
   }
   if (p === "/memory" && m === "GET") return json({ ok: true, memory: await select(env, "team_memory", "order=created_at.desc&limit=300") });

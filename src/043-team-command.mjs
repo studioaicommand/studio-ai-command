@@ -465,13 +465,15 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (name === "outreach_plan") return outreachPlan(env);
   if (name === "growth_pack") return args.action === "run" ? packReengage(env, { force: true }) : packStatus(env);
   if (name === "team_control") return teamControl(env, args);
-  if (name === "command_status" || name === "executive_team_status") return { ok: true, ...await commandSnapshot(env) };
+  // v402 (SHOULD 70e1) a team member (opts.role, not the owner) never sees or decides the owner's own cards (the portfolio report)
+  const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !(typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a))) : rows;
+  if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env); if (member402 && Array.isArray(s402.approvals_waiting)) s402.approvals_waiting = mine402(s402.approvals_waiting).map((a, i) => ({ ...a, n: i + 1 })); return { ok: true, ...s402 }; }
   if (name === "list_approvals") {
-    const rows = await select(env, "team_actions", pendingQuery);
+    const rows = mine402(await select(env, "team_actions", pendingQuery));
     return { ok: true, count: rows.length, items: rows.slice(0, Math.min(Number(args.limit) || 15, 40)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: needsSpokenYes(a) })) };
   }
   if (name === "clear_approvals") {
-    const rows = await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,created_at");
+    const rows = mine402(await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,created_at"));
     const cut = Number(args.older_than_days) > 0 ? Date.now() - Number(args.older_than_days) * 864e5 : null;
     const ids = Array.isArray(args.ids) && args.ids.length ? new Set(args.ids.map(String)) : null;
     const tc = String(args.title_contains || "").toLowerCase();
@@ -485,8 +487,9 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     return { ok: true, done: `Rejected ${done} of ${pick.length}.` };
   }
   if (name === "decide_approval") {
-    const a = await resolveAction(env, args.id);
+    const a = member402 && /^\d{1,2}$/.test(String(args.id || "").trim()) ? (mine402(await select(env, "team_actions", pendingQuery)) || [])[Number(String(args.id).trim()) - 1] || null : await resolveAction(env, args.id);
     if (!a) return { ok: false, error: "I couldn't find that approval. Call list_approvals for the current numbers." };
+    if (member402 && typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a)) return { ok: false, error: "Only the owner can decide the portfolio report. Nothing was done." };
     if (a.status && a.status !== "pending") return { ok: false, error: `That one is already ${a.status}.` };
     if (args.decision === "reject") {
       await rejectAction(env, a.id, args.reason);
@@ -555,10 +558,10 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     return queueCommandJob(env,{kind:job.kind,department:job.department,request:job.request,source:'manual_retry',params:{...job.params,retry_of:job.id},key:'retry|'+job.id+'|'+job.updated_at});
   }
   if (name === "read_report") {
-    let q2 = "order=created_at.desc&limit=1&select=department,kind,title,body,created_at";
+    let q2 = "order=created_at.desc&limit=" + (member402 ? 10 : 1) + "&select=department,kind,subkind,title,body,created_at";
     if (args.kind === "briefing") q2 = "kind=eq.briefing&" + q2;
     if (args.kind === "department" && args.department) q2 = `department=eq.${enc(args.department)}&` + q2;
-    const [r] = await select(env, "team_reports", q2);
+    const [r] = (await select(env, "team_reports", q2)).filter((x) => !(member402 && typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(x))); // v402 (SHOULD 70e1)
     return r ? { ok: true, title: r.title, from: DEPARTMENTS[r.department]?.name || r.department, at: r.created_at, text: r.body.slice(0, 6e3) } : { ok: false, error: "No report yet." };
   }
   if (name === "recent_conversations") {

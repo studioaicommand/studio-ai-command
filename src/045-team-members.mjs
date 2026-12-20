@@ -206,6 +206,8 @@ function memStripSnapshot(snap, who, owner) {
   if (!who || who.role === "owner" || who.key || !snap || typeof snap !== "object") return snap;
   const out = { ...snap, mission: "Hidden: only the owner sees money.", charter: undefined, talking_with: memRoleNote(who, owner) };
   if (who.role === "staff") out.autopilot_rules = undefined;
+  // v402 (SHOULD 70e1) the owner's own cards (the portfolio report) aren't in a team member's list
+  if (Array.isArray(out.approvals_waiting) && typeof pfrOwnerOnly === "function") out.approvals_waiting = out.approvals_waiting.filter((a) => !pfrOwnerOnly(a)).map((a, i) => ({ ...a, n: i + 1 }));
   return out;
 }
 // Runs before everything else. A passkey session is checked here, its role enforced, then the request continues as the owner's API call.

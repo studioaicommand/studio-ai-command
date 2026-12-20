@@ -642,7 +642,7 @@ async function commandRoute(request, env, ctx, url) {
       }
       try {
         const person82 = who.key || who.role === "owner" ? null : who.id; // v392 (SHOULD 82) a code waits for the owner's next spoken turn
-        return Response.json({ ok: true, result: await voiceCodedTool(e, b2.name, b2.arguments || {}, (a) => commandTool(e, b2.name, a, ctx, { owner: who.role === "owner" }), person82, b2.voice) }, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ ok: true, result: await voiceCodedTool(e, b2.name, b2.arguments || {}, (a) => commandTool(e, b2.name, a, ctx, { owner: who.role === "owner", role: who.key ? "owner" : who.role }), person82, b2.voice) }, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
         return Response.json({ ok: true, result: { ok: false, error: String(err.message || err).slice(0, 300) } });
       }
@@ -712,7 +712,7 @@ async function commandRoute(request, env, ctx, url) {
       history: Array.isArray(b.history) ? b.history : [],
       snapshot: memStripSnapshot(snap, who, own355),
       allTools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),
-      runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx, { owner: who.role === "owner" }) : operatorTool(request, env, name, args)
+      runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx, { owner: who.role === "owner", role: who.key ? "owner" : who.role }) : operatorTool(request, env, name, args)
     });
     await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:out.reply,metadata:{tools_used:out.tools_used}});
     return Response.json({ ok: true, reply: out.reply, tools_used: out.tools_used, displays: (out.displays || []).slice(-3) }, { headers: { "Cache-Control": "no-store" } });
@@ -1753,7 +1753,7 @@ async function inboxReview(env, contactId, settings) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR };
+return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, pfrOwnerOnly };
 })();
 // ── end Executive Team ──
 
