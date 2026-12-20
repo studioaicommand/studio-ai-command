@@ -554,7 +554,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     if(!job||!['needs_review','failed','completed'].includes(job.status))throw Error('Only a completed, failed or needs-review job can be repeated after confirmation.');
     if(job.kind==='telegram')throw Error('Do not replay Telegram approvals or chat commands. Inspect the saved record and give a fresh instruction.');
     const intent={id:job.id,updated_at:job.updated_at};
-    if(!await codeOk(env,'retry_job',intent,args.confirm_code))return {ok:true,needs_confirmation:true,confirm_code:await changeCode(env,'retry_job',intent),read_back:job.title+'. Some work may already exist. Check its thread, reports and approvals before repeating.',say:'Ask Ty to approve a new attempt only after reviewing the partial work.'};
+    if(!await codeOk(env,'retry_job',intent,args.confirm_code))return {ok:true,needs_confirmation:true,confirm_code:await changeCode(env,'retry_job',intent),read_back:job.title+'. Some work may already exist. Check its thread, reports and approvals before repeating.',say:'Ask '+await instOwnerFirst(env)+' to approve a new attempt only after reviewing the partial work.'}; // v405 (SHOULD 83) the client's own owner, never Ty
     return queueCommandJob(env,{kind:job.kind,department:job.department,request:job.request,source:'manual_retry',params:{...job.params,retry_of:job.id},key:'retry|'+job.id+'|'+job.updated_at});
   }
   if (name === "read_report") {

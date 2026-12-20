@@ -636,7 +636,7 @@ async function commandRoute(request, env, ctx, url) {
       } catch {
         return jerr("Invalid JSON.");
       }
-      if (!memToolOk(who.role, b2.name)) return Response.json({ ok: true, result: { ok: false, error: "That isn't available for your role. Ask Ty." } }, { headers: { "Cache-Control": "no-store" } });
+      if (!memToolOk(who.role, b2.name)) return Response.json({ ok: true, result: { ok: false, error: "That isn't available for your role. Ask " + await instOwnerFirst(e) + "." } }, { headers: { "Cache-Control": "no-store" } }); // v405 (SHOULD 83) the client's own owner, never Ty
       if (!TEAM_TOOL_NAMES.has(b2.name)) {
         return operatorRoute(new Request(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(b2) }), env, url);
       }

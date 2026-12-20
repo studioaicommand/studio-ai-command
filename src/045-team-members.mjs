@@ -682,9 +682,12 @@ async function instTools(env, tools) {
   return i && i.custom && Array.isArray(tools) ? instToolsRw(tools, i) : tools;
 }
 // v269 the owner's first name for "Ty" in Studio-written messages on a client copy ("Ty isn't watching").
+// v405 (SHOULD 83) a client build whose profile can't be read says "the owner": "Ty" only where Studio's own identity
+// ships (STUDIO_OWNER_NAME is "" on a client build).
 async function instOwnerFirst(env) {
   const i = await instGet(env).catch(() => null);
-  return i && i.custom ? String(i.owner_first || i.owner_name || "the owner").trim() || "the owner" : "Ty";
+  if (i && i.custom) return String(i.owner_first || i.owner_name || "the owner").trim() || "the owner";
+  return typeof STUDIO_OWNER_NAME !== "undefined" && STUDIO_OWNER_NAME ? "Ty" : "the owner";
 }
 async function instText(env, text) {
   const i = await instGet(env).catch(() => null);
