@@ -926,6 +926,8 @@ async function phoneRoute(p, m, body, env, url) {
       return J({ ok: true, ...list, totals, status: st, hook: url.origin + "/api/v1/inbox/ghl/" + await inboxKey(env) });
     }
     if (p === "/phone/sync" && m === "POST") return J(await phoneSync(env));
+    // v416 (PREMIUM 3b1) the week's calls that could have been money, with each text-back and a call-back link
+    if (p === "/phone/money" && m === "GET") return J({ ok: true, ...(await callMoneyList(env, { days: Number(url.searchParams.get("days")) || 7 })) });
     if (p === "/phone/clients" && m === "GET") {
       const rows = await select(env, "agent_clients", "select=id,business_name,status&order=created_at.desc&limit=100").catch(() => []);
       return J({ ok: true, clients: rows.map((r) => ({ id: r.id, name: r.business_name, status: r.status })) });

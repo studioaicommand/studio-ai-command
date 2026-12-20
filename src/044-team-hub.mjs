@@ -327,6 +327,7 @@ async function teamJobList(e, event) {
     ["Win-back", k(() => wbHourly(e))],
     ["Upgrade numbers", () => (typeof upgLapsedTick === "function" ? upgLapsedTick(e) : CRON_NOT_DUE)], // v376 (SHOULD 57c)
     ["Phone calls", () => phoneSync(e)],
+    ["Money calls", () => (typeof callMoneyWeekly === "function" ? callMoneyWeekly(e) : CRON_NOT_DUE)], // v416 (PREMIUM 3b1) Monday: the week's calls that could have been money
     ["Gmail watch", () => (typeof gmStaleTick === "function" ? gmStaleTick(e) : CRON_NOT_DUE)], // v380 (SHOULD 74) tell the owner once when it goes quiet
     ["Demo follow-ups", out(() => runDemoFollowups(e))],
     ["Reply watch", out(aiAny(() => checkReplies(e, runAgent)))],
