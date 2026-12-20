@@ -854,9 +854,30 @@ async function supportEnd(env, why, by) {
   const s = await secGet(env, "support").catch(() => null) || {};
   await secPut(env, "support", { ...s, status: why, ended_at: new Date().toISOString(), ended_by: by || null });
 }
+// v403 (SHOULD 70e2) data separation: a location code's key (held by the owner of a portfolio or of All locations) reads
+// totals only. Studio's FLEET_TOKEN still gets the whole status; the location key gets just the numbers and yes/no ticks a
+// portfolio or All locations shows, never error text (which can quote a customer), trial links, support or upgrade state.
+function fleetLocNum(v) { return v == null || v === "" || !Number.isFinite(+v) ? null : +v; }
+function fleetLocStatus(st) {
+  const o = st && typeof st === "object" ? st : {}, v = o.value && typeof o.value === "object" ? o.value : null, h = o.health && typeof o.health === "object" ? o.health : {};
+  const c = o.compare && typeof o.compare === "object" ? o.compare : null, w = c && c.week && typeof c.week === "object" ? c.week : null;
+  const ch = o.setup && o.setup.channels && typeof o.setup.channels === "object" ? o.setup.channels : null;
+  const lm = v && v.last_month && typeof v.last_month === "object" ? v.last_month : null, str = (x, n) => typeof x === "string" ? x.slice(0, n) : null;
+  return {
+    ok: o.ok !== false, totals_only: true, business: str(o.business, 80), industry: str(o.industry, 60),
+    value: v ? { month: str(v.month, 40), total: fleetLocNum(v.total), bookings: fleetLocNum(v.bookings), hours: fleetLocNum(v.hours), after_hours: fleetLocNum(v.after_hours), roi: fleetLocNum(v.roi),
+      last_month: lm ? { label: str(lm.label, 40), total: fleetLocNum(lm.total), roi: fleetLocNum(lm.roi), bookings: fleetLocNum(lm.bookings), hours: fleetLocNum(lm.hours) } : null } : null,
+    health: { last_run_at: str(h.last_run_at, 40), failing: Array.isArray(h.failing) ? h.failing.filter((x) => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 10) : [], ai_stopped: h.ai_stopped === true },
+    setup: ch ? { channels: Object.fromEntries(["inbox", "email", "instagram", "phone"].map((k) => [k, ch[k] === true])) } : null,
+    approvals_waiting: fleetLocNum(o.approvals_waiting), ai_spend_month_aud: fleetLocNum(o.ai_spend_month_aud),
+    compare: c ? { reply_minutes: fleetLocNum(c.reply_minutes), missed_calls: fleetLocNum(c.missed_calls), missed_since: str(c.missed_since, 40), rating: fleetLocNum(c.rating), reviews: fleetLocNum(c.reviews),
+      week: w ? { bookings: fleetLocNum(w.bookings), ai_cost: fleetLocNum(w.ai_cost), days: fleetLocNum(w.days) } : null } : null
+  };
+}
 async function fleetGate(request, env, ctx) {
   const url = new URL(request.url), p = url.pathname.replace(/^\/api\/v1\/fleet\/?/, "");
-  if (!fleetAuthed(request, env)) {
+  const locOnly = !fleetAuthed(request, env);
+  if (locOnly) {
     // v246 (SHOULD 47) a location code's read-only key may read the status totals and nothing else
     if (!(p === "status" && request.method === "GET" && await fleetLocAuthed(request, env))) return secJson({ ok: false, error: "Not found." }, 404);
   }
@@ -866,6 +887,7 @@ async function fleetGate(request, env, ctx) {
     const info = await r.json().catch(() => ({}));
     const i = await instGet(env);
     const s = await supportState(env);
+    if (locOnly) return secJson(fleetLocStatus({ ...info, business: i.business_name }));
     return secJson({ ok: true, ...(await (async () => { const pt = (await secGet(env, "plan_tier").catch(() => null)) || {}; const tier = sfPlanNorm(pt.tier) || (i.custom ? "core" : "multi"); return { tier, addons: Array.isArray(pt.addons) ? pt.addons : [], portfolio: !!(i.custom && tier === "multi" && pt.portfolio === true) }; })()), business: i.business_name, product: i.product_name, custom: i.custom, custom_domain: i.custom_domain || null, setup: info.setup || null, template: i.template, ...info, support: { status: s.status || "none", until: s.until ? new Date(s.until).toISOString() : null, requested_at: s.requested_at || null } });
   }
   if (p === "trial" && request.method === "POST") {
