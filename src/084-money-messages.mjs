@@ -14,7 +14,8 @@
 //   never in an Approve all: the owner approves each one on its own. It counts as the first of the usual follow-ups.
 // - Reading the list drafts nothing and sends nothing. If the reply cards can't be read, the calls still show and the
 //   Monday run waits an hour rather than send a list without the messages.
-// - Today and Overview show them next (3c2b).
+// - v421 (PREMIUM 3c2b1) Today and Overview show them on the money card under the calls (src/038-app-assets.mjs, v417
+//   block): channel, service, where each stands, and a waiting follow-up's words (subject too) with Approve/Not now.
 var MM_MAX = 20, MM_DRAFTS = 6, MM_AFTER_H = 20;
 var MM_CH_WORD = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "Website chat", email: "Email" };
 var MM_STATE_WORDS = { reply_waiting: "your reply is waiting for your OK", reply_declined: "you chose not to reply", waiting: "follow-up waiting for your OK", followed: "followed up", declined: "you chose not to follow up", none: "no follow-up yet" };
@@ -86,7 +87,7 @@ async function moneyMessages(env, { days = 7, exclude = [], make = false } = {})
       if (made && made.row) { drafted++; st = { state: "waiting", card: made.row }; }
     }
     const c = st.card;
-    out.push({ id: a.id, kind: "message", at: a.created_at, who: String(p.contact_name || "Someone"), contact_id: cid, channel: String(p.channel || ""), channel_word: MM_CH_WORD[p.channel] || "Message", service: String(l.service || ""), type: String(l.type || ""), word: String(l.word || ""), mood: String(l.mood || ""), state: st.state, state_words: MM_STATE_WORDS[st.state], ...(c ? { text_back: { id: c.id, status: c.status, message: String((c.params && c.params.message) || "") } } : {}) });
+    out.push({ id: a.id, kind: "message", at: a.created_at, who: String(p.contact_name || "Someone"), contact_id: cid, channel: String(p.channel || ""), channel_word: MM_CH_WORD[p.channel] || "Message", service: String(l.service || ""), type: String(l.type || ""), word: String(l.word || ""), mood: String(l.mood || ""), state: st.state, state_words: MM_STATE_WORDS[st.state], ...(c ? { text_back: { id: c.id, status: c.status, message: String((c.params && c.params.message) || ""), subject: String((c.params && c.params.subject) || "") } } : {}) });
   }
   return { total: list.length + Math.max(0, picked.length - MM_MAX), open: out.filter((m) => MM_OPEN.has(m.state)).length, messages: out, drafted };
 }

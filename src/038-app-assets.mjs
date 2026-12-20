@@ -3276,6 +3276,10 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   // usual checks right before it is sent) and Not now. Owner and manager only: never staff or support, an embedded view
   // or a portfolio Command. Only on the phone receptionist plan (the list answers 403 otherwise) and only when there is
   // at least one such call. Opening it never asks the AI and never sends anything.
+  // v421 (PREMIUM 3c2b1) the week's messages that could have been money (v420) join it under the calls: the headline
+  // counts both, each message shows its channel, service and where it stands, a waiting follow-up shows its exact words
+  // (and subject) with Approve (asks first) and Not now, and a reply still waiting points to Approvals. The card shows
+  // with only messages too.
   function v417on(me, el) { return !(el && el.dataset && el.dataset.embed) && !(me && me.role && me.role !== 'owner' && me.role !== 'manager'); }
   function v417when(iso) { const t = Date.parse(iso); if (isNaN(t)) return ''; try { return new Date(t).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: (typeof APP_TZ_V !== 'undefined' && APP_TZ_V) || undefined }); } catch { return ''; } }
   function v417tel(x) { const t = String(x || ''); return /^tel:\\+?\\d{6,16}$/.test(t) ? t : ''; }
@@ -3284,28 +3288,48 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   async function v417money(el, view) {
     let d; try { d = await team('/phone/money?days=7'); } catch { return; }
     if (!d || d.ok === false || !still(view, el)) return;
-    const all = (Array.isArray(d.calls) ? d.calls : []).filter((c) => c && c.who);
-    if (!all.length || !(+d.total > 0)) return;
+    const has = (Array.isArray(d.calls) ? d.calls : []).filter((c) => c && c.who).length && +d.total > 0;
+    const all = has ? d.calls.filter((c) => c && c.who) : [];
+    // v421 (PREMIUM 3c2b1) the week's messages that could have been money (v420), under the calls
+    const msgs = (Array.isArray(d.messages) ? d.messages : []).filter((x) => x && x.who && x.kind === 'message');
+    const mtotal = msgs.length && +d.messages_total > 0 ? +d.messages_total : 0;
+    if (!has && !mtotal) return;
     // waiting text-backs first, so the ones that need the owner are never cut off the card
     const wait = (c) => c.state === 'waiting' && c.text_back && c.text_back.id && c.text_back.message;
     const list = all.filter(wait).concat(all.filter((c) => !wait(c))).slice(0, V417_SHOW);
-    const total = +d.total, open = +d.open || 0;
+    const mlist = mtotal ? msgs.filter(wait).concat(msgs.filter((x) => !wait(x))).slice(0, V417_SHOW) : [];
+    const total = has ? +d.total : 0, open = (has ? +d.open || 0 : 0) + (mtotal ? +d.messages_open || 0 : 0);
+    const nC = (k) => k === 1 ? '1 call' : k + ' calls', nM = (k) => k === 1 ? '1 message' : k + ' messages';
+    const eyebrow = has && mtotal ? 'CALLS AND MESSAGES THAT COULD HAVE BEEN MONEY' : mtotal ? 'MESSAGES THAT COULD HAVE BEEN MONEY' : 'CALLS THAT COULD HAVE BEEN MONEY';
+    const head = (has && mtotal ? nC(total) + ' and ' + nM(mtotal) : mtotal ? nM(mtotal) : nC(total)) + ' this week could have been money';
     const box = document.createElement('section'); box.className = 'wf-glass v417money'; box.style.marginTop = '14px';
-    box.innerHTML = '<span class="wf-eyebrow">CALLS THAT COULD HAVE BEEN MONEY</span><h3 style="margin:4px 0" data-v417-head>' + (total === 1 ? '1 call this week could have been money' : total + ' calls this week could have been money') + '</h3>' +
+    box.innerHTML = '<span class="wf-eyebrow">' + eyebrow + '</span><h3 style="margin:4px 0" data-v417-head>' + head + '</h3>' +
       '<p class="mu sm">These people asked about something you sell and weren\u2019t booked in. ' + (open ? (open === 1 ? '1 is still to follow up. ' : open + ' are still to follow up. ') : 'Every one has been followed up. ') + 'Nothing is sent without your OK.</p>' +
+      (has && d.messages_error ? '<p class="mu sm">This week\u2019s messages couldn\u2019t be read just now, so only the calls are shown.</p>' : '') +
       list.map((c, i) => { const tel = v417tel(c.call_back), w = wait(c), when = v417when(c.at);
         return '<article class="wf-workitem" data-v417-call="' + i + '"><div class="grow"><h4>' + esc(c.who) + (c.service ? ' <span class="chip warn">' + esc(c.service) + '</span>' : '') + '</h4>' +
           '<p class="mu sm">' + (when ? esc(when) + ' \u00B7 ' : '') + esc(v417cap(c.state_words || '')) + '</p>' +
           (w ? '<div class="v417msg" style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08)"><p class="sm" style="margin:0 0 4px"><b>Text back to ' + esc(c.who) + ', waiting for your OK</b></p><p class="sm" style="margin:0;white-space:pre-wrap" data-v417-words="' + i + '">' + esc(c.text_back.message) + '</p></div>' : '') +
           '</div><div class="acts">' + (tel ? '<a class="btn ' + (w ? '' : 'pri ') + 'sm" href="' + esc(tel) + '">Call back</a>' : '') +
           (w ? '<button class="btn pri sm" data-v417-ok="' + i + '">Approve</button><button class="btn sm" data-v417-skip="' + i + '">Not now</button>' : '') + '</div></article>'; }).join('') +
-      (total > list.length ? '<p class="mu sm" style="margin-top:10px">And ' + (total - list.length) + ' more in <a href="#/calls">Phone calls</a>.</p>' : '');
+      (total > list.length ? '<p class="mu sm" style="margin-top:10px">And ' + (total - list.length) + ' more in <a href="#/calls">Phone calls</a>.</p>' : '') +
+      (mlist.length ? (has ? '<p class="sm" style="margin:14px 0 4px"><b>Messages</b></p>' : '') + mlist.map((x, i) => { const w = wait(x), when = v417when(x.at), tb = x.text_back || {};
+        return '<article class="wf-workitem" data-v421-msg="' + i + '"><div class="grow"><h4>' + esc(x.who) + (x.channel_word ? ' <span class="chip">' + esc(x.channel_word) + '</span>' : '') + (x.service ? ' <span class="chip warn">' + esc(x.service) + '</span>' : '') + '</h4>' +
+          '<p class="mu sm">' + (when ? esc(when) + ' \u00B7 ' : '') + esc(v417cap(x.state_words || '')) + '</p>' +
+          (w ? '<div class="v417msg" style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08)"><p class="sm" style="margin:0 0 4px"><b>Follow-up to ' + esc(x.who) + ', waiting for your OK</b></p>' + (tb.subject ? '<p class="sm" style="margin:0 0 4px" data-v421-subject="' + i + '">Subject: ' + esc(tb.subject) + '</p>' : '') + '<p class="sm" style="margin:0;white-space:pre-wrap" data-v421-words="' + i + '">' + esc(tb.message) + '</p></div>' : '') +
+          '</div><div class="acts">' + (w ? '<button class="btn pri sm" data-v421-ok="' + i + '">Approve</button><button class="btn sm" data-v421-skip="' + i + '">Not now</button>' : x.state === 'reply_waiting' ? '<a class="btn sm" href="#/approvals">Open in Approvals</a>' : '') + '</div></article>'; }).join('') +
+        (mtotal > mlist.length ? '<p class="mu sm" style="margin-top:10px">And ' + (mtotal - mlist.length) + ' more ' + (mtotal - mlist.length === 1 ? 'message' : 'messages') + ' this week.</p>' : '') : '');
     const again = () => { if (box.parentNode) box.parentNode.removeChild(box); if (still(view, el)) v417money(el, view); };
     box.querySelectorAll('[data-v417-ok]').forEach((b) => b.onclick = async () => { const c = list[+b.dataset.v417Ok]; if (!c || !wait(c)) return;
       if (!(await modal({ title: 'Text this to ' + c.who + '?', text: c.text_back.message, ok: 'Yes, send it' }))) return;
       b.disabled = true; try { await team('/actions/' + c.text_back.id + '/approve', { method: 'POST', body: {}, long: true }); toast('Texted ' + c.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
     box.querySelectorAll('[data-v417-skip]').forEach((b) => b.onclick = async () => { const c = list[+b.dataset.v417Skip]; if (!c || !wait(c)) return;
       b.disabled = true; try { await team('/actions/' + c.text_back.id + '/reject', { method: 'POST', body: {} }); toast('Not sent. Nothing goes to ' + c.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
+    box.querySelectorAll('[data-v421-ok]').forEach((b) => b.onclick = async () => { const x = mlist[+b.dataset.v421Ok]; if (!x || !wait(x)) return;
+      if (!(await modal({ title: 'Send this follow-up to ' + x.who + '?', text: (x.text_back.subject ? 'Subject: ' + x.text_back.subject + '\\n\\n' : '') + x.text_back.message, ok: 'Yes, send it' }))) return;
+      b.disabled = true; try { await team('/actions/' + x.text_back.id + '/approve', { method: 'POST', body: {}, long: true }); toast('Sent your follow-up to ' + x.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
+    box.querySelectorAll('[data-v421-skip]').forEach((b) => b.onclick = async () => { const x = mlist[+b.dataset.v421Skip]; if (!x || !wait(x)) return;
+      b.disabled = true; try { await team('/actions/' + x.text_back.id + '/reject', { method: 'POST', body: {} }); toast('Not sent. Nothing goes to ' + x.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
     const hero = el.querySelector('.v142');
     if (hero && hero.parentNode === el) hero.after(box); else el.prepend(box);
     return box;
