@@ -3255,6 +3255,51 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   if (V414) VIEWS.value = async (el, last) => { await V414(el, last); if (!still('value', el) || !v414on(ME, el)) return; if (INST && INST.custom && (await pfoCheck())) return; if (!still('value', el)) return; return v414seen(el, 'value'); };
   if (M414) VIEWS.money = async (el) => { await M414(el); if (!still('money', el) || !v414on(ME, el) || (INST && INST.custom)) return; return v414seen(el, 'money'); };
   // v414 ai seen end
+  // v417 money calls start
+  // (PREMIUM 3b2a) The week's calls that could have been money (v416, GET /phone/money) on Today (Studio's own Command)
+  // and Overview (a client's home): who rang, the service they asked about, when, a Call back link and, while a
+  // text-back is waiting, its exact words with Approve (asks first, then the card is approved like any other, with the
+  // usual checks right before it is sent) and Not now. Owner and manager only: never staff or support, an embedded view
+  // or a portfolio Command. Only on the phone receptionist plan (the list answers 403 otherwise) and only when there is
+  // at least one such call. Opening it never asks the AI and never sends anything.
+  function v417on(me, el) { return !(el && el.dataset && el.dataset.embed) && !(me && me.role && me.role !== 'owner' && me.role !== 'manager'); }
+  function v417when(iso) { const t = Date.parse(iso); if (isNaN(t)) return ''; try { return new Date(t).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: (typeof APP_TZ_V !== 'undefined' && APP_TZ_V) || undefined }); } catch { return ''; } }
+  function v417tel(x) { const t = String(x || ''); return /^tel:\\+?\\d{6,16}$/.test(t) ? t : ''; }
+  function v417cap(s) { s = String(s || ''); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
+  const V417_SHOW = 8;
+  async function v417money(el, view) {
+    let d; try { d = await team('/phone/money?days=7'); } catch { return; }
+    if (!d || d.ok === false || !still(view, el)) return;
+    const all = (Array.isArray(d.calls) ? d.calls : []).filter((c) => c && c.who);
+    if (!all.length || !(+d.total > 0)) return;
+    // waiting text-backs first, so the ones that need the owner are never cut off the card
+    const wait = (c) => c.state === 'waiting' && c.text_back && c.text_back.id && c.text_back.message;
+    const list = all.filter(wait).concat(all.filter((c) => !wait(c))).slice(0, V417_SHOW);
+    const total = +d.total, open = +d.open || 0;
+    const box = document.createElement('section'); box.className = 'wf-glass v417money'; box.style.marginTop = '14px';
+    box.innerHTML = '<span class="wf-eyebrow">CALLS THAT COULD HAVE BEEN MONEY</span><h3 style="margin:4px 0" data-v417-head>' + (total === 1 ? '1 call this week could have been money' : total + ' calls this week could have been money') + '</h3>' +
+      '<p class="mu sm">These people asked about something you sell and weren\u2019t booked in. ' + (open ? (open === 1 ? '1 is still to follow up. ' : open + ' are still to follow up. ') : 'Every one has been followed up. ') + 'Nothing is sent without your OK.</p>' +
+      list.map((c, i) => { const tel = v417tel(c.call_back), w = wait(c), when = v417when(c.at);
+        return '<article class="wf-workitem" data-v417-call="' + i + '"><div class="grow"><h4>' + esc(c.who) + (c.service ? ' <span class="chip warn">' + esc(c.service) + '</span>' : '') + '</h4>' +
+          '<p class="mu sm">' + (when ? esc(when) + ' \u00B7 ' : '') + esc(v417cap(c.state_words || '')) + '</p>' +
+          (w ? '<div class="v417msg" style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08)"><p class="sm" style="margin:0 0 4px"><b>Text back to ' + esc(c.who) + ', waiting for your OK</b></p><p class="sm" style="margin:0;white-space:pre-wrap" data-v417-words="' + i + '">' + esc(c.text_back.message) + '</p></div>' : '') +
+          '</div><div class="acts">' + (tel ? '<a class="btn ' + (w ? '' : 'pri ') + 'sm" href="' + esc(tel) + '">Call back</a>' : '') +
+          (w ? '<button class="btn pri sm" data-v417-ok="' + i + '">Approve</button><button class="btn sm" data-v417-skip="' + i + '">Not now</button>' : '') + '</div></article>'; }).join('') +
+      (total > list.length ? '<p class="mu sm" style="margin-top:10px">And ' + (total - list.length) + ' more in <a href="#/calls">Phone calls</a>.</p>' : '');
+    const again = () => { if (box.parentNode) box.parentNode.removeChild(box); if (still(view, el)) v417money(el, view); };
+    box.querySelectorAll('[data-v417-ok]').forEach((b) => b.onclick = async () => { const c = list[+b.dataset.v417Ok]; if (!c || !wait(c)) return;
+      if (!(await modal({ title: 'Text this to ' + c.who + '?', text: c.text_back.message, ok: 'Yes, send it' }))) return;
+      b.disabled = true; try { await team('/actions/' + c.text_back.id + '/approve', { method: 'POST', body: {}, long: true }); toast('Texted ' + c.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
+    box.querySelectorAll('[data-v417-skip]').forEach((b) => b.onclick = async () => { const c = list[+b.dataset.v417Skip]; if (!c || !wait(c)) return;
+      b.disabled = true; try { await team('/actions/' + c.text_back.id + '/reject', { method: 'POST', body: {} }); toast('Not sent. Nothing goes to ' + c.who + '.', 'ok'); } catch (e) { toast(e.message, 'bad'); } again(); });
+    const hero = el.querySelector('.v142');
+    if (hero && hero.parentNode === el) hero.after(box); else el.prepend(box);
+    return box;
+  }
+  const T417 = VIEWS.today, H417 = VIEWS.home;
+  if (T417) VIEWS.today = async (el) => { await T417(el); if (!still('today', el) || !v417on(ME, el)) return; return v417money(el, 'today'); };
+  if (H417) VIEWS.home = async (el) => { await H417(el); if (!still('home', el) || !v417on(ME, el) || !(INST && INST.custom)) return; if (await pfoCheck()) return; if (!still('home', el)) return; return v417money(el, 'home'); };
+  // v417 money calls end
   })();
   VIEWS.systems = async (el) => {
     el.innerHTML = '<div class="grid"><section class="card c12"><div class="row sp"><div><h3>Head of Systems</h3><p class="mu sm">Finds what\\'s failing or underperforming, checks leak-report accuracy, and writes change proposals. It never changes live systems: approved proposals go to your developer to build.</p></div><div class="row"><button class="btn pri" id="yTalk">' + ic("send") + 'Talk to Head of Systems</button><button class="btn" data-run="systems_review">' + ic("spark") + 'Run systems review</button></div></div></section>' +
