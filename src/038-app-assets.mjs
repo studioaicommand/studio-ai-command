@@ -3221,6 +3221,33 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       draw(d);
       el.prepend(box);
     };
+  // v414 ai seen start
+  // (PREMIUM 2b) The monthly "do AI assistants recommend you?" check (v413) on Value (owner only, on a client copy and
+  // on Studio's own Command; never an embedded view or a portfolio Command) and on Money (Studio's own Command: Money
+  // is off on client copies): "Named in 2 of 3 AI answers (up from 1)", one plain tip, and each question with where the
+  // business came or who was named instead. Nothing is asked from this card, so opening it never costs anything.
+  function v414ord(n) { return ({ 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth' })[n] || ('number ' + n); }
+  function v414seenHtml(d) {
+    const S = d && d.summary, head = '<span class="wf-eyebrow">DO AI ASSISTANTS RECOMMEND YOU?</span>';
+    if (!S) return head + '<h3 style="margin:4px 0">Not checked yet</h3><p class="mu sm">Once a month Command asks an AI assistant, the way ChatGPT or Google\u2019s AI answers work, three questions a local would ask, and shows here whether you were named and who was named instead.</p>';
+    const t = Date.parse(S.at), day = isNaN(t) ? '' : new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: (typeof APP_TZ_V !== 'undefined' && APP_TZ_V) || undefined });
+    const qs = (S.questions || []).map((x) => '<li class="sm" data-v414-q><b>' + esc(x.q) + '</b><br>' + (x.named ? 'You were named' + (x.rank ? ' ' + v414ord(x.rank) : '') : 'You weren\u2019t named') + ((x.competitors || []).length ? (x.named ? '. Also named: ' : '. Named instead: ') + esc(x.competitors.slice(0, 3).join(', ')) : '') + '</li>').join('');
+    return head + '<h3 data-v414-line style="margin:4px 0">' + esc(S.line) + '</h3><p class="mu sm">' + (day ? 'Checked ' + esc(day) + (S.place ? ' for ' + esc(S.place) : '') + '. ' : '') + 'Command asks an AI assistant three questions a local would ask, once a month.</p>'
+      + (S.tip ? '<p class="sm" data-v414-tip><b>Tip:</b> ' + esc(S.tip) + '</p>' : '') + (qs ? '<ul style="margin:8px 0 0 18px;display:grid;gap:6px">' + qs + '</ul>' : '');
+  }
+  function v414on(me, el) { return !(el && el.dataset && el.dataset.embed) && !(me && me.role && me.role !== 'owner'); }
+  async function v414seen(el, view) {
+    let d; try { d = await team('/value/ai-seen'); } catch { return; }
+    if (!d || d.ok === false || !still(view, el)) return;
+    const box = document.createElement('section'); box.className = 'wf-glass v414seen'; box.style.padding = '20px 22px'; box.style.marginTop = '14px';
+    box.innerHTML = v414seenHtml(d);
+    el.appendChild(box);
+    return box;
+  }
+  const V414 = VIEWS.value, M414 = VIEWS.money;
+  if (V414) VIEWS.value = async (el, last) => { await V414(el, last); if (!still('value', el) || !v414on(ME, el)) return; if (INST && INST.custom && (await pfoCheck())) return; if (!still('value', el)) return; return v414seen(el, 'value'); };
+  if (M414) VIEWS.money = async (el) => { await M414(el); if (!still('money', el) || !v414on(ME, el) || (INST && INST.custom)) return; return v414seen(el, 'money'); };
+  // v414 ai seen end
   })();
   VIEWS.systems = async (el) => {
     el.innerHTML = '<div class="grid"><section class="card c12"><div class="row sp"><div><h3>Head of Systems</h3><p class="mu sm">Finds what\\'s failing or underperforming, checks leak-report accuracy, and writes change proposals. It never changes live systems: approved proposals go to your developer to build.</p></div><div class="row"><button class="btn pri" id="yTalk">' + ic("send") + 'Talk to Head of Systems</button><button class="btn" data-run="systems_review">' + ic("spark") + 'Run systems review</button></div></div></section>' +

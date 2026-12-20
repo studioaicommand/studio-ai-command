@@ -126,7 +126,11 @@ async function valueMonthly(env, { force = false, when = new Date() } = {}) {
   const money = (x) => "$" + Math.round(x || 0).toLocaleString("en-AU");
   if (!L.total_value && !L.lines.length) { await saveSetting(env, "value_ledger", { ...st, sent: L.period.label }).catch(() => {}); return { ok: true, empty: true }; }
   const rows = L.lines.map((l) => "• " + l.label + ": " + l.count + (l.booking_value ? " (" + money(l.booking_value) + ")" : ""));
-  const text = "<b>What Command did for you in " + L.period.label + "</b>\n\n" + "💰 Worth about <b>" + money(L.total_value) + "</b>" + (L.cost.total ? " · cost " + money(L.cost.total) + (L.roi ? " · <b>" + L.roi + "x</b> return" : "") : "") + "\n" + (L.bookings ? "📅 " + L.bookings + " booking" + (L.bookings === 1 ? "" : "s") + " at " + money(L.settings.per_booking) + " each = " + money(L.booking_value) + "\n" : "") + "⏱ " + L.hours_saved + " hours of staff time saved (" + money(L.time_value) + " at " + money(L.settings.hourly_rate) + "/hr)\n" + (L.after_hours ? "🌙 " + L.after_hours + " enquiries answered after hours or on weekends\n" : "") + "\n" + rows.join("\n") + "\n\nThese are estimates from what Command actually did. Change the values in Command › Value.";
+  // v414 (PREMIUM 2b) the monthly "do AI assistants recommend you?" check: the line and one plain tip
+  const seen = typeof aiSeenForReport === "function" ? await aiSeenForReport(env, when) : null;
+  const hx = (x) => String(x || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const seenText = seen ? "🤖 AI assistants: " + hx(seen.line) + "\n💡 Tip: " + hx(seen.tip) + "\n" : "";
+  const text = "<b>What Command did for you in " + L.period.label + "</b>\n\n" + "💰 Worth about <b>" + money(L.total_value) + "</b>" + (L.cost.total ? " · cost " + money(L.cost.total) + (L.roi ? " · <b>" + L.roi + "x</b> return" : "") : "") + "\n" + (L.bookings ? "📅 " + L.bookings + " booking" + (L.bookings === 1 ? "" : "s") + " at " + money(L.settings.per_booking) + " each = " + money(L.booking_value) + "\n" : "") + "⏱ " + L.hours_saved + " hours of staff time saved (" + money(L.time_value) + " at " + money(L.settings.hourly_rate) + "/hr)\n" + (L.after_hours ? "🌙 " + L.after_hours + " enquiries answered after hours or on weekends\n" : "") + seenText + "\n" + rows.join("\n") + "\n\nThese are estimates from what Command actually did. Change the values in Command › Value.";
   const [row] = await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "shift", subkind: "value_report", title: "Value report · " + L.period.label, body: text.replace(/<\/?b>/g, "**") }]).catch(() => []);
   await notify(env, text).catch(() => {});
   // v229 client owners also get it by email, in their own brand (many clients don't live in Telegram)
@@ -142,7 +146,7 @@ async function valueMonthlyEmail(env, L, text) {
   if (!(env.GHL_TOKEN && env.GHL_LOCATION_ID)) return { sent: false, reason: "GoHighLevel not connected" };
   const first = String(i.owner_first || i.owner_name || "").trim().split(/\s+/)[0];
   const lines = alertPlain(text).split("\n").map((l) => l.replace(/^[^\p{L}\p{N}$]+/u, "").trim());
-  const body = (first ? "Hi " + first + ",\n\n" : "") + "Here's what Command did for " + (i.business_name || "your business") + " in " + L.period.label + ".\n\n" + lines.slice(1).filter(Boolean).join("\n") + "\n\nYou can see every item behind these numbers in Command under Money.";
+  const body = (first ? "Hi " + first + ",\n\n" : "") + "Here's what Command did for " + (i.business_name || "your business") + " in " + L.period.label + ".\n\n" + lines.slice(1).filter(Boolean).join("\n") + "\n\nYou can see every item behind these numbers in Command under Value."; // v414 Money is off on client copies (v275)
   const id = await upsertContact(env, { email: to, firstName: first || "Owner", tags: ["command-owner"], source: "Command monthly report" });
   if (!id) return { sent: false, reason: "no contact" };
   await sendEmail(env, id, ("What Command did for " + (i.business_name || "you") + " in " + L.period.label).slice(0, 150), brandedEmail({ body, kind: "message", closing: "" }));

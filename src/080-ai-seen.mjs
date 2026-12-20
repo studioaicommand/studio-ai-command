@@ -3,7 +3,7 @@
 // questions a local would ask about this business's own offers in its own place ("Who's the best place for a beginner
 // pottery course in Paddington?"), the way ChatGPT-style answers are given, and keeps for each one: whether the
 // business was named, where it came in the list of businesses named, and who was named instead. Nothing is sent to
-// anyone; the value report and Money screen show it next (2b).
+// anyone; the value report, Value and Money show it (v414, 2b: aiSeenSummary below).
 // - The questions come from the owner's offers (Settings › Offers), then the services Command learned from their
 //   website, then their industry; the place is the location in their profile (or their time zone's city).
 // - The AI is asked directly, NOT through the client prompt (whose banner says "this Command belongs to ..."), so the
@@ -154,10 +154,38 @@ async function aiSeenMonthly(env, { force = false, when = new Date() } = {}) {
   if (!cur.done && failed) return { ok: false, error: "Asked " + answered.length + " of " + cur.questions.length + " questions; the rest is asked again next hour (" + failed + ")", result: cur };
   return { ok: true, month, result: cur };
 }
+// v414 (PREMIUM 2b) What the screens and the monthly value report show: the newest finished month (up to the month
+// given, so a report never uses a check from after it was due), compared with the finished month before it:
+// "Named in 2 of 3 AI answers (up from 1)", one plain tip from what the answers showed, and each question with where the
+// business came or who was named instead. Built from what was kept; nothing is asked here.
+function aiSeenTermOf(q) { const m = String(q || "").match(/\bfor (.+?) (?:in|near|around) /); return m ? m[1].trim() : ""; }
+function aiSeenSummary(st, upto) {
+  const all = (st && st.months) || {};
+  const ks = Object.keys(all).filter((k) => (!upto || k <= upto) && all[k] && all[k].done && +all[k].asked > 0).sort().reverse();
+  if (!ks.length) return null;
+  const cur = all[ks[0]], prev = ks[1] ? all[ks[1]] : null;
+  const qs = (cur.questions || []).filter((x) => x && x.at);
+  const named = qs.filter((x) => x.named).length, asked = qs.length;
+  let line = "Named in " + named + " of " + asked + " AI answer" + (asked === 1 ? "" : "s");
+  if (prev) { const pn = +prev.named || 0; line += pn === named ? " (the same as last month)" : " (" + (named > pn ? "up" : "down") + " from " + pn + ")"; }
+  const count = {};
+  for (const x of qs) for (const c of x.competitors || []) { const k = aiSeenNorm(c); if (!count[k]) count[k] = { name: c, n: 0 }; count[k].n++; }
+  const instead = Object.values(count).sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.name);
+  const missed = qs.filter((x) => !x.named).map((x) => aiSeenTermOf(x.q)).filter(Boolean);
+  const place = String(cur.place || "").trim() || "your area", first = aiSeenTermOf(qs[0] && qs[0].q);
+  const tip = !named ? "Ask happy customers to mention " + (first ? first + " and " : "") + place + " in their Google reviews. AI assistants lean on reviews when they choose who to name."
+    : named < asked ? "You weren't named when someone asked about " + (missed[0] || "one of your services") + ". A clear line about " + (missed[0] || "it") + " in " + place + " on your website and Google profile helps AI assistants find you for it."
+    : "Keep the Google reviews coming, and ask happy customers to mention " + place + ", so you stay the business AI assistants name.";
+  return { month: ks[0], at: cur.at || null, place: cur.place || "", named, asked, prev: prev ? { month: ks[1], named: +prev.named || 0, asked: +prev.asked || 0 } : null, line, tip, named_instead: instead, missed, questions: qs.map((x) => ({ q: x.q, named: !!x.named, rank: x.rank || null, competitors: x.competitors || [] })) };
+}
+// For the value report on the 1st: the newest finished check up to the report's own day, or null (never blocks the report)
+async function aiSeenForReport(env, when = new Date()) {
+  try { const now = await localNow(env, when); return aiSeenSummary(await aiSeenRead(env), aiSeenMonthOf(now)); } catch { return null; }
+}
 function aiSeenView(st) {
   const ks = Object.keys((st && st.months) || {}).sort().reverse();
   const pick = (k) => { const m = st.months[k] || {}; return { month: k, at: m.at || null, place: m.place || "", named: +m.named || 0, asked: +m.asked || 0, done: !!m.done, capped: !!m.capped, questions: (m.questions || []).filter((x) => x.at).map((x) => ({ q: x.q, named: !!x.named, rank: x.rank || null, competitors: x.competitors || [], excerpt: x.excerpt || "" })) }; };
-  return { latest: ks.length ? pick(ks[0]) : null, history: ks.slice(0, 6).map((k) => { const m = pick(k); return { month: k, named: m.named, asked: m.asked }; }) };
+  return { latest: ks.length ? pick(ks[0]) : null, summary: aiSeenSummary(st), history: ks.slice(0, 6).map((k) => { const m = pick(k); return { month: k, named: m.named, asked: m.asked }; }) };
 }
 async function aiSeenRoute(p, m, body, env) {
   if (p === "/value/ai-seen" && m === "GET") {
