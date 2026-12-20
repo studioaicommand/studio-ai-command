@@ -26,16 +26,46 @@ async function cmCard(env, callId) {
   const [a] = await select(env, "team_actions", "type=eq.ghl_reply&params->>message_id=eq." + encodeURIComponent("call:" + callId) + "&select=id,status,params&limit=1");
   return a || null;
 }
+// The money calls among these call rows, newest first: labelled money, not booked, and the same caller wasn't booked in
+// on a later call among them.
+function cmMoney(rows) {
+  const all = (Array.isArray(rows) ? rows : []).filter((r) => r && r.metadata);
+  const t = (r) => Date.parse(r.occurred_at || 0) || 0;
+  // booked since: the same caller was booked in on a later call
+  const bookedLater = (r) => !!r.contact_id && all.some((x) => x !== r && x.contact_id === r.contact_id && x.metadata.booked && t(x) > t(r));
+  return all.filter((r) => r.metadata.label && r.metadata.label.money === true && !r.metadata.booked && !bookedLater(r)).sort((a, b) => t(b) - t(a));
+}
+// v418 (PREMIUM 3b2b) The month's calls that could have been money, for the value report (Value, the report on the 1st
+// and its email): from the month's call rows the ledger has already read, how many there were and how many were
+// followed up (their text-back was sent). Reads the text-back cards in batches and drafts nothing, sends nothing and
+// asks no AI. followed_up is null when the cards couldn't be read, so the report never says "0 followed up" by mistake.
+async function callMoneyMonth(env, rows) {
+  const money = cmMoney(rows);
+  if (!money.length) return { count: 0, followed_up: 0 };
+  const ids = [...new Set(money.map((r) => String(r.metadata.call_id || "")).filter(Boolean))];
+  const texted = new Set();
+  try {
+    const safe = ids.filter((id) => /^[A-Za-z0-9_.-]{1,80}$/.test(id)), odd = ids.filter((id) => !safe.includes(id));
+    for (let i = 0; i < safe.length; i += 40) {
+      const part = safe.slice(i, i + 40).map((id) => encodeURIComponent("call:" + id)).join(",");
+      const got = await select(env, "team_actions", "type=eq.ghl_reply&params->>message_id=in.(" + part + ")&select=id,status,params&limit=200");
+      if (!Array.isArray(got)) throw new Error("text-back cards couldn't be read");
+      for (const a of got) if (cmState(a) === "texted") texted.add(String((a.params && a.params.message_id) || ""));
+    }
+    for (const id of odd) { const a = await cmCard(env, id); if (cmState(a) === "texted") texted.add("call:" + id); }
+  } catch { return { count: money.length, followed_up: null }; }
+  return { count: money.length, followed_up: money.filter((r) => texted.has("call:" + String(r.metadata.call_id || ""))).length };
+}
+function callMoneyLine(mc) {
+  if (!mc || !(mc.count > 0)) return "";
+  return mc.count + " call" + (mc.count === 1 ? "" : "s") + " could have been money (asked about something you sell, not booked)" + (mc.followed_up == null ? "" : ", " + mc.followed_up + " followed up");
+}
 // The list for the last `days` days, newest first. make: draft a text-back for a money call that has none yet.
 async function callMoneyList(env, { days = 7, make = false } = {}) {
   days = Math.min(31, Math.max(1, Math.round(Number(days) || 7)));
   const since = new Date(Date.now() - days * 864e5).toISOString();
   const rows = await select(env, "studio_command_records", `source=eq.call&external_key=like.voiceai*&occurred_at=gte.${encodeURIComponent(since)}&select=id,occurred_at,contact_id,content,metadata&order=occurred_at.desc&limit=200`);
-  const all = (Array.isArray(rows) ? rows : []).filter((r) => r && r.metadata);
-  const t = (r) => Date.parse(r.occurred_at || 0) || 0;
-  // booked since: the same caller was booked in on a later call
-  const bookedLater = (r) => !!r.contact_id && all.some((x) => x !== r && x.contact_id === r.contact_id && x.metadata.booked && t(x) > t(r));
-  const money = all.filter((r) => r.metadata.label && r.metadata.label.money === true && !r.metadata.booked && !bookedLater(r)).sort((a, b) => t(b) - t(a));
+  const money = cmMoney(rows);
   const settings = make ? await getSettings(env).catch(() => ({})) : null;
   const calls = [];
   for (const r of money.slice(0, CM_MAX)) {

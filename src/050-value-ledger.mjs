@@ -47,7 +47,7 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
   const miss = (empty) => () => { partial = true; return empty; };
   const [acts, calls, use, demos, ow, dq] = await Promise.all([
     select(env, "team_actions", "status=eq.done&decided_at=gte." + f + "&decided_at=lt." + t + "&select=id,type,title,params,auto,decided_at,created_at&order=decided_at.desc&limit=10000").catch(miss([])),
-    select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&occurred_at=gte." + f + "&occurred_at=lt." + t + "&select=occurred_at,metadata&order=occurred_at.desc&limit=5000").catch(miss([])),
+    select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&occurred_at=gte." + f + "&occurred_at=lt." + t + "&select=occurred_at,contact_id,metadata&order=occurred_at.desc&limit=5000").catch(miss([])),
     cfg.custom ? Promise.resolve([]) : select(env, "team_usage", "created_at=gte." + f + "&created_at=lt." + t + "&select=cost_aud&limit=20000").catch(() => []),
     cfg.custom ? Promise.resolve([]) : select(env, "agent_demos", "created_at=gte." + f + "&created_at=lt." + t + "&select=business_name,created_at&limit=5000").catch(() => []),
     cfg.custom ? Promise.resolve({}) : select(env, "team_settings", "key=eq.owner_find&select=value&limit=1").then((r) => r?.[0]?.value || {}).catch(() => ({})),
@@ -75,6 +75,8 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
     if (m.booked) { n.booking++; ev.push({ at: c.occurred_at, kind: "booking", text: "Phone AI booked " + String(m.who || "a caller").slice(0, 60), value: cfg.per_booking }); }
     else if (events && ev.length < 60) ev.push({ at: c.occurred_at, kind: "call", text: "Phone AI took a call from " + String(m.who || "a caller").slice(0, 60), value: 0 });
   }
+  // v418 (PREMIUM 3b2b) the month's calls that could have been money and how many were followed up (src/082-call-money.mjs)
+  const moneyCalls = typeof callMoneyMonth === "function" ? await callMoneyMonth(env, calls).catch(() => null) : null;
   if (!cfg.custom) {
     n.demo = demos.length;
     n.owner = Object.values(ow.found || {}).filter((x) => inP(x.at)).length;
@@ -96,7 +98,7 @@ async function valueLedger(env, { offset = 0, events = true, when } = {}) {
     business: cfg.business, custom: cfg.custom,
     settings: { per_booking: cfg.per_booking, per_booking_source: cfg.per_booking_source, booking_unit: cfg.booking_unit, hourly_rate: cfg.hourly_rate, hourly_source: cfg.hourly_source, plan_aud: cfg.plan_aud, plan_source: cfg.plan_source },
     bookings: n.booking, booking_value: bookingValue, hours_saved: hours, time_value: timeValue, total_value: total,
-    answered, after_hours: after, rescued_reviews: n.rescue,
+    answered, after_hours: after, rescued_reviews: n.rescue, money_calls: moneyCalls,
     cost: { plan_aud: plan, ai_aud: cfg.custom ? null : ai, total: cost, note: cfg.custom ? (cfg.plan_aud ? "Your Command plan" + (offset === 0 && ran < days ? ", so far this month" : "") : "Add what Command costs you to see your return") : "AI and phone spend" + (plan ? " plus your other tools" : "") },
     roi: cost > 0 ? Math.round(total / cost * 10) / 10 : null,
     lines, events: events ? ev.slice(0, 12) : undefined
@@ -130,7 +132,7 @@ async function valueMonthly(env, { force = false, when = new Date() } = {}) {
   const seen = typeof aiSeenForReport === "function" ? await aiSeenForReport(env, when) : null;
   const hx = (x) => String(x || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const seenText = seen ? "🤖 AI assistants: " + hx(seen.line) + "\n💡 Tip: " + hx(seen.tip) + "\n" : "";
-  const text = "<b>What Command did for you in " + L.period.label + "</b>\n\n" + "💰 Worth about <b>" + money(L.total_value) + "</b>" + (L.cost.total ? " · cost " + money(L.cost.total) + (L.roi ? " · <b>" + L.roi + "x</b> return" : "") : "") + "\n" + (L.bookings ? "📅 " + L.bookings + " booking" + (L.bookings === 1 ? "" : "s") + " at " + money(L.settings.per_booking) + " each = " + money(L.booking_value) + "\n" : "") + "⏱ " + L.hours_saved + " hours of staff time saved (" + money(L.time_value) + " at " + money(L.settings.hourly_rate) + "/hr)\n" + (L.after_hours ? "🌙 " + L.after_hours + " enquiries answered after hours or on weekends\n" : "") + seenText + "\n" + rows.join("\n") + "\n\nThese are estimates from what Command actually did. Change the values in Command › Value.";
+  const text = "<b>What Command did for you in " + L.period.label + "</b>\n\n" + "💰 Worth about <b>" + money(L.total_value) + "</b>" + (L.cost.total ? " · cost " + money(L.cost.total) + (L.roi ? " · <b>" + L.roi + "x</b> return" : "") : "") + "\n" + (L.bookings ? "📅 " + L.bookings + " booking" + (L.bookings === 1 ? "" : "s") + " at " + money(L.settings.per_booking) + " each = " + money(L.booking_value) + "\n" : "") + "⏱ " + L.hours_saved + " hours of staff time saved (" + money(L.time_value) + " at " + money(L.settings.hourly_rate) + "/hr)\n" + (L.after_hours ? "🌙 " + L.after_hours + " enquiries answered after hours or on weekends\n" : "") + (L.money_calls && L.money_calls.count && typeof callMoneyLine === "function" ? "📞 " + callMoneyLine(L.money_calls) + "\n" : "") + seenText + "\n" + rows.join("\n") + "\n\nThese are estimates from what Command actually did. Change the values in Command › Value.";
   const [row] = await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "shift", subkind: "value_report", title: "Value report · " + L.period.label, body: text.replace(/<\/?b>/g, "**") }]).catch(() => []);
   await notify(env, text).catch(() => {});
   // v229 client owners also get it by email, in their own brand (many clients don't live in Telegram)

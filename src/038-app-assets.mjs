@@ -2450,6 +2450,18 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     if (dup) dup.style.display = 'none';
   };
   // v149 Value: what Command did for the business, in dollars, against what it costs (estimates the owner can adjust)
+  // v418 value money calls start
+  // (PREMIUM 3b2b) The month's calls that could have been money on Value: how many people asked about something the
+  // business sells and weren't booked in, and how many were followed up with a text back. Nothing when there were none.
+  function v418moneyCalls(d) {
+    const mc = d && d.money_calls;
+    if (!mc || !(Number(mc.count) > 0)) return '';
+    const n = Number(mc.count), f = mc.followed_up == null ? null : Number(mc.followed_up);
+    const open = f == null ? null : Math.max(0, n - f);
+    return '<section class="wf-glass v418mc" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">CALLS THAT COULD HAVE BEEN MONEY</span><h3 data-v418-line style="margin:4px 0">' + esc(n + ' call' + (n === 1 ? '' : 's') + ' asked about something you sell and ' + (n === 1 ? 'wasn\u2019t' : 'weren\u2019t') + ' booked') + '</h3><p class="mu sm" data-v418-follow>'
+      + (f == null ? 'Couldn\u2019t check how many were followed up just now.' : esc(f + ' followed up with a text back' + (open ? ', ' + open + ' not followed up yet' : '') + '.')) + ' The full list is in Phone calls.</p></section>';
+  }
+  // v418 value money calls end
   VIEWS.value = async (el, last) => {
     v142css();
     let d; try { d = await team('/value' + (last ? '?month=last' : '')); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
@@ -2466,6 +2478,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       + '<div class="wf-glass"><small>Staff time saved</small><strong>' + esc(d.hours_saved) + ' h</strong><small>' + v142money(d.time_value) + ' at ' + v142money(S.hourly_rate) + '/hr</small></div>'
       + '<div class="wf-glass"><small>Answered for you</small><strong>' + esc(d.answered) + '</strong><small>' + esc(d.after_hours) + ' after hours or on weekends</small></div>'
       + '<div class="wf-glass"><small>Cost</small><strong>' + (d.cost.total ? v142money(d.cost.total) : '\u2014') + '</strong><small>' + esc(d.cost.note) + '</small></div></div>'
+      + v418moneyCalls(d)
       + '<div class="v142-row"><section class="wf-glass" style="flex:999 1 420px;padding:20px 22px"><h3 style="margin:0 0 10px">What Command did</h3>' + (rows ? '<table class="v149-t"><thead><tr><th>Work</th><th class="n">Count</th><th class="n">Time saved</th><th class="n">Value</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<p class="mu sm">Nothing finished yet this month. It fills in as Command books, answers and follows up for you.</p>') + '</section>'
       + '<section class="wf-glass" style="flex:1 1 320px;padding:20px 22px"><h3 style="margin:0 0 10px">Biggest wins</h3>' + (ev || '<p class="mu sm">None yet.</p>') + '</section></div>'
       + (own ? '<section class="wf-glass" style="padding:20px 22px;margin-top:14px"><h3 style="margin:0 0 6px">How we count</h3><p class="mu sm" style="margin:0 0 12px">Each booking Command makes (in chat, by text, email or the Phone AI) counts at what one ' + esc(S.booking_unit) + ' is worth to you. Everything else counts as time your team would have spent: about 6 minutes a reply, 4 a follow-up or review request, 2 for admin, and each call\u2019s length plus 3 minutes. Change the values to match your business.</p>'
