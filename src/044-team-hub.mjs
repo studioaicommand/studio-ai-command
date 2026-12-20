@@ -187,7 +187,13 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
     console.error("Hourly run: couldn't read the last health record, so this run's results weren't saved over it (failed: " + (Object.keys(out).filter((k) => out[k].s === "fail").join(", ") || "none") + ")");
     return { at: new Date(t0).toISOString(), took_ms: now() - t0, steps: out, streaks: {}, skipped: Object.keys(out).filter((k) => out[k].s === "skipped"), history: [], unsaved: true };
   }
-  const prev = (prevR.value && typeof prevR.value === "object" && !Array.isArray(prevR.value)) ? prevR.value : {};
+  let prev = (prevR.value && typeof prevR.value === "object" && !Array.isArray(prevR.value)) ? prevR.value : {};
+  // v406 (SHOULD 84) a run whose save the database refused (twice) is kept in this worker; when the saved record is
+  // older than it, this run counts on from it, so a refused save doesn't take that hour's failures off the streak
+  const carryMap = typeof CRON_HEALTH_CARRY === "object" && CRON_HEALTH_CARRY ? CRON_HEALTH_CARRY : null;
+  const carryKey = typeof tgAlertKey === "function" ? tgAlertKey(e) : "";
+  const carry = carryMap ? carryMap[carryKey] : null;
+  if (carry && carry.rec && carry.rec.at && (!prev.at || Date.parse(carry.rec.at) >= Date.parse(prev.at))) prev = carry.rec;
   const streaks = { ...(prev.streaks || {}) }, alerts = [];
   for (const [k, v] of Object.entries(out)) {
     if (v.s === "fail") { streaks[k] = (streaks[k] || 0) + 1; if (streaks[k] === CRON_ALERT_STREAK) alerts.push(k + ": " + v.err); }
@@ -195,9 +201,28 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
   }
   const skipped = Object.keys(out).filter((k) => out[k].s === "skipped");
   const rec = { at: new Date(t0).toISOString(), took_ms: now() - t0, steps: out, streaks, skipped, history: [{ at: new Date(t0).toISOString(), took_ms: now() - t0, failed: Object.keys(out).filter((k) => out[k].s === "fail"), skipped }, ...(prev.history || [])].slice(0, 48) };
-  await secPut(e, "cron_health", rec).catch(() => {});
+  // v406 (SHOULD 84) a checked save, tried twice: a refused save is no longer silent. If it still isn't saved, this run
+  // is kept for the next one in this worker (above), and when a job has now failed 2 runs in a row the owner is told
+  // straight away, since the count can't be relied on to reach 3 while saves fail. Told once: only on the first run
+  // after the last record that was kept (within 90 minutes of it), so a long outage doesn't repeat it every hour.
+  let saved = await secPut(e, "cron_health", rec).catch(() => false);
+  if (saved === false) { await new Promise((r) => setTimeout(r, CRON_READ_RETRY_MS)); saved = await secPut(e, "cron_health", rec).catch(() => false); }
+  const custom156 = (alerts.length || saved === false) && typeof instGet === "function" ? !!(await instGet(e).catch(() => ({}))).custom : false;
+  if (saved === false) {
+    const failedNow = Object.keys(out).filter((k) => out[k].s === "fail");
+    console.error("Hourly run: the database didn't save the health record (tried twice); failed: " + (failedNow.join(", ") || "none"));
+    if (carryMap) carryMap[carryKey] = { rec: JSON.parse(JSON.stringify(rec)) };
+    const lastKept = prev.at ? Date.parse(prev.at) : NaN;
+    const again = failedNow.filter((k) => streaks[k] === 2);
+    if (again.length && Number.isFinite(lastKept) && t0 - lastKept <= 90 * 6e4) {
+      const text = custom156
+        ? "🛠 One of your AI team's background jobs needs a fix (" + again.join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal."
+        : "⚠️ Command's hourly run couldn't save its job health record (the database didn't take the write, tried twice), so failures can't be counted towards the " + CRON_ALERT_STREAK + "-in-a-row alert. Failed 2 runs in a row so far:\n\n" + again.map((k) => "• " + k + ": " + out[k].err).join("\n") + "\n\nIf this keeps happening, check the Supabase project: it may be refusing writes.";
+      await notify(e, text, custom156 ? { alert: true } : { urgent: true, alert: true }).catch(() => {});
+    }
+    rec.unsaved = true;
+  } else if (carryMap && carry) delete carryMap[carryKey];
   // v156 on a client's copy the owner gets a calm heads-up (Studio is alerted through the console and fixes it); Studio's own Command gets the details.
-  const custom156 = alerts.length && typeof instGet === "function" ? !!(await instGet(e).catch(() => ({}))).custom : false;
   if (alerts.length && custom156) await notify(e, "🛠 One of your AI team's background jobs needs a fix (" + alerts.map((a) => a.split(":")[0]).join(", ") + ").\n\nStudio Flow has been alerted automatically and fixes it within 24 hours. Your website chat, inbox and phone keep running as normal.", { alert: true }).catch(() => {});
   if (alerts.length && !custom156) await notify(e, "⚠️ Command's hourly run: " + (alerts.length === 1 ? "a job has" : alerts.length + " jobs have") + " failed " + CRON_ALERT_STREAK + " runs in a row.\n\n" + alerts.map((a) => "• " + a).join("\n") + "\n\nEverything else is still running. Ask Command \"what's failing in the hourly run?\" for details.", { urgent: true, alert: true }).catch(() => {});
   return rec;
@@ -205,6 +230,8 @@ async function cronRun(e, steps, { budget = CRON_BUDGET_MS, now = () => Date.now
 }
 var CRON_NOT_DUE = Symbol("not due");
 var CRON_READ_RETRY_MS = 1500;
+// v406 (SHOULD 84) the last health record the database refused to save, per Command, for the next run in this worker
+var CRON_HEALTH_CARRY = {};
 async function teamScheduled(event, env) {
   const e = teamEnv(env);
   // v306 (R12c) the short trigger runs the voice sweep and nothing else: no other job, no job health record, no alerts
@@ -380,13 +407,19 @@ async function cronRerunLocked(e, name, fn, ms) {
   } catch (x) { res = { s: "fail", ms: Date.now() - t0, err: String((x && x.message) || x).slice(0, 200) }; } finally { clearTimeout(timer); }
   if (res.s === "idle") return { ok: false, ran: false, error: name + " isn't due or is paused on this Command right now (for example the AI is paused or it only runs at a set time), so nothing ran." };
   // only write back over a record we could read: a failed read must never wipe the streaks and history
+  let healthUnsaved = false;
   const cur = await secGetStrict(e, "cron_health").catch(() => ({ ok: false }));
   if (cur.ok && cur.value && typeof cur.value === "object") {
     const v = cur.value, streaks = { ...(v.streaks || {}) };
     if (res.s === "ok") delete streaks[name];
-    await secPut(e, "cron_health", { ...v, steps: { ...(v.steps || {}), [name]: { ...res, rerun_at: new Date().toISOString() } }, streaks }).catch(() => {});
-  }
+    // v406 (SHOULD 84) a checked save, tried twice; a refused one is said in the answer instead of being silent
+    const recR = { ...v, steps: { ...(v.steps || {}), [name]: { ...res, rerun_at: new Date().toISOString() } }, streaks };
+    let ok = await secPut(e, "cron_health", recR).catch(() => false);
+    if (ok === false) { await new Promise((r) => setTimeout(r, CRON_READ_RETRY_MS)); ok = await secPut(e, "cron_health", recR).catch(() => false); }
+    if (ok === false) { healthUnsaved = true; console.error("Run again: the database didn't save the health record for " + name + " (tried twice)"); }
+  } else if (!cur.ok) healthUnsaved = true;
   if (res.s === "fail") return { ok: false, ran: true, error: name + " ran again and failed: " + res.err };
+  if (healthUnsaved) return { ok: true, ran: true, job: name, took_ms: res.ms, health_saved: false, note: name + " worked, but the job list couldn't be updated just now (the database didn't answer), so it may still show as failing until the next hourly run." };
   return { ok: true, ran: true, job: name, took_ms: res.ms };
 }
 // v142 CEO home: one call with the numbers the new home screen shows (money vs target, calls vs goal, warm leads,

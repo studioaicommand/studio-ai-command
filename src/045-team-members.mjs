@@ -1030,11 +1030,14 @@ async function secGetStrict(env, key) {
   return { ok: true, value: rows?.[0]?.value ?? null };
 }
 var SEC_GOOD = null;
+// v406 (SHOULD 84) answers whether the database took the write (false on a refusal or no answer), so a caller that
+// must know can retry or say so; callers that ignore it behave as before. No database set up: nothing to save (undefined).
 async function secPut(env, key, value) {
   const s = secSb(env);
   if (!s.url || !s.key) return;
-  await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) })).catch(() => {});
+  const r = await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) })).catch(() => null);
   SEC_CACHE = { at: 0, v: null };
+  return Boolean(r && r.ok);
 }
 async function secLoad(env, fresh) {
   if (!fresh && SEC_CACHE.v && Date.now() - SEC_CACHE.at < 20000) return SEC_CACHE.v;
