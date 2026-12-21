@@ -129,3 +129,42 @@ function moneyMessagesText(mm, tz) {
   const more = mm.total > lines.length ? "\n\u2026and " + (mm.total - lines.length) + " more." : "";
   return "\u{1F4AC} <b>Messages that could have been money this week: " + mm.total + "</b>\nThese people messaged about something you sell and haven't booked.\n\n" + lines.join("\n") + more;
 }
+// v422 (PREMIUM 3c2b2) The month's messages that could have been money, for the value report (Value, the report on the
+// 1st and its email), beside the month's money calls. Same rules as the weekly list: a reply card labelled money made
+// in the month, one per person (their newest), not if they wrote since that they booked, not if GoHighLevel shows a
+// new appointment for them (the newest MM_MONTH_CHECK people are checked), and nobody already counted on the month's
+// money calls. followed_up counts the ones whose follow-up went (a follow-up turned down doesn't count); it is null
+// when the follow-up cards couldn't be read, so the report never says "0 followed up" by mistake. Same people as the
+// money card (Growth). Reads only: drafts nothing, sends nothing, asks no AI. Throws when the reply cards can't be read.
+var MM_MONTH_CHECK = 30;
+async function moneyMessagesMonth(env, { from, to, exclude = [] } = {}) {
+  if (typeof planHas === "function" && !(await planHas(env, "phone").catch(() => false))) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const cards = await select(env, "team_actions", "type=eq.ghl_reply&created_at=gte." + encodeURIComponent(new Date(f).toISOString()) + "&select=id,status,params,created_at&order=created_at.desc&limit=3000");
+  if (!Array.isArray(cards)) throw new Error("reply cards couldn't be read");
+  const t = (a) => Date.parse(a.created_at || 0) || 0;
+  const msgs = cards.filter(mmIsMessage).sort((a, b) => t(b) - t(a));
+  const skip = new Set(exclude.filter(Boolean).map(String)), seen = new Set(), picked = [];
+  for (const a of msgs) {
+    if (t(a) >= e) continue;
+    const cid = String((a.params && a.params.contact_id) || "");
+    if (!cid || seen.has(cid) || skip.has(cid) || !mmMoney(a)) continue;
+    seen.add(cid);
+    if (msgs.some((x) => x !== a && String((x.params && x.params.contact_id) || "") === cid && t(x) > t(a) && mmBookedLabel(x))) continue; // they've written since that they booked
+    picked.push(a);
+  }
+  if (!picked.length) return { count: 0, followed_up: 0 };
+  const check = typeof enabled === "function" && enabled(env) ? picked.slice(0, MM_MONTH_CHECK) : [];
+  const booked = await Promise.all(check.map((a) => mmBooked(env, a.params.contact_id, a.created_at)));
+  const list = picked.filter((a, i) => !(i < check.length && booked[i] === true));
+  if (!list.length) return { count: 0, followed_up: 0 };
+  const fsince = new Date(Math.min(...list.map(t)) - 6e4).toISOString();
+  const fups = await select(env, "team_actions", "type=eq.ghl_followup&created_at=gte." + encodeURIComponent(fsince) + "&select=id,status,params,created_at&order=created_at.desc&limit=3000").catch(() => null);
+  if (!Array.isArray(fups)) return { count: list.length, followed_up: null };
+  const followed = list.filter((a) => { const cid = String(a.params.contact_id); return mmState(a, fups.filter((x) => x.params && String(x.params.contact_id || "") === cid)).state === "followed"; }).length;
+  return { count: list.length, followed_up: followed };
+}
+function moneyMessagesLine(mm) {
+  if (!mm || !(mm.count > 0)) return "";
+  return mm.count + " message" + (mm.count === 1 ? "" : "s") + " could have been money (asked about something you sell, not booked)" + (mm.followed_up == null ? "" : ", " + mm.followed_up + " followed up");
+}
