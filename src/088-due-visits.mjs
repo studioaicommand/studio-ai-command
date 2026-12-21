@@ -216,3 +216,37 @@ async function dueStillWanted(env, p) {
   try { booked = await rbBookedSince(env, p.contact_id, Date.parse(p.last_visit_at || 0) || 0, Date.parse(p.drafted_at || 0) || 0); } catch { throw new Error("Couldn't check your calendar just now, so nothing was sent. Try again in a minute."); }
   if (booked) throw new Error("They've booked since, so nothing was sent.");
 }
+// v433 (PREMIUM 7b2) "Came back when due" for the value report (Value, the report on the 1st and its email): how many
+// next-visit nudges went that month (cards made that month and approved, so sent; waiting or turned down don't count)
+// and how many of those people came back (GoHighLevel shows a live booking that starts after the visit they were due
+// from, or one made since the nudge was drafted; the newest DUE_MONTH_CHECK people are checked). came_back is null when
+// GoHighLevel couldn't be asked, so the report never says "0 came back" by mistake. Client Commands on Growth and up
+// only. Reads only: drafts nothing, sends nothing, asks no AI. Throws when the nudge cards can't be read.
+var DUE_MONTH_CHECK = 30;
+async function dueCameBack(env, contactId, lastVisitAt, draftedAt) {
+  const ap = await req(env, "GET", "/contacts/" + encodeURIComponent(contactId) + "/appointments", null, "2021-04-15");
+  if (!ap || typeof ap !== "object" || !Array.isArray(ap.events || ap.appointments)) return null;
+  return (ap.events || ap.appointments).some((x) => dueLive(x) && ((Date.parse(x.startTime || 0) || 0) > lastVisitAt + 6e4 || (draftedAt && (Date.parse(x.dateAdded || x.createdAt || 0) || 0) >= draftedAt - 36e5)));
+}
+async function dueMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  if (!(await duePlanOk(env))) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.due&created_at=gte." + encodeURIComponent(new Date(f).toISOString()) + "&select=id,status,params,created_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("next-visit nudge cards couldn't be read");
+  const t = (a) => Date.parse(a.created_at || 0) || 0;
+  const done = cards.filter((a) => a && a.params && a.params.kind === "due" && (a.status === "done" || a.status === "sent") && t(a) >= f && t(a) < e).sort((a, b) => t(b) - t(a));
+  if (!done.length) return { sent: 0, came_back: 0 };
+  if (typeof enabled === "function" && !enabled(env)) return { sent: done.length, came_back: null };
+  const people = new Map();
+  for (const a of done) { const cid = String(a.params.contact_id || ""); if (cid && !people.has(cid)) people.set(cid, a); }
+  const check = [...people.values()].slice(0, DUE_MONTH_CHECK);
+  const res = await Promise.all(check.map((a) => dueCameBack(env, a.params.contact_id, Date.parse(a.params.last_visit_at || 0) || 0, Date.parse(a.params.drafted_at || 0) || t(a)).catch(() => null)));
+  if (res.some((x) => x === null)) return { sent: done.length, came_back: null };
+  return { sent: done.length, came_back: res.filter(Boolean).length };
+}
+function dueMonthLine(d) {
+  if (!d || !(d.sent > 0)) return "";
+  return d.sent + " next-visit nudge" + (d.sent === 1 ? "" : "s") + " sent to customers who were due" + (d.came_back == null ? "" : ", " + d.came_back + " came back");
+}
