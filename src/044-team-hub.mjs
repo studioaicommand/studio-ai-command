@@ -357,6 +357,7 @@ async function teamJobList(e, event) {
     ["Team shifts", ai(() => runDueShifts(e, when)), { ms: 360000 }],
     ["Arena", async () => (key && (await localNow(e)).hour === 2 && !bg102.held ? leanState(e).catch(() => ({})).then((ls) => arenaRun(e, { n: ls.lean ? 6 : 10 })) : CRON_NOT_DUE), { ms: 300000 }],
     ["No-show rebooker", ai(() => noShowWatch(e))],
+    ["Rebook missed appointments", inst.custom && typeof rebookScan === "function" ? () => rebookScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v426 (PREMIUM 5a) a client's own no-shows and cancellations
     ["Prospect hunts", out(ai(() => continueHunts(e, 2))), { ms: 360000 }],
     ["No-website finder", out(ai(() => noSiteStep(e))), { ms: 240000 }],
     ["Outreach autopilot", out(ai(async () => outreachAutopilot(e, await getSettings(e).catch(() => null))))],
