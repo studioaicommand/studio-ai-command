@@ -10,9 +10,12 @@
 //   couldn't reach the owner at all, the next run tries again. If the list of earlier alerts can't be read, the alert
 //   still goes (a repeat is better than a missed emergency), and it isn't saved over the list.
 // - Words match whole words or phrases, any case ("flooded" matches "Flooded!" but not "unflooded").
-// - Next: phone call summaries (4b) and the website receptionist's own chats (4c).
+// - v424 (4b) A phone call the phone receptionist took whose summary, or what the caller said on it, has one of them
+//   sends the same alert ("on a phone call", what was said, the word, the number to ring), once per caller (the same
+//   key the call is filed under) for 3 days. The very first quiet sync, which only files old calls, never alerts.
+// - Next: the website receptionist's own chats (4c).
 var UW_KEY = "urgent_alerts", UW_MAX = 30, UW_QUIET_MS = 3 * 864e5, UW_KEEP = 300;
-var UW_CH_WORD = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email" };
+var UW_CH_WORD = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email", phone: "a phone call" };
 function urgentWordsClean(list) {
   const raw = Array.isArray(list) ? list : String(list || "").split(/[\n,;]+/);
   const out = [];
@@ -35,22 +38,40 @@ function urgentMatch(text, words) {
 function urgentText({ who, channel, text, word, phone }) {
   const clean = typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://");
   const said = clean.replace(/\s+/g, " ").trim();
-  return "\u{1F6A8} <b>Urgent: " + esc(who) + " on " + esc(UW_CH_WORD[channel] || channel) + "</b>\nThey wrote: \u201C" + esc(said.slice(0, 400)) + (said.length > 400 ? "\u2026" : "") + "\u201D\n\nUrgent word: " + esc(word) + "\n" + (phone ? "Ring them: " + esc(phone) : "No phone number on their contact; reply in the conversation.") + "\n\nCommand is still answering them as normal. You won't get this again for this conversation for 3 days.";
+  return "\u{1F6A8} <b>Urgent: " + esc(who) + " on " + esc(UW_CH_WORD[channel] || channel) + "</b>\n" + (channel === "phone" ? "On the call" : "They wrote") + ": \u201C" + esc(said.slice(0, 400)) + (said.length > 400 ? "\u2026" : "") + "\u201D\n\nUrgent word: " + esc(word) + "\n" + (phone ? "Ring them: " + esc(phone) : "No phone number on their contact; reply in the conversation.") + (channel === "phone" ? "\n\nThe call is filed in Phone calls as normal. You won't get this again for this caller for 3 days." : "\n\nCommand is still answering them as normal. You won't get this again for this conversation for 3 days.");
 }
 async function urgentInbox(env, { settings, channel, contactId, conversationId, text, msgId }) {
   const words = urgentWordsFor(settings);
   if (!words.length) return null;
   const word = urgentMatch(text, words);
   if (!word) return null;
-  const key = "c:" + String(conversationId || contactId || msgId);
+  return urgentSend(env, { settings, key: "c:" + String(conversationId || contactId || msgId), channel, contactId, text, word, msgId });
+}
+// v424 (4b) a phone call: the summary and the caller's own words (never the receptionist's) are checked; the alert
+// shows the summary (or the caller's words when there is no summary) and goes once per caller for 3 days.
+var UW_BOT_ROLES = /^(bot|agent|assistant|ai|system|receptionist|voice ?ai)$/i;
+function urgentCallerWords(transcript) {
+  if (!Array.isArray(transcript)) return "";
+  return transcript.filter((x) => x && typeof x === "object" && !UW_BOT_ROLES.test(String(x.role || x.speaker || x.type || "").trim())).map((x) => String(x.content || x.text || x.message || "")).join(" ").slice(0, 4000);
+}
+async function urgentCall(env, { settings, log, c, who }) {
+  if (!log) return null;
+  const words = urgentWordsFor(settings);
+  if (!words.length) return null;
+  const summary = String(log.summary || "").trim(), caller = urgentCallerWords(log.transcript);
+  const word = urgentMatch(summary, words) || urgentMatch(caller, words);
+  if (!word) return null;
+  return urgentSend(env, { settings, key: "phone:" + String(log.contactId || log.fromNumber || log.id), channel: "phone", contact: c || null, who, phone: (c && c.phone) || log.fromNumber || "", text: summary || caller, word, msgId: "call:" + log.id });
+}
+async function urgentSend(env, { settings, key, channel, contactId, contact, who, phone, text, word, msgId }) {
   const cur = await secGetStrict(env, UW_KEY);
   const list = cur.ok && cur.value && typeof cur.value === "object" && cur.value.items && typeof cur.value.items === "object" ? cur.value.items : {};
   const prev = list[key];
   if (prev && Date.now() - Date.parse(prev.at || 0) < UW_QUIET_MS) return { skipped: "already alerted for this conversation" };
-  let c = null;
-  try { c = (await getContact(env, contactId)); c = c && (c.contact || c); } catch (e) {}
-  const who = (c && (c.contactName || [c.firstName, c.lastName].filter(Boolean).join(" ") || c.phone || c.email)) || "Someone";
-  const phone = c && c.phone ? String(c.phone).replace(/[^\d+ ]/g, "").slice(0, 20) : "";
+  let c = contact || null;
+  if (!c && contactId) { try { c = (await getContact(env, contactId)); c = c && (c.contact || c); } catch (e) {} }
+  who = who || (c && (c.contactName || [c.firstName, c.lastName].filter(Boolean).join(" ") || c.phone || c.email)) || "Someone";
+  phone = String(phone || (c && c.phone) || "").replace(/[^\d+ ]/g, "").slice(0, 20);
   const r = await notify(env, urgentText({ who, channel, text, word, phone }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
   if (!r || !r.sent) return { error: "urgent alert didn't reach the owner (" + String((r && r.reason) || "no answer").slice(0, 120) + "); tried again on the next message" };
   if (cur.ok) {

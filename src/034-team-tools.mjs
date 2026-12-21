@@ -749,6 +749,8 @@ async function phoneSave(env, log, { quiet = false } = {}) {
   await insert(env, "team_usage", [{ department: "phone_ai", source: "voice_ai", model: "ghl-voice-ai", calls: 1, cost_aud: cost }]).catch(() => {});
   if (log.contactId) await addTags(env, log.contactId, ["phone-ai-call", ...(booked ? ["booked-by-phone-ai"] : [])]).catch(() => {});
   if (!quiet) {
+    // v424 (PREMIUM 4b) an urgent word in the call's summary or the caller's own words: one urgent alert, once per caller
+    if (typeof urgentCall === "function") await urgentCall(env, { settings, log, c, who }).then((u) => { if (u && u.error) console.error("urgent words:", u.error); }).catch((e) => console.error("urgent words:", String((e && e.message) || e).slice(0, 150)));
     const head = urgent ? "\u{1F6A8} <b>Urgent call: please follow up</b>" : booked ? "\u{1F4C5} <b>Phone AI booked someone in</b>" : "\u{1F4DE} <b>Phone AI took a call</b>";
     const line = [esc(who) + (biz ? " \xB7 " + esc(biz) : ""), [log.fromNumber ? esc(log.fromNumber) : "", Math.max(1, Math.round(mins)) + " min"].filter(Boolean).join(" \xB7 ")].join("\n");
     await notify(env, head + "\n" + line + (summary ? "\n“" + esc(summary.slice(0, 600)) + "”" : ""), { urgent: urgent || booked, settings }).catch(() => {});
