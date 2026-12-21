@@ -94,6 +94,7 @@
 084-money-messages.mjs
 085-urgent-words.mjs
 086-rebook.mjs
+087-spot-fill.mjs
 065-command-showcases.mjs
 040-team-site.mjs
 041-team-api.mjs
