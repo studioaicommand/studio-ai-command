@@ -1193,6 +1193,8 @@ async function inboxHandle(env, body) {
   // A person on the team replied recently → Command stays out of it.
   const since = Date.now() - INBOX_LIMITS.humanQuietMins * 6e4;
   if (msgs.some((m) => m.direction === 'outbound' && m.userId && new Date(m.dateAdded || 0).getTime() > since)) return { skipped: 'team is handling it' };
+  // v430 (PREMIUM 6b2) a yes to a freed spot they were offered: the first yes gets a booking card, a later one a polite "it's gone" draft
+  if (typeof spotReply === 'function') { const sr = await spotReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (sr && sr.error) console.error('spot reply:', sr.error); else if (sr && sr.handled && !sr.keep_drafting) return { spot: sr }; }
 
   // Never handle the same message twice; cap volume.
   // v245 (48) fail closed: if the database can't say whether this message was already answered (or today's count),

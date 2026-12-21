@@ -194,7 +194,7 @@ async function spotScan(env, { force = false } = {}) {
       const message = spotMessage({ first, owner, biz, svc, when: sp.when });
       const subject = ("A spot just opened, " + (first || "there")).slice(0, 120);
       const reason = ("A spot opened " + (svc ? "in " + svc + " " : "") + "on " + sp.when + " (" + tzPlace(tz) + " time) after a cancellation, and the time is free on your calendar again. " + pk.name + " " + pk.why + ". You may get up to " + sp.people.length + " of these for this spot, one per person.\n\nNothing is sent until you approve it.").slice(0, 600);
-      const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Offer " + pk.name + " the spot " + sp.when).slice(0, 200), reason, params: { kind: "spot", source: "spot_fill", event_id: sp.event_id, calendar_id: sp.calendar_id, start: sp.start, when: sp.when, why: pk.why, contact_id: pk.contact_id, contact_name: pk.name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, drafted_at: new Date().toISOString() }, status: "pending" }]).catch(() => []);
+      const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Offer " + pk.name + " the spot " + sp.when).slice(0, 200), reason, params: { kind: "spot", source: "spot_fill", event_id: sp.event_id, calendar_id: sp.calendar_id, calendar_name: String(sp.calendar || "").slice(0, 60), start: sp.start, when: sp.when, why: pk.why, contact_id: pk.contact_id, contact_name: pk.name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, drafted_at: new Date().toISOString() }, status: "pending" }]).catch(() => []);
       if (!row) continue;
       usedNow.add(pk.contact_id); s.people[pk.contact_id] = new Date().toISOString(); out.queued++; made++;
       const sent = await askTy(env, row, { settings }).catch(() => null);
@@ -219,4 +219,124 @@ async function spotStillOpen(env, p) {
   } catch { throw new Error("Couldn't check the spot is still free on your calendar, so nothing was sent. Try again in a minute."); }
   if (!free.has(st)) throw new Error("That spot has been taken since, so nothing was sent.");
   if (evs.some((e) => spotLive(e) && spotStart(e) === st && String(e.contactId || "") === String(p.contact_id))) throw new Error("They're already booked into that time, so nothing was sent.");
+}
+// v430 (PREMIUM 6b2) A reply that says yes to a spot. When someone whose spot text went (an approved spot card, the
+// spot still ahead) replies with a plain yes, the FIRST yes gets ONE booking card (ghl_appointment_book, source
+// spot_fill) for that exact calendar, time and length, asked on the owner's Telegram; nothing is booked until the
+// owner approves, and then only while the time is still free on the calendar (when it can't be asked, the card waits).
+// A yes after someone else's yes, or after the time was taken on the calendar, gets a polite "sorry, it's gone" text
+// drafted for approval instead. Once a booking is approved, everyone else offered that spot who replied (anything)
+// gets the same "it's gone" draft, once each. These replies don't get the inbox's usual AI draft, so nobody is told
+// "you're booked" before they are (a yes with a question still gets the usual draft beside the booking card).
+// Never on autopilot or in Approve all; nothing is sent or booked without the owner.
+var SPOT_YES_RE = /^\W*(yes|yess+|yep|yeah|yea|yup|ya|sure|ok|okay|please|definitely|absolutely|of course|i'?d love (it|that|to)|i'?ll take it|i'?ll have it|book me( in)?|count me in|sounds (good|great)|perfect|great|lovely|that works|works for me)\b/i;
+var SPOT_NO_RE = /\b(no|nope|not|can'?t|cannot|won'?t|unable|busy|don'?t|doesn'?t|isn'?t|wasn'?t|sorry)\b/i;
+var SPOT_DEAD = ["rejected", "failed", "skipped", "expired", "cancelled"];
+function spotSaysYes(t) { t = String(t || "").trim(); return !!t && t.length <= 300 && SPOT_YES_RE.test(t) && !SPOT_NO_RE.test(t); }
+const spotSvc = (cal) => (/^(calendar|bookings?|appointments?)$/i.test(String(cal || "").trim()) ? "" : String(cal || "").trim().slice(0, 40));
+const spotNorm = (x) => String(x || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 1000);
+function spotGoneMessage(first, when) {
+  const m = "Hi " + (first || "there") + ", thanks for getting back to me. Sorry, that spot on " + when + " has just been taken. Hope to see you again soon.";
+  return spotCount(m) < SPOT_WORDS ? m : m.split(/\s+/).slice(0, SPOT_WORDS - 1).join(" ");
+}
+async function spotEventCards(env, eventId) {
+  const rows = await select(env, "team_actions", "params->>source=eq.spot_fill&params->>event_id=eq." + encodeURIComponent(eventId) + "&select=id,type,status,params,created_at,decided_at&limit=200");
+  if (!Array.isArray(rows)) throw new Error("the spot's cards couldn't be read");
+  return rows;
+}
+// A "sorry, it's gone" draft for one person, on the channel they used (or the one their offer went on).
+async function spotGoneCard(env, { offer, contactId, name, channel, text, msgId, why, settings }) {
+  const op = offer.params || {};
+  const ch = channel && INBOX_CHANNELS[channel] ? channel : op.channel && INBOX_CHANNELS[op.channel] ? op.channel : "sms";
+  const first = String(name || op.contact_name || "").split(" ")[0].slice(0, 40);
+  const message = spotGoneMessage(first, op.when);
+  const subject = ("Re: " + String(op.subject || "A spot just opened").replace(/^(re:\s*)+/i, "")).slice(0, 120);
+  const reason = (why + " This is a short, polite \"sorry, it's gone\" for them.\n\nNothing is sent until you approve it.").slice(0, 600);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Tell " + (name || op.contact_name || "them") + " the spot " + op.when + " has gone").slice(0, 200), reason, params: { kind: "spot_gone", source: "spot_fill", event_id: op.event_id, calendar_id: op.calendar_id, start: op.start, when: op.when, contact_id: String(contactId), contact_name: name || op.contact_name || "", channel: ch, send_type: INBOX_CHANNELS[ch].send, subject, message, ...(msgId ? { message_id: msgId } : {}), ...(text ? { inbound: String(text).slice(0, 1000) } : {}), offer_id: offer.id, drafted_at: new Date().toISOString() }, status: "pending" }]).catch(() => []);
+  if (!row) return null;
+  const sent = await askTy(env, row, { settings }).catch(() => null);
+  if (typeof inboxRemember === "function") await inboxRemember(env, row, sent).catch(() => {});
+  return row;
+}
+// Called by the inbox for each message a person writes. Returns null when it isn't a reply to a spot (the inbox then
+// carries on as usual); { handled, spot } when it made a card; { handled, keep_drafting } when the inbox should still
+// draft its usual reply too (a yes that also asks something).
+async function spotReply(env, { contactId, text, channel, msgId, settings }) {
+  const cid = String(contactId || "");
+  if (!cid || !spotSaysYes(text)) return null;
+  const offers = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.spot&params->>contact_id=eq." + encodeURIComponent(cid) + "&status=eq.done&select=id,params,created_at,decided_at&limit=20").catch(() => null);
+  if (!Array.isArray(offers) || !offers.length) return null;
+  const T = Date.now(), at = (a) => Date.parse(a.decided_at || a.created_at || 0) || 0;
+  const offer = offers.filter((a) => a && a.params && a.params.source === "spot_fill" && (Date.parse(a.params.start || 0) || 0) > T + 15 * 6e4 && T - at(a) < 4 * 864e5).sort((a, b) => at(b) - at(a))[0];
+  if (!offer) return null;
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom || !(await spotPlanOk(env))) return null;
+  const op = offer.params;
+  let cards;
+  try { cards = await spotEventCards(env, op.event_id); } catch (err) { return { error: String((err && err.message) || err).slice(0, 160) }; }
+  if (msgId && cards.some((a) => a.params && a.params.message_id === msgId)) return { handled: true, skipped: "duplicate" };
+  const mine = cards.filter((a) => a.params && String(a.params.contact_id) === cid && (a.type === "ghl_appointment_book" || a.params.kind === "spot_gone") && !SPOT_DEAD.includes(String(a.status || "")));
+  if (mine.length) return mine.some((a) => spotNorm(a.params.inbound) === spotNorm(text)) ? { handled: true, skipped: "duplicate" } : null;
+  let ct = null; try { ct = (await getContact(env, cid))?.contact || null; } catch {}
+  const name = (ct && ([ct.firstName, ct.lastName].filter(Boolean).join(" ") || ct.contactName)) || op.contact_name || "They";
+  if (!op.calendar_name) { try { const c = (await calendarsFor(env)).find((x) => x && x.id === op.calendar_id); if (c && c.name) op.calendar_name = String(c.name).slice(0, 60); } catch {} } // cards made by v429 don't carry the calendar's name
+  const svc = spotSvc(op.calendar_name || "");
+  const tz = (await localNow(env).catch(() => ({}))).tz || (await localTz(env));
+  const claim = cards.filter((a) => a.type === "ghl_appointment_book" && !SPOT_DEAD.includes(String(a.status || "")) && String(a.params && a.params.contact_id) !== cid).sort((a, b) => (Date.parse(a.created_at || 0) || 0) - (Date.parse(b.created_at || 0) || 0))[0];
+  const st = Date.parse(op.start);
+  let taken = false;
+  if (!claim) { try { taken = !(await spotFree(env, op.calendar_id, st - 36e5, st + 36e5, tz)).has(st); } catch { taken = false; } } // can't ask: the booking card checks again when approved
+  if (claim || taken) {
+    const cn = String((claim && claim.params && claim.params.contact_name) || "Someone else");
+    const why = name + " replied yes to the spot " + (svc ? "in " + svc + " " : "") + "on " + op.when + " (" + tzPlace(tz) + " time), but " + (claim ? cn + " said yes first" + (claim.status === "pending" ? " (that booking is waiting for your OK; if you turn it down, you could book " + name + " instead)" : " and is booked in") : "the time has been taken on your calendar since") + ".";
+    const row = await spotGoneCard(env, { offer, contactId: cid, name, channel, text, msgId, why, settings });
+    return row ? { handled: true, spot: "gone", keep_drafting: /\?/.test(text) } : { error: "couldn't save the card" };
+  }
+  let mins = 0;
+  try { const evs = ((await listEvents(env, st - 6e4, st + 6e4, op.calendar_id)) || {}).events || []; const ev = evs.find((e) => e && e.id === op.event_id); const d = ev ? (Date.parse(ev.endTime || ev.end || 0) - Date.parse(ev.startTime || ev.start || 0)) / 6e4 : 0; if (d >= 10 && d <= 240) mins = Math.round(d); } catch {}
+  const reason = (name + " was the first to reply yes to the spot " + (svc ? "in " + svc + " " : "") + "on " + op.when + " (" + tzPlace(tz) + " time). They wrote: \"" + String(text).slice(0, 200) + "\"\n\nApprove to book them in; GoHighLevel sends them the calendar's booking confirmation. Anyone else you offered it to who replies gets a polite \"it's gone\" message for you to approve.\n\nNothing is booked until you approve it.").slice(0, 700);
+  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_appointment_book", title: ("Book " + name + " into the spot " + op.when).slice(0, 200), reason, params: { kind: "spot_book", source: "spot_fill", event_id: op.event_id, calendar_id: op.calendar_id, calendar_name: String(op.calendar_name || svc || "").slice(0, 60), start: op.start, when: op.when, biz_tz: tz, ...(mins ? { duration_minutes: mins } : {}), title: (svc || "Appointment").slice(0, 120), contact_id: cid, contact_name: name, ...(msgId ? { message_id: msgId } : {}), inbound: String(text).slice(0, 1000), offer_id: offer.id }, status: "pending" }]).catch(() => []);
+  if (!row) return { error: "couldn't save the card" };
+  const sent = await askTy(env, row, { settings }).catch(() => null);
+  if (typeof inboxRemember === "function") await inboxRemember(env, row, sent).catch(() => {});
+  return { handled: true, spot: "book", keep_drafting: /\?/.test(text) };
+}
+// Approving a spot booking: only while the time is still free on that calendar and ahead; when the calendar can't be
+// asked, the card waits (it's held, not lost) so the owner can try again.
+async function spotBookOk(env, p) {
+  if (!p || p.source !== "spot_fill") return;
+  const st = Date.parse(p.start || 0) || 0;
+  if (!st || st < Date.now() + 15 * 6e4) throw new Error("That spot's time has passed (or starts in under 15 minutes), so nobody was booked.");
+  let free, evs;
+  try {
+    const tz = (await localNow(env).catch(() => ({}))).tz || (await localTz(env));
+    free = await spotFree(env, p.calendar_id, st - 36e5, st + 36e5, tz);
+    evs = ((await listEvents(env, st - 6e4, st + 6e4, p.calendar_id)) || {}).events || [];
+  } catch { const e = new Error("Couldn't check the spot is still free on your calendar, so nobody was booked yet. Try again in a minute."); e.retryable = true; throw e; }
+  if (evs.some((e) => spotLive(e) && spotStart(e) === st && String(e.contactId || "") === String(p.contact_id))) throw new Error("They're already booked into that time, so nothing was changed.");
+  if (!free.has(st)) throw new Error("That spot has been taken since, so nobody was booked.");
+}
+// After a spot booking goes through: everyone else offered that spot who replied since their text went, and hasn't
+// had one yet, gets a "sorry, it's gone" draft.
+async function spotAfterBook(env, p) {
+  if (!p || p.source !== "spot_fill" || !p.event_id) return { skipped: "not a spot" };
+  const cards = await spotEventCards(env, p.event_id);
+  const settings = await getSettings(env).catch(() => ({}));
+  const tz = (await localNow(env).catch(() => ({}))).tz || (await localTz(env));
+  const at = (a) => Date.parse(a.decided_at || a.created_at || 0) || 0;
+  const told = new Set(cards.filter((a) => a.params && (a.params.kind === "spot_gone" || a.type === "ghl_appointment_book") && !SPOT_DEAD.includes(String(a.status || ""))).map((a) => String(a.params.contact_id)));
+  const svc = spotSvc(p.calendar_name || "");
+  let made = 0;
+  for (const offer of cards.filter((a) => a.type === "ghl_followup" && a.params && a.params.kind === "spot" && a.status === "done")) {
+    const cid = String(offer.params.contact_id || "");
+    if (!cid || cid === String(p.contact_id) || told.has(cid)) continue;
+    const replies = await select(env, "team_actions", "type=eq.ghl_reply&params->>contact_id=eq." + encodeURIComponent(cid) + "&created_at=gte." + encodeURIComponent(new Date(at(offer)).toISOString()) + "&select=id,params,created_at&limit=5").catch(() => null);
+    if (!Array.isArray(replies) || !replies.length) continue;
+    const last = replies.sort((a, b) => (Date.parse(b.created_at || 0) || 0) - (Date.parse(a.created_at || 0) || 0))[0];
+    const name = String(offer.params.contact_name || "");
+    const why = name + " replied to your text about the spot " + (svc ? "in " + svc + " " : "") + "on " + offer.params.when + " (" + tzPlace(tz) + " time), and " + (p.contact_name || "someone else") + " has now been booked into it.";
+    const row = await spotGoneCard(env, { offer, contactId: cid, name, channel: (last.params && last.params.channel) || offer.params.channel, text: "", msgId: "", why, settings });
+    if (row) { told.add(cid); made++; }
+  }
+  return { ok: true, gone: made };
 }

@@ -137,8 +137,12 @@ async function execute(env, type, p) {
       const tz255 = await localTz(env);
       return { ok: true, note: "Appointment moved to " + fmtBne(p.new_start, tz255) + (tz255 === "Australia/Brisbane" ? "" : " (" + tzPlace(tz255) + " time)") + "." };
     }
-    case "ghl_appointment_book":
-      return crmBook(env, p);
+    case "ghl_appointment_book": {
+      if (p.source === "spot_fill" && typeof spotBookOk === "function") await spotBookOk(env, p); // v430 (PREMIUM 6b2) only while the spot is still free
+      const r430 = await crmBook(env, p);
+      if (p.source === "spot_fill" && typeof spotAfterBook === "function") await spotAfterBook(env, p).catch((e) => console.error("spot gone drafts:", String((e && e.message) || e).slice(0, 150))); // v430 the others who replied hear it's gone
+      return r430;
+    }
     case "ghl_contact_archive": {
       await addTags(env, p.contact_id, ["archived-by-studio-ai", ...(p.is_test ? ["test-contact"] : [])]);
       let abandoned = 0;
