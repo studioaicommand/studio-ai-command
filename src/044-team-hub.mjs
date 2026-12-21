@@ -1181,6 +1181,8 @@ async function inboxHandle(env, body) {
   if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
   if (isAutoReply(text, inbound.subject || inbound.meta?.email?.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));
+  // v423 (PREMIUM 4a) a message with one of the owner's urgent words alerts them straight away (once per conversation); the inbox carries on as normal
+  if (typeof urgentInbox === 'function') await urgentInbox(env, { settings, channel, contactId, conversationId: hist.conversationId, text, msgId }).then((u) => { if (u && u.error) console.error('urgent words:', u.error); }).catch((e) => console.error('urgent words:', String((e && e.message) || e).slice(0, 150)));
   if (body.event === 'sweep') { const lq = (await v101Get(env, 'inbox_quiet').catch(() => null)) || { items: [] }; if ((lq.items || []).some((x) => x.message_id === msgId)) return { skipped: 'already seen' }; }
   // v390 (SHOULD 82) a person really wrote in: make or move their deal in the GoHighLevel pipeline (never twice, never back)
   if (typeof dealOnReply === 'function') await dealOnReply(env, contactId, { source: INBOX_CHANNELS[channel].label + ' message', settings });

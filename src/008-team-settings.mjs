@@ -178,7 +178,7 @@ async function getSettings(env) {
   if (stored.replies && typeof stored.replies === "object") out.replies = stored.replies;
   if (stored.pricing && typeof stored.pricing === "object") out.pricing = stored.pricing;
   if (Array.isArray(stored.hunts)) out.hunts = stored.hunts;
-  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach", "deals"]) if (stored[k] !== void 0) out[k] = stored[k]; // v390 deals: SHOULD 82
+  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach", "deals", "urgent_words"]) if (stored[k] !== void 0) out[k] = stored[k]; // v390 deals: SHOULD 82; v423 urgent_words: PREMIUM 4a
   if (stored.site) {
     for (const k of ["public_v2", "command_v2", "command_classic"]) if (typeof stored.site[k] === "boolean") out.site[k] = stored.site[k];
   }
@@ -200,7 +200,7 @@ async function getSettings(env) {
   return out;
 }
 async function saveSetting(env, key, value) {
-  if (!["video_scripts", "mailbox_checks", "agent_watch", "team_pause", "release_state", "ai_lean", "inbox_sweep", "email_stats", "fair_use_status", "monday_report", "outreach", "autopilot", "shifts", "mission", "site", "campaign", "replies", "pricing", "hunts", "charter", "telegram", "command", "notify_state", "offer", "demo_followups", "offer_catalog", "inbox", "inbox_log", "client_book", "money", "phone_status", "ai_budget", "ai_budget_status", "outreach_daily", "growth_goal", "scout", "coach", "watch", "voice_style", "away_digest", "mac_link", "mac_link_queue", "browser_task", "ap_extra", "inbox_quiet", "inbox_voice", "review_desk", "billing_desk", "leak_tidy", "owner_find", "task_doer", "ui_usage", "rank_tracker", "rank_quick", "outreach_chat", "value_ledger", "trust", "nosite", "ghl_calendars", "deals"].includes(key)) throw new Error("Unknown setting"); // v407 deals: the owner's switch (SHOULD 86)
+  if (!["video_scripts", "mailbox_checks", "agent_watch", "team_pause", "release_state", "ai_lean", "inbox_sweep", "email_stats", "fair_use_status", "monday_report", "outreach", "autopilot", "shifts", "mission", "site", "campaign", "replies", "pricing", "hunts", "charter", "telegram", "command", "notify_state", "offer", "demo_followups", "offer_catalog", "inbox", "inbox_log", "client_book", "money", "phone_status", "ai_budget", "ai_budget_status", "outreach_daily", "growth_goal", "scout", "coach", "watch", "voice_style", "away_digest", "mac_link", "mac_link_queue", "browser_task", "ap_extra", "inbox_quiet", "inbox_voice", "review_desk", "billing_desk", "leak_tidy", "owner_find", "task_doer", "ui_usage", "rank_tracker", "rank_quick", "outreach_chat", "value_ledger", "trust", "nosite", "ghl_calendars", "deals", "urgent_words"].includes(key)) throw new Error("Unknown setting"); // v407 deals: the owner's switch (SHOULD 86); v423 urgent_words (PREMIUM 4a)
   await upsert(env, "team_settings", [{ key, value, updated_at: now() }], "key");
 }
 function isAuto(settings, type) {

@@ -306,6 +306,10 @@ async function route2(request, env, url, ctx) {
       const d407 = cur.deals && typeof cur.deals === "object" ? cur.deals : {};
       await saveSetting(env, "deals", { ...d407, on: body.deals.on, updated_at: new Date().toISOString() });
     }
+    // v423 (PREMIUM 4a) the owner's urgent words (Settings › Brand & features › Urgent words): cleaned, at most 30
+    if (body.urgent_words && typeof body.urgent_words === "object" && (Array.isArray(body.urgent_words.words) || typeof body.urgent_words.words === "string") && typeof urgentWordsClean === "function") {
+      await saveSetting(env, "urgent_words", { words: urgentWordsClean(body.urgent_words.words), updated_at: new Date().toISOString() });
+    }
     if (body.mission && Number(body.mission.target_monthly_aud) > 0) {
       const t = Math.round(Number(body.mission.target_monthly_aud));
       await saveSetting(env, "mission", { target_monthly_aud: t, label: "$" + (t >= 1e3 ? Math.round(t / 100) / 10 + "k" : t) + " a month" });

@@ -2144,6 +2144,26 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     draw(!(s && s.deals && s.deals.on === false)); host.append(box);
   };
   queueMicrotask(() => { const B407 = VIEWS.brand; if (B407) VIEWS.brand = async (el) => { await B407(el); if (still('brand', el)) dealsCard(el); }; });
+  // v423 urgent words card start (PREMIUM 4a) Settings › Brand & features › Urgent words: words that mean "now" for
+  // the business; a message the inbox handles with one of them alerts the owner straight away. Owner only.
+  function urgentCardHtml(words) {
+    const n = (words || []).length;
+    return '<span class="wf-eyebrow">URGENT WORDS</span><h3 style="margin:4px 0">' + (n ? 'On: ' + n + ' urgent word' + (n === 1 ? '' : 's') : 'Off: no urgent words yet') + '</h3>' +
+      '<p class="mu sm">Words that mean "drop everything" for your business, like burst pipe, flooded, no power or locked out. When a text, Instagram or Facebook message, email or website chat has one of them, you get a Telegram straight away, any hour, with who it is, what they wrote and their number to ring (by email if Telegram can\u2019t be reached). Once per conversation. Command still answers them as normal.</p>' +
+      '<label class="mu sm" for="v423words">One word or phrase per line (up to 30)</label>' +
+      '<textarea id="v423words" rows="4" style="width:100%;margin:6px 0" placeholder="burst pipe&#10;flooded&#10;no power">' + esc((words || []).join('\\n')) + '</textarea>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm pri" data-urgent-save="1">Save urgent words</button></div>';
+  }
+  // v423 urgent words card end
+  const urgentCard = async (host) => {
+    if (typeof ME !== 'undefined' && ME && ME.role && ME.role !== 'owner') return;
+    let s; try { s = (await team('/settings')).settings; } catch (e) { return; }
+    if (!still('brand', host)) return;
+    const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'v423urgent';
+    const draw = (words) => { box.innerHTML = urgentCardHtml(words); const b = box.querySelector('[data-urgent-save]'); if (b) b.onclick = async () => { const ta = box.querySelector('#v423words'); b.disabled = true; try { await team('/settings', { method: 'POST', body: { urgent_words: { words: String(ta ? ta.value : '').split('\\n') } } }); const fresh = (await team('/settings')).settings; const w = (fresh && fresh.urgent_words && fresh.urgent_words.words) || []; toast(w.length ? 'Urgent words saved' : 'Urgent words cleared', 'ok'); draw(w); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } }; };
+    draw((s && s.urgent_words && Array.isArray(s.urgent_words.words)) ? s.urgent_words.words : []); host.append(box);
+  };
+  queueMicrotask(() => { const B423 = VIEWS.brand; if (B423) VIEWS.brand = async (el) => { await B423(el); if (still('brand', el)) urgentCard(el); }; });
   // v91 Do it for me: ask Command to do something in Command Chrome, and watch it live
   VIEWS.chrome = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
