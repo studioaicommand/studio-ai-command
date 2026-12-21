@@ -800,6 +800,7 @@ function inboxSettings(settings) {
   out.review_flow = v.review_flow === 'command' ? 'command' : 'ghl';
   out.noshow_flow = v.noshow_flow === 'command' ? 'command' : 'ghl';
   out.billing = v.billing === 'off' ? 'off' : 'approve';
+  out.rebook = v.rebook === 'off' ? 'off' : 'on'; // v427 (PREMIUM 5b) rebooking drafts for a client's own missed and cancelled appointments, on by default
   return out;
 }
 function inboxChannel(m) {

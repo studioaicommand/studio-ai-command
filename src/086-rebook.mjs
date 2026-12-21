@@ -90,6 +90,8 @@ async function rebookScan(env, { force = false } = {}) {
   if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
   if (!enabled(env)) return { skipped: "GHL not connected" };
   if (!(await rbPlanOk(env))) return { skipped: "Growth plan" };
+  // v427 (PREMIUM 5b) the owner's switch: Settings › Message replies › Rebook missed appointments (on unless switched off)
+  if (inboxSettings(await getSettings(env).catch(() => ({}))).rebook === "off") return { skipped: "switched off in Settings" };
   const now = await localNow(env);
   if (!force && (now.hour < 8 || now.hour >= 19)) return { skipped: "outside working hours" };
   const tz = now.tz || (await localTz(env));
@@ -159,4 +161,38 @@ async function rebookStillWanted(env, p) {
   let booked = false;
   try { booked = await rbBookedSince(env, p.contact_id, Date.parse(p.missed_at || 0) || 0, Date.parse(p.drafted_at || 0) || 0); } catch { return; }
   if (booked) throw new Error("They've booked again since, so nothing was sent.");
+}
+// v427 (PREMIUM 5b) The month's rebooking texts for the value report (Value, the report on the 1st and its email):
+// how many rebooking texts went (cards made that month and approved, so sent; waiting or turned down don't count)
+// and how many of those people booked again after the missed or cancelled appointment (a live booking that starts
+// after it, or one made since the text was drafted; the newest RB_MONTH_CHECK people are checked). rebooked is null
+// when GoHighLevel couldn't be asked, so the report never says "0 booked again" by mistake. Client Commands on Growth
+// and up only. Reads only: drafts nothing, sends nothing, asks no AI. Throws when the cards can't be read.
+var RB_MONTH_CHECK = 30;
+async function rbBookedAgain(env, contactId, missedAt, draftedAt) {
+  const ap = await req(env, "GET", "/contacts/" + encodeURIComponent(contactId) + "/appointments", null, "2021-04-15");
+  if (!ap || typeof ap !== "object") return null;
+  return (ap.events || ap.appointments || []).some((x) => x && !/cancel|invalid|no.?show/i.test(String(x.appointmentStatus || x.status || "")) && ((Date.parse(x.startTime || 0) || 0) > missedAt || (draftedAt && (Date.parse(x.dateAdded || x.createdAt || 0) || 0) >= draftedAt - 36e5)));
+}
+async function rebookMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  if (!(await rbPlanOk(env))) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.rebook&created_at=gte." + encodeURIComponent(new Date(f).toISOString()) + "&select=id,status,params,created_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("rebooking cards couldn't be read");
+  const t = (a) => Date.parse(a.created_at || 0) || 0;
+  const done = cards.filter((a) => a && a.params && a.params.kind === "rebook" && (a.status === "done" || a.status === "sent") && t(a) >= f && t(a) < e).sort((a, b) => t(b) - t(a));
+  if (!done.length) return { sent: 0, rebooked: 0 };
+  if (typeof enabled === "function" && !enabled(env)) return { sent: done.length, rebooked: null };
+  const people = new Map();
+  for (const a of done) { const cid = String(a.params.contact_id || ""); if (cid && !people.has(cid)) people.set(cid, a); }
+  const check = [...people.values()].slice(0, RB_MONTH_CHECK);
+  const res = await Promise.all(check.map((a) => rbBookedAgain(env, a.params.contact_id, Date.parse(a.params.missed_at || 0) || t(a), t(a)).catch(() => null)));
+  if (res.some((x) => x === null)) return { sent: done.length, rebooked: null };
+  return { sent: done.length, rebooked: res.filter(Boolean).length };
+}
+function rebookMonthLine(rb) {
+  if (!rb || !(rb.sent > 0)) return "";
+  return rb.sent + " rebooking text" + (rb.sent === 1 ? "" : "s") + " sent for missed or cancelled appointments" + (rb.rebooked == null ? "" : ", " + rb.rebooked + " booked again");
 }

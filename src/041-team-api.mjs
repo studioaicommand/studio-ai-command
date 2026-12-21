@@ -359,6 +359,7 @@ async function route2(request, env, url, ctx) {
       const ib = { ...inboxSettings(cur) };
       for (const k of INBOX_MODE_KEYS) if (["off", "approve", "auto"].includes(body.inbox[k])) ib[k] = body.inbox[k];
       if (typeof body.inbox.sms_live === "boolean") ib.sms_live = body.inbox.sms_live;
+      if (["on", "off"].includes(body.inbox.rebook)) ib.rebook = body.inbox.rebook; // v427 (PREMIUM 5b) Rebook missed appointments on/off
       if (typeof body.inbox.review_link === "string") { const rl = body.inbox.review_link.trim(); if (rl && !/^https:\/\/\S{8,300}$/.test(rl)) throw new Error("The review link should start with https://"); ib.review_link = rl; }
       await saveSetting(env, "inbox", ib);
       await audit(env, { actor: "Ty", action: "inbox_updated", summary: "Message replies: " + Object.entries(ib).map(([k, v]) => k + " " + v).join(", ") }).catch(() => {});
