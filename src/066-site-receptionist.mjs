@@ -42,15 +42,25 @@ async function selfWidgetRoute(p, m, body, env, request) {
 globalThis.__sfAppV = () => { try { return APP.v; } catch { return ""; } };
 // v196 The client's own offers and prices. The owner keeps them in Settings › Brand & features › Offers; every answer
 // (inbox, phone receptionist, website receptionist, AI team) uses them through the business brief.
+// v431 (PREMIUM 7a) the usual gap the owner wrote ("6 weeks", "none"), or the suggested one when they left it blank
+function dueGapSave(o) {
+  if (typeof dueParseGap !== "function" || !o) return {};
+  const raw = o.gap_weeks != null ? o.gap_weeks : o.gap;
+  const g = dueParseGap(typeof raw === "string" ? raw.slice(0, 40) : raw);
+  if (g !== null) return { gap_weeks: g };
+  const sug = dueSuggestGap(String(o.name || "").slice(0, 120));
+  return sug ? { gap_weeks: sug, gap_auto: true } : {};
+}
 async function clientOffersRoute(p, m, body, env) {
   if (p !== "/client-offers") return null;
   const i = typeof instGet === "function" ? await instGet(env).catch(() => null) : null;
   if (!i || !i.custom) return json({ ok: false, error: "Offers here are for a client's Command. Studio's offers live in Offers." }, 404);
   const cur = (await secGet(env, "client_offers").catch(() => null)) || { items: [] };
-  if (m === "GET") return json({ ok: true, items: cur.items || [], updated: cur.updated || null });
+  // v431 (PREMIUM 7a) each offer shows its usual gap: the owner's own, the suggested one, or none
+  if (m === "GET") return json({ ok: true, items: (cur.items || []).map((o) => { const g = typeof dueGapOf === "function" ? dueGapOf(o) : { weeks: null, from: null }; return { ...o, gap_weeks: g.weeks === null ? null : g.weeks, gap_from: g.from }; }), updated: cur.updated || null });
   if (m === "POST") {
     const t = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, n);
-    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 60).map((o) => ({ name: t(o && o.name, 120), price: t(o && o.price, 80), who: t(o && o.who, 160), details: t(o && o.details, 600), link: /^https:\/\/\S+$/.test(t(o && o.link, 300)) ? t(o.link, 300) : "" })).filter((o) => o.name);
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 60).map((o) => ({ name: t(o && o.name, 120), price: t(o && o.price, 80), who: t(o && o.who, 160), details: t(o && o.details, 600), link: /^https:\/\/\S+$/.test(t(o && o.link, 300)) ? t(o.link, 300) : "", ...dueGapSave(o) })).filter((o) => o.name);
     await secPut(env, "client_offers", { items, updated: new Date().toISOString() });
     if (typeof INST_BRIEF_CACHE !== "undefined") INST_BRIEF_CACHE = { at: 0, v: "" };
     globalThis.__sfBriefBust = Date.now();
