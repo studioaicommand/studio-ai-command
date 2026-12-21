@@ -13,9 +13,12 @@
 // - v424 (4b) A phone call the phone receptionist took whose summary, or what the caller said on it, has one of them
 //   sends the same alert ("on a phone call", what was said, the word, the number to ring), once per caller (the same
 //   key the call is filed under) for 3 days. The very first quiet sync, which only files old calls, never alerts.
-// - Next: the website receptionist's own chats (4c).
+// - v425 (4c) A chat with the Command's own website receptionist where the visitor writes one of them sends the same
+//   alert ("on your website chat", what they wrote, the word, their number if they've left one), once per chat for 3
+//   days. Only the visitor's own words count, never the receptionist's; a preview chat never alerts. Receptionists Studio
+//   runs for its clients aren't covered (those words belong to each client's own Command).
 var UW_KEY = "urgent_alerts", UW_MAX = 30, UW_QUIET_MS = 3 * 864e5, UW_KEEP = 300;
-var UW_CH_WORD = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email", phone: "a phone call" };
+var UW_CH_WORD = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email", phone: "a phone call", site: "your website chat" };
 function urgentWordsClean(list) {
   const raw = Array.isArray(list) ? list : String(list || "").split(/[\n,;]+/);
   const out = [];
@@ -38,7 +41,7 @@ function urgentMatch(text, words) {
 function urgentText({ who, channel, text, word, phone }) {
   const clean = typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://");
   const said = clean.replace(/\s+/g, " ").trim();
-  return "\u{1F6A8} <b>Urgent: " + esc(who) + " on " + esc(UW_CH_WORD[channel] || channel) + "</b>\n" + (channel === "phone" ? "On the call" : "They wrote") + ": \u201C" + esc(said.slice(0, 400)) + (said.length > 400 ? "\u2026" : "") + "\u201D\n\nUrgent word: " + esc(word) + "\n" + (phone ? "Ring them: " + esc(phone) : "No phone number on their contact; reply in the conversation.") + (channel === "phone" ? "\n\nThe call is filed in Phone calls as normal. You won't get this again for this caller for 3 days." : "\n\nCommand is still answering them as normal. You won't get this again for this conversation for 3 days.");
+  return "\u{1F6A8} <b>Urgent: " + esc(who) + " on " + esc(UW_CH_WORD[channel] || channel) + "</b>\n" + (channel === "phone" ? "On the call" : "They wrote") + ": \u201C" + esc(said.slice(0, 400)) + (said.length > 400 ? "\u2026" : "") + "\u201D\n\nUrgent word: " + esc(word) + "\n" + (phone ? "Ring them: " + esc(phone) : channel === "site" ? "No phone number yet. If they leave one, it comes to you as a website enquiry." : "No phone number on their contact; reply in the conversation.") + (channel === "phone" ? "\n\nThe call is filed in Phone calls as normal. You won't get this again for this caller for 3 days." : channel === "site" ? "\n\nYour website receptionist is still answering them as normal. You won't get this again for this chat for 3 days." : "\n\nCommand is still answering them as normal. You won't get this again for this conversation for 3 days.");
 }
 async function urgentInbox(env, { settings, channel, contactId, conversationId, text, msgId }) {
   const words = urgentWordsFor(settings);
@@ -62,6 +65,19 @@ async function urgentCall(env, { settings, log, c, who }) {
   const word = urgentMatch(summary, words) || urgentMatch(caller, words);
   if (!word) return null;
   return urgentSend(env, { settings, key: "phone:" + String(log.contactId || log.fromNumber || log.id), channel: "phone", contact: c || null, who, phone: (c && c.phone) || log.fromNumber || "", text: summary || caller, word, msgId: "call:" + log.id });
+}
+// v425 (4c) the Command's own website receptionist (agent_clients mode "self"): the visitor's newest message is checked;
+// who they are and their number come from the details they've left in the chat (none yet: "A website visitor").
+async function urgentSiteChat(env, { c, session, text, lead, preview }) {
+  if (!c || c.mode !== "self" || preview || !session) return null;
+  const settings = await getSettings(env).catch(() => null);
+  const words = urgentWordsFor(settings);
+  if (!words.length) return null;
+  const word = urgentMatch(text, words);
+  if (!word) return null;
+  const nm = String((lead && lead.name) || "").replace(/\s+/g, " ").trim();
+  const who = (nm && typeof leadDefang === "function" ? leadDefang(nm) : nm).slice(0, 80) || "A website visitor";
+  return urgentSend(env, { settings, key: "w:" + String(c.id || "none").slice(0, 60) + ":" + String(session).slice(0, 40), channel: "site", who, phone: (lead && lead.phone) || "", text, word, msgId: "wchat:" + String(session).slice(0, 40) });
 }
 async function urgentSend(env, { settings, key, channel, contactId, contact, who, phone, text, word, msgId }) {
   const cur = await secGetStrict(env, UW_KEY);

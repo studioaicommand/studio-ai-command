@@ -273,6 +273,7 @@ async function chat(request, env, url, c, ctx) {
     }); // v404 ...also those from the day before
     // v295 (red team R23) one alert per chat: a later message in the same chat with the same name and contact details
     // doesn't text and email the owner again (the first alert already named them).
+    const lead425 = out.lead || conv?.lead || null;
     const leadKey = (l) => [l?.name, String(l?.phone || "").replace(/[^\d+]/g, ""), String(l?.email || "").toLowerCase()].join("|");
     if (out.lead && conv?.lead_at && conv?.lead && leadKey(conv.lead) === leadKey(out.lead)) out.lead = null;
     if (out.lead) {
@@ -289,6 +290,9 @@ async function chat(request, env, url, c, ctx) {
         });
       }
     }
+    // v425 (PREMIUM 4c) the Command's own website receptionist: a visitor who writes one of the owner's urgent words
+    // alerts the owner straight away (once per chat); the chat carries on as normal
+    if (typeof urgentSiteChat === "function") await urgentSiteChat(env, { c, session, text: last, lead: lead425, preview: preview2 }).then((u) => { if (u && u.error) console.error("urgent words:", u.error); }).catch((e) => console.error("urgent words:", String((e && e.message) || e).slice(0, 150)));
   })();
   ctx?.waitUntil ? ctx.waitUntil(work) : await work;
   return json2({ ok: true, reply: out.reply, lead: !!out.lead });
