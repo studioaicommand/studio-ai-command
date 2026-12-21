@@ -150,6 +150,7 @@ async function route2(request, env, url, ctx) {
   // v266 win back past customers (client Commands): results, and a scan on demand
   if (seg[0] === "rebook" && p === "/rebook/scan" && m === "POST" && typeof rebookScan === "function") return json(await rebookScan(env, { force: true })); // v426 (PREMIUM 5a)
   if (seg[0] === "spot" && p === "/spot/scan" && m === "POST" && typeof spotScan === "function") return json(await spotScan(env, { force: true })); // v429 (PREMIUM 6b1) one approval card per picked person
+  if (seg[0] === "due" && p === "/due/scan" && m === "POST" && typeof dueScan === "function") return json(await dueScan(env, { force: true })); // v432 (PREMIUM 7b1) the weekly nudge cards, now
   if (seg[0] === "due" && p === "/due" && m === "GET" && typeof dueList === "function") return json(await dueList(env)); // v431 (PREMIUM 7a) customers due for their next visit (reads only)
   if (seg[0] === "spot" && p === "/spot" && m === "GET" && typeof spotOpenings === "function") return json(await spotOpenings(env)); // v428 (PREMIUM 6a) freed spots and who to offer them to (reads only)
   if (seg[0] === "winback") { if (p === "/winback" && m === "GET") return json(await wbSummary(env)); if (p === "/winback/scan" && m === "POST") return json(await wbScan(env, { force: true })); return json({ error: "Not found" }, 404); }

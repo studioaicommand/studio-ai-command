@@ -358,6 +358,7 @@ async function teamJobList(e, event) {
     ["Arena", async () => (key && (await localNow(e)).hour === 2 && !bg102.held ? leanState(e).catch(() => ({})).then((ls) => arenaRun(e, { n: ls.lean ? 6 : 10 })) : CRON_NOT_DUE), { ms: 300000 }],
     ["No-show rebooker", ai(() => noShowWatch(e))],
     ["Rebook missed appointments", inst.custom && typeof rebookScan === "function" ? () => rebookScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v426 (PREMIUM 5a) a client's own no-shows and cancellations
+    ["Due for next visit", inst.custom && typeof dueScan === "function" ? () => dueScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v432 (PREMIUM 7b1) weekly nudge cards, Monday from 10am
     ["Fill freed spots", inst.custom && typeof spotScan === "function" ? () => spotScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v429 (PREMIUM 6b1) a client's own cancellations in the next 72 hours
     ["Prospect hunts", out(ai(() => continueHunts(e, 2))), { ms: 360000 }],
     ["No-website finder", out(ai(() => noSiteStep(e))), { ms: 240000 }],

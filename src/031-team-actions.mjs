@@ -83,6 +83,7 @@ async function execute(env, type, p) {
       }
       if (p.send_type === "Email") { const hold = await prospectMailHold(env, { contactId: p.contact_id }); if (hold) throw new Error("Not sent: " + hold); }
       if (p.kind === "rebook" && typeof rebookStillWanted === "function") await rebookStillWanted(env, p); // v426 (PREMIUM 5a) not if they've booked since
+      if (p.kind === "due" && typeof dueStillWanted === "function") await dueStillWanted(env, p); // v432 (PREMIUM 7b1) not if they've booked since
       if (p.kind === "spot" && typeof spotStillOpen === "function") await spotStillOpen(env, p); // v429 (PREMIUM 6b1) only while the spot is still free
       await clStillWanted(env, p, clChannel(p.send_type), { customer: true }); // v315 R26b
       if (p.send_type === "Email") { const r287 = await sendEmail(env, p.contact_id, p.subject || "Following up from Studio Flow & Systems", brandedEmail({ body: String(p.message).slice(0, 4000), origin: env.STUDIO_PUBLIC_ORIGIN, closing: "", kind: "followup" })); await prospectMailSent(env, { contactId: p.contact_id }); return r287; } // v287 R20 a follow-up email counts toward one email a day

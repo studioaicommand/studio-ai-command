@@ -140,7 +140,79 @@ async function dueList(env) {
     if (due.length >= DUE_LIST_MAX) continue;
     const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ") || String(ct.contactName || ct.name || "A customer");
     const weeks = Math.floor((T - c.st) / (7 * DAY));
-    due.push({ contact_id: c.cid, name: name.slice(0, 80), offer: String(c.offer.name).slice(0, 120), gap_weeks: c.offer.gap.weeks, gap_from: c.offer.gap.from, last_visit: rbWhen(new Date(c.st).toISOString(), tz, false), weeks_since: weeks, channel, why: "last came " + weeks + " week" + (weeks === 1 ? "" : "s") + " ago for " + String(c.offer.name).slice(0, 60) + " (usually every " + c.offer.gap.weeks + " week" + (c.offer.gap.weeks === 1 ? "" : "s") + "), nothing booked since" });
+    due.push({ contact_id: c.cid, name: name.slice(0, 80), first: String(ct.firstName || "").slice(0, 40), last_at: new Date(c.st).toISOString(), offer: String(c.offer.name).slice(0, 120), gap_weeks: c.offer.gap.weeks, gap_from: c.offer.gap.from, last_visit: rbWhen(new Date(c.st).toISOString(), tz, false), weeks_since: weeks, channel, why: "last came " + weeks + " week" + (weeks === 1 ? "" : "s") + " ago for " + String(c.offer.name).slice(0, 60) + " (usually every " + c.offer.gap.weeks + " week" + (c.offer.gap.weeks === 1 ? "" : "s") + "), nothing booked since" });
   }
   return { ok: true, tz, week_of: rbWhen(new Date(T).toISOString(), tz, false), offers: offerList, due, total, more: cand.length > reads };
+}
+
+// v432 (PREMIUM 7b1) The weekly batch. Once a week (Monday from 10am on the client's own clock) the top of the due list
+// (most overdue first, up to DUE_BATCH people) each get ONE approval card: a friendly "due for your next visit" nudge
+// in the owner's name, under DUE_WORDS words, with the client's booking link when there is one (a text, or an email
+// when texts are off or there's no mobile), asked on the owner's Telegram. Each person is remembered (due_visits),
+// so the due list leaves them out until they visit again; a person with a nudge card still waiting never gets a
+// second one. Never on autopilot, never in Approve all. On approval nothing is sent if they've booked since (or the
+// calendar can't be asked). If the due list or the waiting cards can't be read, no cards are made and it tries again
+// next hour. 7b2 counts "came back when due" in the value report.
+var DUE_BATCH = 10, DUE_WORDS = 45;
+async function dueSave(env, s) {
+  const cut = Date.now() - 400 * 864e5;
+  for (const [k, v] of Object.entries(s.people)) if (Date.parse(v) < cut) delete s.people[k];
+  await upsert(env, "team_settings", [{ key: DUE_KEY, value: s, updated_at: new Date().toISOString() }], "key");
+}
+const dueCount = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
+// The nudge: under DUE_WORDS words, in the owner's name. Shorter versions when the long one runs over.
+function dueMessage({ first, owner, biz, offer, weeks, link }) {
+  const hi = "Hi " + (first || "there") + ",";
+  const me = owner ? " it's " + owner + " from " + biz + "." : " it's " + biz + ".";
+  const ago = weeks >= 2 ? "about " + weeks + " weeks" : "a little while";
+  const make = (withMe, withOffer, withThought) => hi + (withMe ? me : "") + " It's been " + ago + " since your last " + (withOffer && offer ? offer : "visit") + (withThought ? ", so I thought I'd check in." : ".") + " Would you like to book your next one? " + (link ? "You can pick a time here: " + link + " or just reply and I'll find one for you." : "Just reply and I'll find a time that suits.");
+  for (const v of [[true, true, true], [true, true, false], [true, false, false], [false, true, false], [false, false, false]]) { const m = make(...v); if (dueCount(m) < DUE_WORDS) return m; }
+  return make(false, false, false).split(/\s+/).slice(0, DUE_WORDS - 1).join(" ");
+}
+async function dueScan(env, { force = false } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
+  if (!enabled(env)) return { skipped: "GHL not connected" };
+  if (!(await duePlanOk(env))) return { skipped: "Growth plan" };
+  const now = await localNow(env);
+  let s;
+  try { s = await dueState(env); } catch (err) { return { error: "couldn't read who was nudged before (" + String(err && err.message || err).slice(0, 100) + "); tried again next hour" }; }
+  const week = String(now.date || "").slice(0, 10);
+  if (!force && (now.dow !== 1 || now.hour < 10 || s.last_scan_week === week)) return { skipped: "not time yet" };
+  const L = await dueList(env).catch((err) => ({ error: String(err && err.message || err).slice(0, 140) }));
+  if (L.error) return { error: "couldn't make the due list (" + String(L.error).slice(0, 160) + "); no nudges made, tried again next hour" };
+  if (!L.ok) return L;
+  let waiting;
+  try { waiting = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.due&status=eq.pending&select=id,params&limit=500"); } catch (err) { waiting = null; }
+  if (!Array.isArray(waiting)) return { error: "couldn't check the nudges still waiting for you; no nudges made, tried again next hour" };
+  const busy = new Set(waiting.map((a) => String((a.params || {}).contact_id || "")));
+  const settings = await getSettings(env).catch(() => ({}));
+  const owner = String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "").trim();
+  const biz = String(inst.business_name || "us").trim();
+  const link = /^https:\/\//.test(String(inst.booking_link || "")) ? String(inst.booking_link).slice(0, 300) : "";
+  const out = { ok: true, due: L.total || 0, queued: 0 };
+  for (const d of L.due) {
+    if (out.queued >= DUE_BATCH) break;
+    if (busy.has(d.contact_id)) continue;
+    const first = d.first || String(d.name || "").split(" ")[0] || "";
+    const message = dueMessage({ first, owner, biz, offer: d.offer, weeks: d.weeks_since, link });
+    const subject = ("Time for your next visit, " + (first || "there")).slice(0, 120);
+    const drafted = new Date().toISOString();
+    const reason = (d.name + " " + d.why + ". " + (d.channel === "sms" ? "A text" : "An email") + " in your name" + (link ? " with your booking link" : "") + " asks if they'd like to book their next one.\n\nNothing is sent until you approve it, and nothing goes if they book before then.").slice(0, 600);
+    const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Due back: " + d.name + " (" + d.offer + ", " + d.weeks_since + " weeks)").slice(0, 200), reason, params: { kind: "due", source: "due_visits", contact_id: d.contact_id, contact_name: d.name, offer: d.offer, gap_weeks: d.gap_weeks, last_visit_at: d.last_at, drafted_at: drafted, channel: d.channel, send_type: INBOX_CHANNELS[d.channel].send, subject, message }, status: "pending" }]).catch(() => []);
+    if (!row) continue;
+    s.people[d.contact_id] = drafted; busy.add(d.contact_id); out.queued++;
+    const sent = await askTy(env, row, { settings }).catch(() => null);
+    if (typeof inboxRemember === "function") await inboxRemember(env, row, sent).catch(() => {});
+  }
+  if (!force) s.last_scan_week = week;
+  try { await dueSave(env, s); } catch (err) { return { ...out, error: "the nudges were made but couldn't be remembered (" + String(err && err.message || err).slice(0, 100) + ")" }; }
+  return out;
+}
+// Approving a nudge: only if they haven't booked since their last visit (or since it was drafted).
+async function dueStillWanted(env, p) {
+  if (!p || p.kind !== "due" || !p.contact_id) return;
+  let booked;
+  try { booked = await rbBookedSince(env, p.contact_id, Date.parse(p.last_visit_at || 0) || 0, Date.parse(p.drafted_at || 0) || 0); } catch { throw new Error("Couldn't check your calendar just now, so nothing was sent. Try again in a minute."); }
+  if (booked) throw new Error("They've booked since, so nothing was sent.");
 }
