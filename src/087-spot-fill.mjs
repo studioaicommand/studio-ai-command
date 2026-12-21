@@ -129,3 +129,94 @@ async function spotOpenings(env) {
   out.spots.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return out;
 }
+// v429 (PREMIUM 6b1) Offer the freed spot: one approval card per picked person. Every hour from 8am to 8pm on the
+// client's own clock (and POST /team/spot/scan), each open spot from spotOpenings gets ONE card per picked person: a
+// short text (email when texts aren't switched on or there's no mobile) in the owner's name that names the time and
+// asks them to reply if they'd like it. A spot gets its cards once (remembered, and the cards themselves are checked);
+// a person is offered one spot at a time and remembered in spot_fill people (6a leaves them out for 7 days).
+// Nothing is sent by itself: never on autopilot, never in Approve all; on approval nothing goes if the time is no
+// longer free on that calendar, has passed, or they're booked into it. 6b2 books the first yes.
+var SPOT_WORDS = 45, SPOT_MAX_RUN = 10;
+async function spotSave(env, s) {
+  s.spots = s.spots && typeof s.spots === "object" ? s.spots : {};
+  for (const [k, v] of Object.entries(s.people)) if (Date.now() - Date.parse(v) > 30 * 864e5) delete s.people[k];
+  for (const [k, v] of Object.entries(s.spots)) if (Date.now() - Date.parse(v) > 14 * 864e5) delete s.spots[k];
+  await upsert(env, "team_settings", [{ key: SPOT_KEY, value: s, updated_at: new Date().toISOString() }], "key");
+}
+const spotCount = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
+function spotMessage({ first, owner, biz, svc, when }) {
+  const hi = "Hi " + (first || "there") + ",";
+  const me = owner ? " it's " + owner + " from " + biz + "." : " it's " + biz + ".";
+  const make = (withMe, withSvc) => hi + (withMe ? me : "") + " A spot just opened " + (withSvc && svc ? "in " + svc + " " : "") + "on " + when + ". Would you like it? Just reply yes and I'll book you in.";
+  for (const [a, b] of [[true, true], [true, false], [false, true], [false, false]]) { const m = make(a, b); if (spotCount(m) < SPOT_WORDS) return m; }
+  return make(false, false).split(/\s+/).slice(0, SPOT_WORDS - 1).join(" ");
+}
+async function spotScan(env, { force = false } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
+  if (!enabled(env)) return { skipped: "GHL not connected" };
+  if (!(await spotPlanOk(env))) return { skipped: "Growth plan" };
+  const now = await localNow(env).catch(() => ({ hour: 12 }));
+  if (!force && (now.hour < 8 || now.hour >= 20)) return { skipped: "outside working hours" };
+  const o = await spotOpenings(env);
+  if (!o || !o.ok) return o || { error: "couldn't read the open spots" };
+  const tz = o.tz;
+  let s;
+  try { s = await spotState(env); } catch (err) { return { error: "couldn't read who was offered a spot (" + String(err && err.message || err).slice(0, 120) + "); tried again next hour" }; }
+  s.spots = s.spots && typeof s.spots === "object" ? s.spots : {};
+  const settings = await getSettings(env).catch(() => ({}));
+  const cfg = inboxSettings(settings);
+  const smsOk = !!(cfg.sms_live && cfg.sms !== "off");
+  const owner = String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "").trim();
+  const biz = String(inst.business_name || "us").trim();
+  const out = { ok: true, spots: o.spots.length, queued: 0, skipped: {} };
+  const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; };
+  const usedNow = new Set();
+  for (const sp of o.spots) {
+    if (out.queued >= SPOT_MAX_RUN) break;
+    if (s.spots[sp.event_id]) { skip("already offered"); continue; }
+    let dupe;
+    try { dupe = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.spot&params->>event_id=eq." + encodeURIComponent(sp.event_id) + "&select=id&limit=1"); } catch { continue; }
+    if (!Array.isArray(dupe)) continue;
+    if (dupe.length) { s.spots[sp.event_id] = new Date().toISOString(); skip("already offered"); continue; }
+    if (!sp.people.length) { skip("nobody to offer it to"); continue; }
+    const svc = /^(calendar|bookings?|appointments?)$/i.test(String(sp.calendar || "").trim()) ? "" : String(sp.calendar || "").trim().slice(0, 40);
+    let made = 0;
+    for (const pk of sp.people) {
+      if (out.queued >= SPOT_MAX_RUN) break;
+      if (usedNow.has(pk.contact_id)) { skip("offered another spot"); continue; }
+      let ct = null; try { ct = (await getContact(env, pk.contact_id))?.contact || null; } catch { continue; }
+      if (!ct) { skip("no contact"); continue; }
+      const canSms = ct.phone && smsOk && wbCanContact(ct, "sms"), canEmail = ct.email && wbCanContact(ct, "email");
+      const channel = canSms ? "sms" : canEmail ? "email" : null;
+      if (!channel) { skip("can't be contacted"); continue; }
+      const first = String(ct.firstName || String(pk.name || "").split(" ")[0] || "").slice(0, 40);
+      const message = spotMessage({ first, owner, biz, svc, when: sp.when });
+      const subject = ("A spot just opened, " + (first || "there")).slice(0, 120);
+      const reason = ("A spot opened " + (svc ? "in " + svc + " " : "") + "on " + sp.when + " (" + tzPlace(tz) + " time) after a cancellation, and the time is free on your calendar again. " + pk.name + " " + pk.why + ". You may get up to " + sp.people.length + " of these for this spot, one per person.\n\nNothing is sent until you approve it.").slice(0, 600);
+      const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Offer " + pk.name + " the spot " + sp.when).slice(0, 200), reason, params: { kind: "spot", source: "spot_fill", event_id: sp.event_id, calendar_id: sp.calendar_id, start: sp.start, when: sp.when, why: pk.why, contact_id: pk.contact_id, contact_name: pk.name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, drafted_at: new Date().toISOString() }, status: "pending" }]).catch(() => []);
+      if (!row) continue;
+      usedNow.add(pk.contact_id); s.people[pk.contact_id] = new Date().toISOString(); out.queued++; made++;
+      const sent = await askTy(env, row, { settings }).catch(() => null);
+      if (typeof inboxRemember === "function") await inboxRemember(env, row, sent).catch(() => {});
+    }
+    if (made) s.spots[sp.event_id] = new Date().toISOString();
+  }
+  await spotSave(env, s).catch(() => {});
+  return out;
+}
+// Approving a spot card: only while the time is still free on that calendar, hasn't passed, and they aren't booked
+// into it. When the calendar can't be asked, nothing is sent (a spot that's gone would be a broken promise).
+async function spotStillOpen(env, p) {
+  if (!p || p.kind !== "spot") return;
+  const st = Date.parse(p.start || 0) || 0;
+  if (!st || st < Date.now() + 30 * 6e4) throw new Error("That spot's time has passed (or starts in under 30 minutes), so nothing was sent.");
+  let free, evs;
+  try {
+    const tz = (await localNow(env).catch(() => ({}))).tz || (await localTz(env));
+    free = await spotFree(env, p.calendar_id, st - 36e5, st + 36e5, tz);
+    evs = ((await listEvents(env, st - 6e4, st + 6e4, p.calendar_id)) || {}).events || [];
+  } catch { throw new Error("Couldn't check the spot is still free on your calendar, so nothing was sent. Try again in a minute."); }
+  if (!free.has(st)) throw new Error("That spot has been taken since, so nothing was sent.");
+  if (evs.some((e) => spotLive(e) && spotStart(e) === st && String(e.contactId || "") === String(p.contact_id))) throw new Error("They're already booked into that time, so nothing was sent.");
+}
