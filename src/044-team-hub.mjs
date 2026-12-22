@@ -324,6 +324,7 @@ async function teamJobList(e, event) {
     ["Billing desk", k(() => billingDesk(e))],
     ["Monthly invoices", k(() => moneyMonthly(e))],
     ["Review desk", k(() => reviewDesk(e))],
+    ["How did we go", inst.custom && typeof reviewFirstTick === "function" ? () => reviewFirstTick(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v444 (PREMIUM 11a) the review link after 2 days with no answer
     ["Win-back", k(() => wbHourly(e))],
     ["Upgrade numbers", () => (typeof upgLapsedTick === "function" ? upgLapsedTick(e) : CRON_NOT_DUE)], // v376 (SHOULD 57c)
     ["Phone calls", () => phoneSync(e)],
@@ -806,6 +807,7 @@ function inboxSettings(settings) {
   out.quotes = v.quotes === 'on' ? 'on' : 'off'; // v439 (PREMIUM 9a) quote follow-ups, off until the owner picks the "quote sent" stage
   out.quote_pipeline = /^[A-Za-z0-9_-]{2,64}$/.test(String(v.quote_pipeline || '')) ? String(v.quote_pipeline) : '';
   out.quote_stage = /^[A-Za-z0-9_-]{2,64}$/.test(String(v.quote_stage || '')) ? String(v.quote_stage) : '';
+  out.review_first = v.review_first === 'off' ? 'off' : 'on'; // v444 (PREMIUM 11a) ask how it went (1 to 5) before the review link, on by default
   out.rebook = v.rebook === 'off' ? 'off' : 'on'; // v427 (PREMIUM 5b) rebooking drafts for a client's own missed and cancelled appointments, on by default
   return out;
 }
@@ -1213,6 +1215,9 @@ async function inboxHandle(env, body) {
   if (typeof spotReply === 'function') { const sr = await spotReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (sr && sr.error) console.error('spot reply:', sr.error); else if (sr && sr.handled && !sr.keep_drafting) return { spot: sr }; }
   // v440 (PREMIUM 9b1) an answer to a quote check-in that went: a yes gets a "mark it won" card, a question an alert, straight away; no more check-ins; the usual reply draft still follows
   if (typeof quoteReply === 'function') { const qr = await quoteReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (qr && qr.error) console.error('quote reply:', qr.error); }
+  // v444 (PREMIUM 11a) an answer to "how did we go?": a short one gets the thank-you with the review link, a longer one the usual draft with the link added
+  let rf444 = null;
+  if (typeof reviewFirstReply === 'function') { rf444 = await reviewFirstReply(env, { contactId, text, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (rf444 && rf444.error) { console.error('review first:', rf444.error); rf444 = null; } else if (rf444 && rf444.handled) return { review_first: rf444 }; }
 
   // Never handle the same message twice; cap volume.
   // v245 (48) fail closed: if the database can't say whether this message was already answered (or today's count),
@@ -1250,6 +1255,7 @@ async function inboxHandle(env, body) {
   if (draft.intent === 'hot') await addTags(env, contactId, ['hot-lead']).catch(() => {});
 
   if (draft.handoff || !draft.reply) {
+    if (rf444 && rf444.append) await reviewFirstDrafted(env, { contactId, settings, text, msgId, handoff: true }).catch((e) => console.error('review first:', String(e && e.message || e).slice(0, 150)));
     if (!/complain|refund|billing|invoice|contract|legal|client|project|account|upset|angry|phone|call|urgent|personally|AI not connected|could not write/i.test(draft.reason || '')) { const lc = await inboxLeadCheck(env, name, history, leadText, false); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, label, text, lc.why); }
     const open92 = await select(env, 'team_actions', 'type=eq.ghl_reply&status=eq.pending&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id,params&limit=5');
     if (open92.some((a) => a.params && a.params.handoff)) return { skipped: 'already waiting on Ty' };
@@ -1259,8 +1265,10 @@ async function inboxHandle(env, body) {
     return { handoff: true };
   }
 
+  if (rf444 && rf444.append && !String(draft.reply).includes(rf444.append.split('\n').pop())) draft.reply = String(draft.reply).trimEnd() + '\n\n' + rf444.append; // v444 the review link, once
   const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ((draft.intent === 'hot' ? '\u{1F525} Hot lead: reply to ' : 'Reply to ') + name + ' on ' + label + (voice94 ? ' (as you)' : '')).slice(0, 200), reason: ('They wrote: "' + text.slice(0, 400) + '"').slice(0, 500), params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply, message_id: msgId, inbound: text.slice(0, 1000), ...(seen442 ? { photo: seen442, ...(ph442.url ? { photo_url: ph442.url } : {}) } : {}), ...(channel === 'email' ? { subject: String(inbound.subject || (inbound.meta && inbound.meta.email && inbound.meta.email.subject) || payloadMsg.subject || body.subject || '').slice(0, 150) } : {}), ...(voice94 ? { voice: 'ty' } : {}), ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]);
   if (!row) return { error: 'could not save' };
+  if (rf444 && rf444.append) await reviewFirstDrafted(env, { contactId, settings, text, msgId }).catch(() => null);
   // v443 (PREMIUM 10b) what the photo showed goes on the customer's GoHighLevel contact as one dated line
   if (seen442 && typeof photoNoteSave === 'function') await photoNoteSave(env, contactId, seen442).then((pn) => { if (pn && pn.skipped && /couldn't|unreadable/.test(pn.skipped)) console.error('photo note:', pn.skipped); }).catch(() => {});
   if (mode === 'auto' && env.BRAIN_QA !== 'off') {
@@ -1988,6 +1996,8 @@ async function revRescueList(env, d) {
 async function inboxReview(env, contactId, settings) {
   const cfg = inboxSettings(settings);
   if (cfg.reviews === 'off') return { skipped: 'reviews off' };
+  // v444 (PREMIUM 11a) on a client copy the first message is "how did we go, 1 to 5?"; the review link follows their answer
+  if (typeof reviewFirstAsk === 'function') { const rf = await reviewFirstAsk(env, contactId, settings); if (rf) return rf; }
   if (cfg.review_flow !== 'command') {
     await addTags(env, contactId, [REVIEW_TAG]);
     await audit(env, { actor: 'Command', action: 'review_asked', target_type: 'contact', target_id: contactId, summary: 'Tagged ' + REVIEW_TAG + ' so the GHL review workflow sends the branded ask' }).catch(() => {});
