@@ -1192,7 +1192,9 @@ async function inboxHandle(env, body) {
   let mode = modes[channel];
   if (channel === 'email' && !((settings.inbox || {}).email)) { const ci186 = typeof instGet === 'function' ? await instGet(env).catch(() => null) : null; mode = ci186 && ci186.custom ? 'approve' : 'off'; }
   if (mode === 'off' && channel !== 'email') return { skipped: 'channel off' };
-  const text = inboxTxt(inbound.body || payloadMsg.body, 1500);
+  let text = inboxTxt(inbound.body || payloadMsg.body, 1500);
+  // v442 (PREMIUM 10a) on a client Command a photo sent with no words is still a message: it's read below and answered
+  if (!text && typeof photoLinks === 'function' && photoLinks(inbound, payloadMsg, body).length && (await instGet(env).catch(() => null))?.custom) text = '(sent a photo)';
   if (!text) return { skipped: 'empty' };
   if (inboxIsOptOut(text)) return inboxOptOut(env, contactId, text, channel);
   if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
@@ -1233,27 +1235,31 @@ async function inboxHandle(env, body) {
   const history = msgs.slice(-12).map((m) => ({ role: m.direction === 'inbound' ? 'user' : 'assistant', content: inboxTxt(m.body, 800) })).filter((m) => m.content);
   if (!history.length || history[history.length - 1].role !== 'user') history.push({ role: 'user', content: text });
 
-  if (inboxIsMedia(inbound, text)) { const lc = await inboxLeadCheck(env, name, history, text, true); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, INBOX_CHANNELS[channel].label, text, lc.why); }
+  // v442 (PREMIUM 10a) a photo the customer sent (never a shared reel or post) is looked at once; what it shows goes into the lead check and the draft
+  const ph442 = typeof inboxPhotoSee === 'function' ? await inboxPhotoSee(env, { inbound, payloadMsg, body, text }) : null;
+  const seen442 = ph442 && ph442.seen ? ph442.seen : '', photo442 = seen442 ? { seen: seen442, n: ph442.photos || 1 } : null;
+  const leadText = seen442 ? text + '\n' + photoNote(seen442, photo442.n) : text;
+  if (inboxIsMedia(inbound, text)) { const lc = await inboxLeadCheck(env, name, history, leadText, true); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, INBOX_CHANNELS[channel].label, text, lc.why); }
   { const ob = [...msgs].reverse().find((m) => m.direction === 'outbound' && m.body);
     if (ob && VIDEO_OFFER.test(inboxTxt(ob.body, 1500))) await videoCoach(env, { contactId, business: [contact.companyName, name].filter(Boolean).join(' / '), channel: INBOX_CHANNELS[channel].label, ourMessage: inboxTxt(ob.body, 1500), theirReply: text, convo: msgs.slice(-12).map((m) => (m.direction === 'inbound' ? 'Them: ' : 'Ty: ') + inboxTxt(m.body, 400)), key: 'ghl|' + msgId }).catch(() => null); }
   const voice94 = (await inboxVoice(env, contactId).catch(() => false)) || (!(await instGet(env).catch(() => null))?.custom && inboxTyStarted(channel, msgs, contact));
-  const draft = await inboxWrite(env, channel, contact, history, '', { voice: voice94 });
+  const draft = await inboxWrite(env, channel, contact, history, '', { voice: voice94, ...(photo442 ? { photo: photo442 } : {}) });
   const label = INBOX_CHANNELS[channel].label;
   // v434 (PREMIUM 8a) lasting things the customer said about themselves go in their one "Command notes" contact note
   if (typeof custNotesSave === 'function' && Array.isArray(draft.facts) && draft.facts.length) await custNotesSave(env, contactId, draft.facts, channel).then((n) => { if (n && n.skipped && /couldn't/.test(n.skipped)) console.error('customer notes:', n.skipped); }).catch(() => {});
   if (draft.intent === 'hot') await addTags(env, contactId, ['hot-lead']).catch(() => {});
 
   if (draft.handoff || !draft.reply) {
-    if (!/complain|refund|billing|invoice|contract|legal|client|project|account|upset|angry|phone|call|urgent|personally|AI not connected|could not write/i.test(draft.reason || '')) { const lc = await inboxLeadCheck(env, name, history, text, false); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, label, text, lc.why); }
+    if (!/complain|refund|billing|invoice|contract|legal|client|project|account|upset|angry|phone|call|urgent|personally|AI not connected|could not write/i.test(draft.reason || '')) { const lc = await inboxLeadCheck(env, name, history, leadText, false); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, label, text, lc.why); }
     const open92 = await select(env, 'team_actions', 'type=eq.ghl_reply&status=eq.pending&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id,params&limit=5');
     if (open92.some((a) => a.params && a.params.handoff)) return { skipped: 'already waiting on Ty' };
     await addNote(env, contactId, 'Command flagged this ' + label + ' message for ' + (await inboxNoteOwner(env)) + ': ' + (draft.reason || 'needs a person') + '\n\nThey wrote: ' + text).catch(() => {});
     await addTags(env, contactId, ['needs-ty']).catch(() => {});
-    await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ('Needs you: ' + name + ' on ' + label).slice(0, 200), reason: ('Handed to you: ' + (draft.reason || 'needs a person') + '. They wrote: "' + text.slice(0, 300) + '"').slice(0, 420) + '\n\nReply to this message with what to tell them, or "send: your exact words".', params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply || '', message_id: msgId, inbound: text.slice(0, 1000), handoff: true, ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]).then(async ([row]) => row && inboxRemember(env, row, await askTy(env, row, { settings }))).catch(() => {});
+    await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ('Needs you: ' + name + ' on ' + label).slice(0, 200), reason: ('Handed to you: ' + (draft.reason || 'needs a person') + '. They wrote: "' + text.slice(0, 300) + '"').slice(0, 420) + '\n\nReply to this message with what to tell them, or "send: your exact words".', params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply || '', message_id: msgId, inbound: text.slice(0, 1000), handoff: true, ...(seen442 ? { photo: seen442 } : {}), ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]).then(async ([row]) => row && inboxRemember(env, row, await askTy(env, row, { settings }))).catch(() => {});
     return { handoff: true };
   }
 
-  const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ((draft.intent === 'hot' ? '\u{1F525} Hot lead: reply to ' : 'Reply to ') + name + ' on ' + label + (voice94 ? ' (as you)' : '')).slice(0, 200), reason: ('They wrote: "' + text.slice(0, 400) + '"').slice(0, 500), params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply, message_id: msgId, inbound: text.slice(0, 1000), ...(channel === 'email' ? { subject: String(inbound.subject || (inbound.meta && inbound.meta.email && inbound.meta.email.subject) || payloadMsg.subject || body.subject || '').slice(0, 150) } : {}), ...(voice94 ? { voice: 'ty' } : {}), ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]);
+  const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ((draft.intent === 'hot' ? '\u{1F525} Hot lead: reply to ' : 'Reply to ') + name + ' on ' + label + (voice94 ? ' (as you)' : '')).slice(0, 200), reason: ('They wrote: "' + text.slice(0, 400) + '"').slice(0, 500), params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply, message_id: msgId, inbound: text.slice(0, 1000), ...(seen442 ? { photo: seen442 } : {}), ...(channel === 'email' ? { subject: String(inbound.subject || (inbound.meta && inbound.meta.email && inbound.meta.email.subject) || payloadMsg.subject || body.subject || '').slice(0, 150) } : {}), ...(voice94 ? { voice: 'ty' } : {}), ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]);
   if (!row) return { error: 'could not save' };
   if (mode === 'auto' && env.BRAIN_QA !== 'off') {
     const qaRow = await qaAttach(env, row).catch(() => row);
@@ -1516,7 +1522,7 @@ async function inboxWrite(env, channel, contact, history, direction = '', opts =
   const system = base + (facts189 ? '\n\nTHE BUSINESS (the only facts you may use; never invent prices, dates or offers):\n' + String(facts189).slice(0, 6000) : '') + '\n\nTHIS CHANNEL OVERRIDES THE WEBSITE RULES ABOVE: you are answering a ' + label + ' message sent to ' + (cl189 ? ci156.business_name : 'Studio Flow & Systems') + (contact.firstName ? ' from ' + contact.firstName : '') + '. You have no tools, buttons or cards here: ignore every instruction above about find_times, prepare_booking, prepare_enquiry, suggest_next_step, buttons and links being rendered. ' + book156 + ' Plain text only, no markdown, no bullet points.\n' + inboxStyleFor(ci156) + inboxVoiceRules(cl189 && !(opts && opts.voice) ? { ...(opts || {}), biz: ci156.business_name, owner: owner189 } : opts) + (await voiceText(env).catch(() => '')) + 'Sign off with nothing.\n' +
     'HAND TO ' + (cl189 ? owner189.toUpperCase() + ' (THE OWNER)' : 'TY') + ' (handoff true, reply empty) when: they ask for ' + owner189 + ' personally or a phone call now; it is a complaint, refund, billing, contract or legal matter; it is an existing ' + (cl189 ? 'customer asking about their own booking, payment or account details you can\'t see' : 'client asking about their own project or account') + '; they are upset; it is personal or not about the business; or you are not sure what they mean after one question.\n' +
     'Answer ONLY with JSON on one line: {"reply": "<message to send, or empty>", "handoff": true|false, "reason": "<short reason when handing off>"}' + (await brainInboxExtras(env, contact).catch(() => '')) + (typeof MSG_LABEL_ASK === 'string' ? MSG_LABEL_ASK : '') + (cl189 && typeof CUST_NOTES_ASK === 'string' ? CUST_NOTES_ASK : '') + notes436 + (ci156 && ci156.custom ? '' : inboxPriceBook(cat)) +
-    (direction ? '\n\n' + (cl189 ? owner189.toUpperCase() + ' (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow that direction' : 'TY (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow his direction') + ' exactly, in the same plain style; do not hand off: ' + String(direction).slice(0, 800) : '') + (opts && opts.task ? '\n\nTHIS MESSAGE: ' + String(opts.task).slice(0, 800) : '');
+    (direction ? '\n\n' + (cl189 ? owner189.toUpperCase() + ' (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow that direction' : 'TY (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow his direction') + ' exactly, in the same plain style; do not hand off: ' + String(direction).slice(0, 800) : '') + (opts && opts.task ? '\n\nTHIS MESSAGE: ' + String(opts.task).slice(0, 800) : '') + (cl189 && opts && opts.photo && typeof photoPrompt === 'function' ? photoPrompt(opts.photo.seen, opts.photo.n) : '');
   const messages = history.map((h) => ({ role: h.role, content: h.content }));
   while (messages.length && messages[0].role !== 'user') messages.shift();
   let raw = '';
@@ -1586,7 +1592,7 @@ async function inboxTelegramReply(env, m) {
   if (VOICE_OFF.test(text)) { await inboxVoiceSet(env, p.contact_id, false).catch(() => {}); await tg(env, 'sendMessage', { chat_id: chat, text: 'OK, back to the assistant for ' + name + '.' }).catch(() => {}); }
   else if (VOICE_ON.test(text) && p.contact_id) { await inboxVoiceSet(env, p.contact_id, true, name).catch(() => {}); voice = true; await tg(env, 'sendMessage', { chat_id: chat, text: '\u{1F464} Got it. I\'ll write to ' + name + ' as you for the rest of this conversation, until they book a call (or 7 days). Every message still comes to you first. Say "back to the assistant" to stop.' }).catch(() => {}); }
   else voice = await inboxVoice(env, p.contact_id).catch(() => false);
-  const draft = await inboxWrite(env, p.channel || 'sms', { id: p.contact_id, firstName: String(p.contact_name || '').split(' ')[0] }, history, text, { voice }).catch(() => ({ reply: '' }));
+  const draft = await inboxWrite(env, p.channel || 'sms', { id: p.contact_id, firstName: String(p.contact_name || '').split(' ')[0] }, history, text, { voice, ...(p.photo ? { photo: { seen: String(p.photo).slice(0, 320), n: 1 } } : {}) }).catch(() => ({ reply: '' }));
   if (!draft.reply) {
     await tg(env, 'sendMessage', { chat_id: chat, text: 'I couldn\'t write that one. Reply to the card with "send: your exact words" and I\'ll send it as is.' }).catch(() => {});
     return { handled: true };
