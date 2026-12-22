@@ -15,7 +15,16 @@
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
-// 11b will add the owner alert and the make-it-right draft for a low score.
+// - v445 (11b1) A low answer, a score of 1 to 3 ("2, the wait was long"), or unhappy words with no score at all
+//   ("pretty disappointed", "the staff were rude"; a 4 or 5 is never low, "not bad" isn't unhappy), reaches the owner
+//   straight away: ONE urgent alert (Telegram any hour, emailed to the alert address when Telegram can't be reached)
+//   with who, the score, what they wrote (links made harmless) and the number to ring, and ONE make-it-right message
+//   in the owner's name as an approval card (sorry it wasn't what they hoped, thanks for telling us, open to a quick
+//   chat; no offer, no link, never about reviews). That card is never sent on its own, not even with review requests
+//   on Auto-send, and never goes through Approve all or Autopilot. The answer is handled there: no other reply is
+//   drafted for it. The review link still goes ONCE, exactly as for everyone (no gating). Once per person: a second
+//   message never alerts again, an earlier make-it-right card in the last 30 days stops a second (if those cards can't
+//   be read, none is drafted and the alert says so), and an alert that couldn't reach the owner is tried again hourly.
 var RF_KEY = "review_first";
 var RF_WAIT_DAYS = 2, RF_ANSWER_DAYS = 14, RF_MAX_RUN = 10;
 const rfOn = (cfg) => !cfg || cfg.review_first !== "off";
@@ -61,6 +70,62 @@ function rfShortAnswer(text) {
   const t = String(text || "").trim();
   if (!t || /\?/.test(t)) return false;
   return t.split(/\s+/).length <= 8;
+}
+// v445 (11b1) the score in their answer (the first 1 to 5 on its own: "2, the wait was long", "4/5", "5!"; never part of
+// 10, 30, 2pm or 3:30), and whether the answer is a low one: 1 to 3, or unhappy words when there's no score
+function rfScore(text) {
+  const m = String(text || "").match(/(?:^|[^\d.:\/])([1-5])(?:\s*(?:\/|out of)\s*5)?(?![\d.:,]\d|\d|\s*(?:am|pm|hours?|hrs?|mins?|minutes?|days?|weeks?)\b)/i);
+  return m ? +m[1] : null;
+}
+var RF_UNHAPPY = /\b(disappoint(?:ed|ing)|unhappy|not (?:happy|great|good|impressed|satisfied)|terrible|awful|horrible|rude|worst|appalling|unacceptable|poor|upset|angry|furious|complain(?:t|ed)?|never again|waste of|let down|ruined)\b|(?<!not )\bbad\b/i;
+function rfLow(text) {
+  const t = String(text || "").trim();
+  if (!t) return null;
+  const score = rfScore(t);
+  if (score) return score <= 3 ? { score } : null;
+  return RF_UNHAPPY.test(t) ? { score: null } : null;
+}
+function rfMakeRightMessage({ channel, first, owner, biz }) {
+  if (channel === "email") return { subject: "I'm sorry" + (first ? ", " + first : ""), message: "Hi " + (first || "there") + ",\n\nThank you for telling us how it went. I'm so sorry it wasn't what you hoped. Would you be open to a quick chat so I can make it right? Just reply here, or let me know a good time to call." + (owner ? "\n\n" + owner : "") };
+  const from = biz ? (owner ? " it's " + owner + " from " + biz + "." : " it's " + biz + ".") : "";
+  return { subject: "", message: "Hi " + (first || "there") + "," + from + " I'm so sorry it wasn't what you hoped, and thank you for telling me. Would you be open to a quick chat so I can make it right?" };
+}
+function rfLowText({ name, score, text, phone, card, why }) {
+  const clean = (typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://")).replace(/\s+/g, " ").trim();
+  return "\u26A0\uFE0F <b>" + esc2(name) + (score ? " scored their visit " + score + " out of 5" : " wasn't happy with their visit") + "</b>\nThey wrote: \u201C" + esc2(clean.slice(0, 400)) + (clean.length > 400 ? "\u2026" : "") + "\u201D\n\n" +
+    (card ? "I've drafted a private message to make it right. It's the next card: nothing is sent until you approve it." : "I couldn't draft a private message this time (" + esc2(why || "unknown") + ").") +
+    "\n" + (phone ? "Ring them: " + esc2(phone) : "No phone number on their contact.") + "\n\nTheir Google review link still goes once, like everyone's. You won't get this alert again for them.";
+}
+async function rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score }) {
+  const me = s.people[cid] || (s.people[cid] = {});
+  const low = me.low || (me.low = { at: new Date().toISOString(), score: score || null, text: String(text || "").slice(0, 500), ...(msgId ? { msg: msgId } : {}) });
+  if (low.alerted) return { skipped: "the owner was already told" };
+  let ct = null;
+  try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
+  const name = ct ? rfName(ct) : "A customer", first = rfFirst(ct);
+  const phone = String((ct && ct.phone) || "").replace(/[^\d+ ]/g, "").slice(0, 20);
+  let row = null, why = "";
+  if (low.card) row = { id: low.card };
+  else if (low.none) why = low.none;
+  else {
+    const prior = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.make_it_right&params->>contact_id=eq." + encodeURIComponent(cid) + "&select=id,status,created_at&limit=10").catch(() => null);
+    const channel = rfChannel(ct, cfg);
+    if (!Array.isArray(prior)) why = "couldn't check for an earlier one, so none was drafted";
+    else if (prior.some((a) => Date.now() - (Date.parse(a.created_at || "") || 0) < 30 * 864e5)) { why = "one was already drafted for them this month"; low.none = why; }
+    else if (!ct) why = "couldn't read their contact";
+    else if (!channel) { why = "they can't be messaged by text or email"; low.none = why; }
+    else {
+      const { owner, biz } = rfWho(inst);
+      const { subject, message } = rfMakeRightMessage({ channel, first, owner, biz });
+      const reason = (name + " answered how did we go" + (score ? " with a " + score + " out of 5" : "") + ": \"" + String(text || "").slice(0, 200) + "\". A private message to say sorry and offer a quick chat. It's never sent on its own, even with review requests on Auto-send: nothing goes until you approve it.").slice(0, 600);
+      [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Make it right with " + name + (score ? " (scored " + score + " of 5)" : " (unhappy with their visit)")).slice(0, 200), reason, params: { kind: "make_it_right", source: "review_first", score: score || null, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, inbound: String(text || "").slice(0, 1000), ...(msgId ? { message_id: msgId } : {}) }, status: "pending" }]).catch(() => []);
+      if (row) low.card = row.id; else why = "it couldn't be saved";
+    }
+  }
+  const r = await notify(env, rfLowText({ name, score: low.score, text: low.text || text, phone, card: !!row, why }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
+  if (r && r.sent) low.alerted = new Date().toISOString();
+  if (row && row.params && !low.asked) { low.asked = true; await inboxRemember(env, row, await askTy(env, row, { urgent: true, settings }).catch(() => null)).catch(() => {}); }
+  return { alerted: !!(r && r.sent), card: low.card || null, ...(why ? { none: why } : {}) };
 }
 async function rfAskCards(env, cid) {
   const rows = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review&params->>contact_id=eq." + encodeURIComponent(cid) + "&select=id,status,params,created_at,decided_at&limit=20");
@@ -149,11 +214,19 @@ async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
   const s = await rfState(env).catch(() => null);
   if (!s) return { error: "couldn't read who was asked" };
   const me = s.people[cid] || {};
+  if (me.low && msgId && me.low.msg === msgId) return { handled: true, skipped: "duplicate" };
   if (me.linked) return msgId && me.msg === msgId ? { handled: true, skipped: "duplicate" } : null;
+  if (me.low) return null; // v445 their next message after a low answer is answered as usual
   s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString() };
   const short = rfShortAnswer(text);
   let out;
-  if (short || cfg.review_flow !== "command") {
+  const low = rfLow(text);
+  if (low) {
+    // v445 (11b1) a low answer: the owner is told straight away with a make-it-right card; the link still goes once
+    const m = await rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score: low.score }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) }));
+    const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
+    out = m.alerted || m.card || !r.error ? { handled: true, low: m, link: r } : { error: r.error };
+  } else if (short || cfg.review_flow !== "command") {
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
     if (r.duplicate) return { handled: true, skipped: "duplicate" };
     out = r.error ? { error: r.error } : { handled: short, link: r };
@@ -192,6 +265,8 @@ async function reviewFirstTick(env, { force = false } = {}) {
   for (const a of mine) {
     if (out.due >= RF_MAX_RUN) break;
     const cid = String(a.params.contact_id), me = s.people[cid] || {};
+    // v445 (11b1) a low answer whose alert couldn't reach the owner is tried again (for 2 days)
+    if (me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
     if (me.linked) continue;
     const sent = Date.parse(a.decided_at || a.created_at || "") || 0;
     const ans = Date.parse(me.answered || "") || 0;
