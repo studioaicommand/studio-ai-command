@@ -2540,6 +2540,20 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       + sub + ' Each check-in waits for your approval on Telegram.</p></section>';
   }
   // v441 value quotes end
+  // v446 value fixed start
+  // (PREMIUM 11b2) Fixed it, on Value under the quotes won: the month's low "how did we go?" answers and how many got a
+  // make-it-right message. Nothing when there were none.
+  function v446fixed(d) {
+    if (d && d.fixed_it_error) return '<section class="wf-glass v446fixed" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">FIXED IT</span><p class="mu sm" data-v446-fixed>Couldn\u2019t read this month\u2019s make-it-right messages just now. Try again in a minute.</p></section>';
+    const fx = d && d.fixed_it;
+    if (!fx || !(Number(fx.sent) > 0 || Number(fx.low) > 0)) return '';
+    const n = Number(fx.sent) || 0, low = fx.low == null ? null : Number(fx.low);
+    const head = n + ' make-it-right message' + (n === 1 ? '' : 's') + ' sent';
+    const sub = low == null ? 'Each one after a low score.' : esc('After ' + low + ' low score' + (low === 1 ? '' : 's') + ' this month.');
+    return '<section class="wf-glass v446fixed" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">FIXED IT</span><h3 data-v446-line style="margin:4px 0">' + esc(head) + '</h3><p class="mu sm" data-v446-fixed>'
+      + sub + ' Each message waits for your approval on Telegram.</p></section>';
+  }
+  // v446 value fixed end
   VIEWS.value = async (el, last) => {
     v142css();
     let d; try { d = await team('/value' + (last ? '?month=last' : '')); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
@@ -2561,6 +2575,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       + v427rebook(d)
       + v433due(d)
       + v441quotes(d)
+      + v446fixed(d)
       + '<div class="v142-row"><section class="wf-glass" style="flex:999 1 420px;padding:20px 22px"><h3 style="margin:0 0 10px">What Command did</h3>' + (rows ? '<table class="v149-t"><thead><tr><th>Work</th><th class="n">Count</th><th class="n">Time saved</th><th class="n">Value</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<p class="mu sm">Nothing finished yet this month. It fills in as Command books, answers and follows up for you.</p>') + '</section>'
       + '<section class="wf-glass" style="flex:1 1 320px;padding:20px 22px"><h3 style="margin:0 0 10px">Biggest wins</h3>' + (ev || '<p class="mu sm">None yet.</p>') + '</section></div>'
       + (own ? '<section class="wf-glass" style="padding:20px 22px;margin-top:14px"><h3 style="margin:0 0 6px">How we count</h3><p class="mu sm" style="margin:0 0 12px">Each booking Command makes (in chat, by text, email or the Phone AI) counts at what one ' + esc(S.booking_unit) + ' is worth to you. Everything else counts as time your team would have spent: about 6 minutes a reply, 4 a follow-up or review request, 2 for admin, and each call\u2019s length plus 3 minutes. Change the values to match your business.</p>'

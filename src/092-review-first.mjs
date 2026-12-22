@@ -278,3 +278,33 @@ async function reviewFirstTick(env, { force = false } = {}) {
   await rfSave(env, s);
   return out;
 }
+// v446 (PREMIUM 11b2) "Fixed it" for the value report (Value, the report on the 1st and its email).
+// low: how many people answered "how did we go?" low that month (1 to 3, or unhappy words; from the review_first
+// record; null when it can't be read). sent: how many make-it-right messages after a low score the owner approved
+// (so sent) that month, each person once; waiting or turned-down cards don't count. Client Commands, every plan.
+// Reads only: sends nothing, asks no AI. Throws when the make-it-right cards can't be read (the report then waits).
+async function makeRightMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const back = new Date(Math.max(0, f - 60 * 864e5)).toISOString();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.make_it_right&created_at=gte." + encodeURIComponent(back) + "&select=id,status,params,created_at,decided_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("make-it-right cards couldn't be read");
+  const sent = new Set();
+  for (const a of cards) {
+    if (!a || !a.params || a.params.kind !== "make_it_right" || a.params.source !== "review_first") continue;
+    if (a.status !== "done" && a.status !== "sent") continue;
+    const t = Date.parse(a.decided_at || a.created_at || "") || 0;
+    if (t >= f && t < e) sent.add(String(a.params.contact_id || a.id));
+  }
+  let low = null;
+  const s = await rfState(env).catch(() => null);
+  if (s) low = Object.values(s.people).filter((p) => { const t = Date.parse((p && p.low && p.low.at) || "") || 0; return t >= f && t < e; }).length;
+  return { sent: sent.size, low };
+}
+function makeRightLine(d) {
+  if (!d || !(d.sent > 0 || d.low > 0)) return "";
+  const m = d.sent + " make-it-right message" + (d.sent === 1 ? "" : "s") + " sent";
+  if (d.low == null) return m + " after a low score";
+  return d.low + " low score" + (d.low === 1 ? "" : "s") + ", " + m;
+}
