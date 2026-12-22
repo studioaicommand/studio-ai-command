@@ -152,6 +152,9 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "spot" && p === "/spot/scan" && m === "POST" && typeof spotScan === "function") return json(await spotScan(env, { force: true })); // v429 (PREMIUM 6b1) one approval card per picked person
   if (seg[0] === "due" && p === "/due/scan" && m === "POST" && typeof dueScan === "function") return json(await dueScan(env, { force: true })); // v432 (PREMIUM 7b1) the weekly nudge cards, now
   if (seg[0] === "contact-notes" && typeof custNotesRoute === "function") { const rn = await custNotesRoute(p, m, body, env, request); if (rn) return rn; } // v437 (PREMIUM 8b2) a customer's Command notes, shown and edited on their card
+  if (seg[0] === "quotes" && p === "/quotes/scan" && m === "POST" && typeof quoteScan === "function") return json(await quoteScan(env, { force: true })); // v439 (PREMIUM 9a) the quote follow-up cards, now
+  if (seg[0] === "quotes" && p === "/quotes/stages" && m === "GET" && typeof qfStages === "function") return json(await qfStages(env)); // v439 pipelines and stages for the Settings picker
+  if (seg[0] === "quotes" && p === "/quotes" && m === "GET" && typeof qfList === "function") return json(await qfList(env)); // v439 quotes sitting quiet in the chosen stage (reads only)
   if (seg[0] === "due" && p === "/due" && m === "GET" && typeof dueList === "function") return json(await dueList(env)); // v431 (PREMIUM 7a) customers due for their next visit (reads only)
   if (seg[0] === "spot" && p === "/spot" && m === "GET" && typeof spotOpenings === "function") return json(await spotOpenings(env)); // v428 (PREMIUM 6a) freed spots and who to offer them to (reads only)
   if (seg[0] === "winback") { if (p === "/winback" && m === "GET") return json(await wbSummary(env)); if (p === "/winback/scan" && m === "POST") return json(await wbScan(env, { force: true })); return json({ error: "Not found" }, 404); }
@@ -365,6 +368,9 @@ async function route2(request, env, url, ctx) {
       for (const k of INBOX_MODE_KEYS) if (["off", "approve", "auto"].includes(body.inbox[k])) ib[k] = body.inbox[k];
       if (typeof body.inbox.sms_live === "boolean") ib.sms_live = body.inbox.sms_live;
       if (["on", "off"].includes(body.inbox.rebook)) ib.rebook = body.inbox.rebook; // v427 (PREMIUM 5b) Rebook missed appointments on/off
+      if (["on", "off"].includes(body.inbox.quotes)) ib.quotes = body.inbox.quotes; // v439 (PREMIUM 9a) Quote follow-ups on/off, plus the stage that means "quote sent"
+      if (typeof body.inbox.quote_stage === "string") { const qs = typeof qfParseStage === "function" ? qfParseStage(body.inbox.quote_stage) : {}; if (body.inbox.quote_stage.trim() && !qs.stage_id) throw new Error("Pick the pipeline stage that means a quote was sent."); ib.quote_pipeline = qs.pipeline_id || ""; ib.quote_stage = qs.stage_id || ""; }
+      if (ib.quotes === "on" && !ib.quote_stage) throw new Error("Pick the pipeline stage that means a quote was sent, then switch quote follow-ups on.");
       if (typeof body.inbox.review_link === "string") { const rl = body.inbox.review_link.trim(); if (rl && !/^https:\/\/\S{8,300}$/.test(rl)) throw new Error("The review link should start with https://"); ib.review_link = rl; }
       await saveSetting(env, "inbox", ib);
       await audit(env, { actor: "Ty", action: "inbox_updated", summary: "Message replies: " + Object.entries(ib).map(([k, v]) => k + " " + v).join(", ") }).catch(() => {});
