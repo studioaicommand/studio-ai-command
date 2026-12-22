@@ -746,6 +746,8 @@ async function phoneSave(env, log, { quiet = false } = {}) {
     content: `Phone AI call with ${who}${biz ? " (" + biz + ")" : ""}, ${Math.round(mins * 10) / 10} min.${booked ? " Booked an appointment." : ""}${transferred ? " Transferred to the team." : ""}${texted ? " Sent a text." : ""}\n\nSummary: ${summary || "(none)"}\n\nTranscript:\n${transcript.slice(0, 2e4)}`,
     metadata: { kind: "voice_ai", call_id: log.id, from: log.fromNumber || null, duration_sec: secs, booked, transferred, texted, urgent, cost_aud: cost, who, business: biz, summary: summary.slice(0, 1200), actions: acts.map((a) => a.actionType + (a.actionName ? ": " + a.actionName : "")).slice(0, 12), label: lab415.label || null, ...(lab415.skip ? { label_skip: lab415.skip } : {}) }
   });
+  // v434 (PREMIUM 8a) what the caller said about themselves goes in their one "Command notes" contact note
+  if (log.contactId && lab415.facts && typeof custNotesSave === "function") await custNotesSave(env, log.contactId, lab415.facts, "call").then((n) => { if (n && n.skipped && /couldn't/.test(n.skipped)) console.error("customer notes:", n.skipped); }).catch(() => {});
   await insert(env, "team_usage", [{ department: "phone_ai", source: "voice_ai", model: "ghl-voice-ai", calls: 1, cost_aud: cost }]).catch(() => {});
   if (log.contactId) await addTags(env, log.contactId, ["phone-ai-call", ...(booked ? ["booked-by-phone-ai"] : [])]).catch(() => {});
   if (!quiet) {

@@ -1224,6 +1224,8 @@ async function inboxHandle(env, body) {
   const voice94 = (await inboxVoice(env, contactId).catch(() => false)) || (!(await instGet(env).catch(() => null))?.custom && inboxTyStarted(channel, msgs, contact));
   const draft = await inboxWrite(env, channel, contact, history, '', { voice: voice94 });
   const label = INBOX_CHANNELS[channel].label;
+  // v434 (PREMIUM 8a) lasting things the customer said about themselves go in their one "Command notes" contact note
+  if (typeof custNotesSave === 'function' && Array.isArray(draft.facts) && draft.facts.length) await custNotesSave(env, contactId, draft.facts, channel).then((n) => { if (n && n.skipped && /couldn't/.test(n.skipped)) console.error('customer notes:', n.skipped); }).catch(() => {});
   if (draft.intent === 'hot') await addTags(env, contactId, ['hot-lead']).catch(() => {});
 
   if (draft.handoff || !draft.reply) {
@@ -1496,7 +1498,7 @@ async function inboxWrite(env, channel, contact, history, direction = '', opts =
   const owner189 = cl189 ? (ci156.owner_first || ci156.owner_name || 'the owner') : 'Ty';
   const system = base + (facts189 ? '\n\nTHE BUSINESS (the only facts you may use; never invent prices, dates or offers):\n' + String(facts189).slice(0, 6000) : '') + '\n\nTHIS CHANNEL OVERRIDES THE WEBSITE RULES ABOVE: you are answering a ' + label + ' message sent to ' + (cl189 ? ci156.business_name : 'Studio Flow & Systems') + (contact.firstName ? ' from ' + contact.firstName : '') + '. You have no tools, buttons or cards here: ignore every instruction above about find_times, prepare_booking, prepare_enquiry, suggest_next_step, buttons and links being rendered. ' + book156 + ' Plain text only, no markdown, no bullet points.\n' + inboxStyleFor(ci156) + inboxVoiceRules(cl189 && !(opts && opts.voice) ? { ...(opts || {}), biz: ci156.business_name, owner: owner189 } : opts) + (await voiceText(env).catch(() => '')) + 'Sign off with nothing.\n' +
     'HAND TO ' + (cl189 ? owner189.toUpperCase() + ' (THE OWNER)' : 'TY') + ' (handoff true, reply empty) when: they ask for ' + owner189 + ' personally or a phone call now; it is a complaint, refund, billing, contract or legal matter; it is an existing ' + (cl189 ? 'customer asking about their own booking, payment or account details you can\'t see' : 'client asking about their own project or account') + '; they are upset; it is personal or not about the business; or you are not sure what they mean after one question.\n' +
-    'Answer ONLY with JSON on one line: {"reply": "<message to send, or empty>", "handoff": true|false, "reason": "<short reason when handing off>"}' + (await brainInboxExtras(env, contact).catch(() => '')) + (typeof MSG_LABEL_ASK === 'string' ? MSG_LABEL_ASK : '') + (ci156 && ci156.custom ? '' : inboxPriceBook(cat)) +
+    'Answer ONLY with JSON on one line: {"reply": "<message to send, or empty>", "handoff": true|false, "reason": "<short reason when handing off>"}' + (await brainInboxExtras(env, contact).catch(() => '')) + (typeof MSG_LABEL_ASK === 'string' ? MSG_LABEL_ASK : '') + (cl189 && typeof CUST_NOTES_ASK === 'string' ? CUST_NOTES_ASK : '') + (ci156 && ci156.custom ? '' : inboxPriceBook(cat)) +
     (direction ? '\n\n' + (cl189 ? owner189.toUpperCase() + ' (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow that direction' : 'TY (THE OWNER) HAS TOLD YOU WHAT TO SAY IN THIS REPLY. Follow his direction') + ' exactly, in the same plain style; do not hand off: ' + String(direction).slice(0, 800) : '') + (opts && opts.task ? '\n\nTHIS MESSAGE: ' + String(opts.task).slice(0, 800) : '');
   const messages = history.map((h) => ({ role: h.role, content: h.content }));
   while (messages.length && messages[0].role !== 'user') messages.shift();
@@ -1537,7 +1539,9 @@ function inboxParse(raw, channel) {
   const intent = ['hot', 'warm', 'cold', 'client'].includes(o.intent) ? o.intent : (String(m && m[0] || '').match(/"intent"\s*:\s*"(hot|warm|cold|client)"/) || [])[1] || '';
   // v419 (PREMIUM 3c1) the conversation's label, sent back with the same draft
   const label = o.label && typeof o.label === 'object' ? o.label : (typeof msgLabelRaw === 'function' ? msgLabelRaw(m && m[0]) : null);
-  return { reply: o.handoff ? '' : reply, handoff: !!o.handoff || !reply, reason: String(o.reason || '').slice(0, 200), intent, ...(label ? { label } : {}) };
+  // v434 (PREMIUM 8a) what the customer said about themselves, for their Command notes
+  const facts = Array.isArray(o.facts) ? o.facts : (typeof custNotesRaw === 'function' ? custNotesRaw(m && m[0]) : null);
+  return { reply: o.handoff ? '' : reply, handoff: !!o.handoff || !reply, reason: String(o.reason || '').slice(0, 200), intent, ...(label ? { label } : {}), ...(facts && facts.length ? { facts: facts.slice(0, 8) } : {}) };
 }
 
 async function inboxRemember(env, row, sent) {

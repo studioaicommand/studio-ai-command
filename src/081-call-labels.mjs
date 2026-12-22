@@ -39,9 +39,9 @@ async function callLabelGate(env) {
   return "";
 }
 // The one AI ask (metered by the fetch wrapper as job call_labels: the function name starts with callLabel)
-async function callLabelAsk(env, text) {
+async function callLabelAsk(env, text, facts = false) {
   const model = env.CALL_LABEL_MODEL || (typeof WSD_FAST === "function" ? WSD_FAST(env) : "claude-haiku-5-5");
-  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model, max_tokens: 200, system: CALL_LABEL_SYSTEM, tools: [CALL_LABEL_TOOL], tool_choice: { type: "tool", name: "label_call" }, messages: [{ role: "user", content: text }] }) });
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model, max_tokens: facts ? 300 : 200, system: CALL_LABEL_SYSTEM + (facts && typeof CUST_NOTES_CALL === "string" ? CUST_NOTES_CALL : ""), tools: [facts ? { ...CALL_LABEL_TOOL, input_schema: { ...CALL_LABEL_TOOL.input_schema, properties: { ...CALL_LABEL_TOOL.input_schema.properties, facts: { type: "array", items: { type: "string" }, maxItems: 4 } } } } : CALL_LABEL_TOOL], tool_choice: { type: "tool", name: "label_call" }, messages: [{ role: "user", content: text }] }) });
   if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("AI " + r.status + (AI_CAP_RE.test(t) ? " (out of credit)" : "")); }
   const d = await r.json();
   const call = (d.content || []).find((c) => c && c.type === "tool_use" && c.name === "label_call");
@@ -58,9 +58,12 @@ async function callLabelFor(env, { summary, transcript, booked, transferred, off
     if (!Array.isArray(names)) names = ((await secGet(env, "client_offers").catch(() => null)) || {}).items || [];
     names = names.map((o) => callLabelService(typeof o === "string" ? o : o && (o.name || o.title))).filter(Boolean).slice(0, 15);
     const text = (names.length ? "The business's offers: " + names.join("; ") + "\n\n" : "") + "What happened: " + (booked ? "the receptionist booked them in." : "they were not booked in.") + (transferred ? " The call was put through to the team." : "") + "\n\nCall summary: " + (said.slice(0, 1200) || "(none)") + (tail ? "\n\nEnd of what was said:\n" + tail.slice(-2500) : "");
-    const x = await callLabelAsk(env, text);
+    // v434 (PREMIUM 8a) on a client Command the same ask also brings back what the caller said about themselves
+    const wantFacts = typeof custNotesOn === "function" && (await custNotesOn(env).catch(() => false));
+    const x = await callLabelAsk(env, text, wantFacts);
     const label = callLabelClean(x, !!booked);
-    return label ? { label: { ...label, at: new Date().toISOString() } } : { skip: "no label from the AI" };
+    const facts = wantFacts && x && Array.isArray(x.facts) && x.facts.length ? x.facts.slice(0, 8) : null;
+    return label ? { label: { ...label, at: new Date().toISOString() }, ...(facts ? { facts } : {}) } : { skip: "no label from the AI", ...(facts ? { facts } : {}) };
   } catch (e) {
     return { skip: String((e && e.message) || e).slice(0, 80) };
   }
