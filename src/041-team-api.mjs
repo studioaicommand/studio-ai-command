@@ -151,6 +151,7 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "rebook" && p === "/rebook/scan" && m === "POST" && typeof rebookScan === "function") return json(await rebookScan(env, { force: true })); // v426 (PREMIUM 5a)
   if (seg[0] === "spot" && p === "/spot/scan" && m === "POST" && typeof spotScan === "function") return json(await spotScan(env, { force: true })); // v429 (PREMIUM 6b1) one approval card per picked person
   if (seg[0] === "due" && p === "/due/scan" && m === "POST" && typeof dueScan === "function") return json(await dueScan(env, { force: true })); // v432 (PREMIUM 7b1) the weekly nudge cards, now
+  if (seg[0] === "photo" && typeof photoRoute === "function") { const rp = await photoRoute(p, m, env, request); if (rp) return rp; } // v443 (PREMIUM 10b) the photo on a reply card, for its small picture
   if (seg[0] === "contact-notes" && typeof custNotesRoute === "function") { const rn = await custNotesRoute(p, m, body, env, request); if (rn) return rn; } // v437 (PREMIUM 8b2) a customer's Command notes, shown and edited on their card
   if (seg[0] === "quotes" && p === "/quotes/scan" && m === "POST" && typeof quoteScan === "function") return json(await quoteScan(env, { force: true })); // v439 (PREMIUM 9a) the quote follow-up cards, now
   if (seg[0] === "quotes" && p === "/quotes/stages" && m === "GET" && typeof qfStages === "function") return json(await qfStages(env)); // v439 pipelines and stages for the Settings picker

@@ -3486,6 +3486,54 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   const A437 = VIEWS.approvals;
   if (A437) VIEWS.approvals = async (el) => { await A437(el); if (!still('approvals', el) || !v437on(ME, el)) return; return v437cards(el); };
   // v437 command notes end
+  // v443 card photos start
+  // (PREMIUM 10b) On a client Command a reply card for a customer who sent a photo shows what Command saw in it, with a
+  // small picture of the photo, in Today > Waiting for you, so the owner sees what the AI saw before approving. The
+  // picture comes from this Command (GET /team/photo/<card id>) as data, never from another address. A support
+  // session, an embedded view, Studio's own Command and the decided list don't show it. Nothing is sent, no AI is asked.
+  const V443_MAX = 6;
+  function v443box(item) {
+    let box = item.querySelector('[data-v443]');
+    if (!box) {
+      box = document.createElement('div'); box.dataset.v443 = '1'; box.className = 'v443photo';
+      box.style.cssText = 'margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08);display:flex;gap:12px;align-items:flex-start';
+      const acts = item.querySelector('.acts');
+      if (acts && acts.parentNode === item) item.insertBefore(box, acts); else item.appendChild(box);
+    }
+    return box;
+  }
+  async function v443one(item, a, pic) {
+    const seen = String((a.params && a.params.photo) || '').slice(0, 320);
+    if (!seen || !item.isConnected) return;
+    const box = v443box(item);
+    box.innerHTML = '<div data-v443-pic style="flex:none;width:72px;height:72px;border-radius:10px;background:rgba(127,127,127,.15);overflow:hidden;display:' + (pic ? 'block' : 'none') + '"></div><div style="min-width:0"><span class="wf-eyebrow">PHOTO THEY SENT</span><p class="sm" style="margin:4px 0 0">' + esc(seen) + '</p><p class="mu xs" style="margin:4px 0 0">What Command saw in it. The reply above was written with this in mind.</p></div>';
+    if (!pic) return;
+    let d; try { d = await team('/photo/' + encodeURIComponent(a.id)); } catch { d = null; }
+    const slot = box.querySelector('[data-v443-pic]');
+    if (!slot) return;
+    if (!d || d.ok === false || !['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(String(d.type || '')) || !/^[A-Za-z0-9+/=]+$/.test(String(d.data || ''))) { slot.style.display = 'none'; return; }
+    const img = document.createElement('img');
+    img.alt = 'The photo they sent'; img.src = 'data:' + d.type + ';base64,' + d.data;
+    img.style.cssText = 'width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block';
+    img.onclick = () => { const big = slot.style.width === '220px'; slot.style.width = big ? '72px' : '220px'; slot.style.height = big ? '72px' : '220px'; img.style.objectFit = big ? 'cover' : 'contain'; };
+    slot.appendChild(img);
+  }
+  async function v443cards(el) {
+    if (apprHistory) return;
+    let L; try { L = await D.pending(); } catch { return; }
+    let pics = 0; const jobs = [];
+    for (const item of el.querySelectorAll('#aList [data-id]')) {
+      const a = (L || []).find((x) => x && x.id === item.dataset.id);
+      if (!a || a.type !== 'ghl_reply' || !a.params || typeof a.params.photo !== 'string' || !a.params.photo) continue;
+      const pic = !!a.params.photo_url && pics < V443_MAX;
+      if (pic) pics++;
+      jobs.push(v443one(item, a, pic));
+    }
+    return Promise.all(jobs);
+  }
+  const A443 = VIEWS.approvals;
+  if (A443) VIEWS.approvals = async (el) => { await A443(el); if (!still('approvals', el) || !v437on(ME, el)) return; return v443cards(el); };
+  // v443 card photos end
   })();
   VIEWS.systems = async (el) => {
     el.innerHTML = '<div class="grid"><section class="card c12"><div class="row sp"><div><h3>Head of Systems</h3><p class="mu sm">Finds what\\'s failing or underperforming, checks leak-report accuracy, and writes change proposals. It never changes live systems: approved proposals go to your developer to build.</p></div><div class="row"><button class="btn pri" id="yTalk">' + ic("send") + 'Talk to Head of Systems</button><button class="btn" data-run="systems_review">' + ic("spark") + 'Run systems review</button></div></div></section>' +

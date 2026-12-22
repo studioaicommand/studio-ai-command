@@ -229,6 +229,7 @@ async function askTy(env, action, { urgent = false, settings = null } = {}) {
   const body = p.body || p.message || p.note || p.details;
   if (body) lines.push(`<i>${esc2(String(body).slice(0, 700))}</i>`);
   if (body && await healthMode(env).catch(() => false)) { const hf = healthFlags([p.subject, body, p.html].filter(Boolean).join(" ")); if (hf.length) lines.push("\u26A0\uFE0F <b>Health check:</b> this looks like " + esc2(hf.map((f) => f.label).join("; ")) + ". Edit it before approving."); }
+  if (action.type === "ghl_reply" && typeof p.photo === "string" && p.photo.trim()) lines.push("\u{1F4F7} <b>The photo they sent</b> shows: " + esc2(p.photo.slice(0, 320))); // v443 (PREMIUM 10b) what the AI saw
   if (p.lines) lines.push(esc2(p.lines.map((l) => `${l.description}: $${l.amount_aud}`).join(", ")));
   const sent = await notify(env, lines.join("\n\n"), { buttons: approvalButtons(action.id, action), urgent, settings });
   if (sent?.message_id && !["ghl_reply", "ghl_followup"].includes(action.type)) await tgPromptMap(env, { [sent.message_id]: { id: action.id, mode: "card", at: new Date().toISOString() } }).catch(() => {});
