@@ -14,7 +14,7 @@
 // - Never on autopilot, never in Approve all. On approval nothing is sent if the deal has moved stage, been updated,
 //   won or lost, or they've booked since (or GoHighLevel can't be asked).
 // - If the pipeline, the deals or the waiting cards can't be read, no cards are made and it tries again next hour.
-// v440 (9b1) a reply alerts the owner and stops more check-ins (quoteReply below); 9b2 counts "quotes won after follow-up".
+// v440 (9b1) a reply alerts the owner and stops more check-ins (quoteReply below); v441 (9b2) counts "quotes won after follow-up" (quoteWonMonth below).
 var QF_KEY = "quote_followups";
 var QF_STEPS = [2, 5, 10];
 var QF_WORDS = 50, QF_MAX_RUN = 10, QF_MAX_DAYS = 30, QF_CONTACT_READS = 40;
@@ -308,4 +308,51 @@ async function quoteWonOk(env, p) {
   const o = d && (d.opportunity || d);
   if (!o || String(o.id || "") !== String(p.opportunity_id)) throw new Error("Couldn't check the deal in GoHighLevel just now, so nothing was changed. Try again in a minute.");
   if (o.status && String(o.status).toLowerCase() !== "open") throw new Error("That deal is already marked " + String(o.status).toLowerCase().slice(0, 20) + ", so nothing was changed.");
+}
+// v441 (PREMIUM 9b2) "Quotes won after follow-up" for the value report (Value, the report on the 1st and its email).
+// followed: how many quotes had a check-in go that month (an approved quote follow-up card, so sent; waiting or
+// turned-down cards don't count; a quote with several check-ins counts once). won: how many quotes GoHighLevel shows
+// as won that month, after a check-in went (check-ins from up to QF_WON_BACK days before the month count, so a quote
+// followed up late last month and won this month is counted this month). Each deal is read once from GoHighLevel, the
+// newest QF_WON_CHECK; won is null when GoHighLevel can't be asked, so the report never says "0 won" by mistake.
+// Client Commands on Growth and up only. Reads only: changes nothing in GoHighLevel, sends nothing, asks no AI.
+// Throws when the follow-up cards can't be read (the report then waits and tries again next hour).
+var QF_WON_BACK = 60, QF_WON_CHECK = 40;
+async function quoteWonMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  if (!(await qfPlanOk(env))) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const back = new Date(Math.max(0, f - QF_WON_BACK * 864e5)).toISOString();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.quote&created_at=gte." + encodeURIComponent(back) + "&select=id,status,params,created_at,decided_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("quote follow-up cards couldn't be read");
+  const at = (a) => Date.parse(a.decided_at || a.created_at || 0) || 0;
+  const went = cards.filter((a) => a && a.params && a.params.kind === "quote" && a.params.source === "quote_followups" && (a.status === "done" || a.status === "sent") && QF_ID.test(String(a.params.opportunity_id || "")) && at(a) < e);
+  const first = new Map(), newest = new Map(), followed = new Set();
+  for (const a of went) {
+    const oid = String(a.params.opportunity_id), t = at(a);
+    if (!first.has(oid) || t < first.get(oid)) first.set(oid, t);
+    if (!newest.has(oid) || t > newest.get(oid)) newest.set(oid, t);
+    if (t >= f) followed.add(oid);
+  }
+  if (!first.size) return { followed: 0, won: 0 };
+  if (typeof enabled === "function" && !enabled(env)) return { followed: followed.size, won: null };
+  const check = [...first.keys()].sort((a, b) => newest.get(b) - newest.get(a)).slice(0, QF_WON_CHECK);
+  const res = await Promise.all(check.map(async (oid) => {
+    let d;
+    try { d = await req(env, "GET", "/opportunities/" + encodeURIComponent(oid)); } catch { return null; }
+    const o = d && (d.opportunity || d);
+    if (!o || String(o.id || "") !== oid) return null;
+    if (String(o.status || "").toLowerCase() !== "won") return false;
+    const w = Date.parse(o.lastStatusChangeAt || o.updatedAt || 0) || 0;
+    return !!w && w >= f && w < e && w >= first.get(oid) - 6e4;
+  }));
+  if (res.some((x) => x === null)) return { followed: followed.size, won: null };
+  return { followed: followed.size, won: res.filter(Boolean).length };
+}
+function quoteWonLine(d) {
+  if (!d || !(d.followed > 0 || d.won > 0)) return "";
+  const q = (k) => k + " quote" + (k === 1 ? "" : "s");
+  if (!(d.followed > 0)) return q(d.won) + " won after a follow-up";
+  return q(d.followed) + " followed up" + (d.won == null ? "" : ", " + d.won + " won after a follow-up");
 }

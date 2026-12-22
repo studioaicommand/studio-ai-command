@@ -2526,6 +2526,20 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       + (b == null ? 'Couldn\u2019t check how many came back just now.' : esc(b + (b === 1 ? ' person' : ' people') + ' came back.')) + ' Each Monday\u2019s nudges wait for your approval on Telegram.</p></section>';
   }
   // v433 value due end
+  // v441 value quotes start
+  // (PREMIUM 9b2) Quotes won after follow-up, on Value under the next-visit nudges: how many quotes had a check-in go
+  // this month and how many were won after one. Nothing when none went and none were won.
+  function v441quotes(d) {
+    const qw = d && d.quotes_won;
+    if (d && d.quotes_won_error) return '<section class="wf-glass v441quotes" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">QUOTES WON AFTER FOLLOW-UP</span><p class="mu sm" data-v441-quotes>Couldn\u2019t read this month\u2019s quote follow-ups just now. Try again in a minute.</p></section>';
+    if (!qw || !(Number(qw.followed) > 0 || Number(qw.won) > 0)) return '';
+    const f = Number(qw.followed) || 0, w = qw.won == null ? null : Number(qw.won);
+    const head = f > 0 ? f + ' quote' + (f === 1 ? '' : 's') + ' followed up' : w + ' quote' + (w === 1 ? '' : 's') + ' won after a follow-up';
+    const sub = f > 0 ? (w == null ? 'Couldn\u2019t check how many were won just now.' : esc(w + ' won after a follow-up.')) : 'Followed up last month, won this month.';
+    return '<section class="wf-glass v441quotes" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">QUOTES WON AFTER FOLLOW-UP</span><h3 data-v441-line style="margin:4px 0">' + esc(head) + '</h3><p class="mu sm" data-v441-quotes>'
+      + sub + ' Each check-in waits for your approval on Telegram.</p></section>';
+  }
+  // v441 value quotes end
   VIEWS.value = async (el, last) => {
     v142css();
     let d; try { d = await team('/value' + (last ? '?month=last' : '')); } catch (e) { el.innerHTML = '<section class="wf-glass"><p class="mu">' + esc(e.message) + '</p></section>'; return; }
@@ -2546,6 +2560,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
       + v422moneyMessages(d)
       + v427rebook(d)
       + v433due(d)
+      + v441quotes(d)
       + '<div class="v142-row"><section class="wf-glass" style="flex:999 1 420px;padding:20px 22px"><h3 style="margin:0 0 10px">What Command did</h3>' + (rows ? '<table class="v149-t"><thead><tr><th>Work</th><th class="n">Count</th><th class="n">Time saved</th><th class="n">Value</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<p class="mu sm">Nothing finished yet this month. It fills in as Command books, answers and follows up for you.</p>') + '</section>'
       + '<section class="wf-glass" style="flex:1 1 320px;padding:20px 22px"><h3 style="margin:0 0 10px">Biggest wins</h3>' + (ev || '<p class="mu sm">None yet.</p>') + '</section></div>'
       + (own ? '<section class="wf-glass" style="padding:20px 22px;margin-top:14px"><h3 style="margin:0 0 6px">How we count</h3><p class="mu sm" style="margin:0 0 12px">Each booking Command makes (in chat, by text, email or the Phone AI) counts at what one ' + esc(S.booking_unit) + ' is worth to you. Everything else counts as time your team would have spent: about 6 minutes a reply, 4 a follow-up or review request, 2 for admin, and each call\u2019s length plus 3 minutes. Change the values to match your business.</p>'
