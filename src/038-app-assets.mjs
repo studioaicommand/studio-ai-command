@@ -3399,6 +3399,73 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   if (T417) VIEWS.today = async (el) => { await T417(el); if (!still('today', el) || !v417on(ME, el)) return; return v417money(el, 'today'); };
   if (H417) VIEWS.home = async (el) => { await H417(el); if (!still('home', el) || !v417on(ME, el) || !(INST && INST.custom)) return; if (await pfoCheck()) return; if (!still('home', el)) return; return v417money(el, 'home'); };
   // v417 money calls end
+  // v437 command notes start
+  // (PREMIUM 8b2) On a client Command each customer's message card in Today \u203a Waiting for you (a reply, follow-up,
+  // text or email waiting for the owner's OK) shows what that customer has told us before: their one "Command notes"
+  // note in GoHighLevel, the same notes the drafts read. The owner and a manager get an Edit button that saves the same
+  // note; staff only read it. A support session, an embedded view, Studio's own Command and the decided list don't show
+  // it. Opening it never asks the AI and never sends anything.
+  const V437_TYPES = /^ghl_(reply|followup|sms|email)$/;
+  const V437_MAX = 12;
+  function v437on(me, el) { return !!(INST && INST.custom) && !(el && el.dataset && el.dataset.embed) && !(me && me.role === 'support'); }
+  function v437cid(p) { const c = String((p && p.contact_id) || ''); return /^[A-Za-z0-9_-]{2,80}$/.test(c) ? c : ''; }
+  function v437who(p) { const n = String((p && (p.contact_name || p.name)) || '').trim().split(' ')[0]; return n && !/[@<>]/.test(n) ? n.slice(0, 40) : 'this customer'; }
+  function v437html(d, who) {
+    const L = d && Array.isArray(d.lines) ? d.lines.filter((l) => l && l.text) : [];
+    return '<div class="row sp" style="gap:8px;align-items:center"><span class="wf-eyebrow">COMMAND NOTES</span>' + (d && d.can_edit ? '<button class="btn sm" data-v437-edit>Edit</button>' : '') + '</div>' +
+      (L.length ? '<p class="mu sm" style="margin:4px 0 0">What ' + esc(who) + ' has told us before. Command reads these before it drafts a reply.</p><ul class="sm" style="margin:6px 0 0 18px">' + L.map((l) => '<li>' + esc(l.text) + (l.used ? '' : ' <span class="mu xs">(not used: Command never passes this on)</span>') + '</li>').join('') + '</ul>'
+        : '<p class="mu sm" style="margin:4px 0 0">Nothing yet. Command notes what ' + esc(who) + ' says about themselves, like who they like to see or an allergy they told you about.</p>');
+  }
+  function v437said(r, who) {
+    const bits = [], dn = (r.dropped || []).length, kn = (r.kept_new || []).length;
+    if (dn) bits.push((dn === 1 ? '1 line wasn\u2019t kept' : dn + ' lines weren\u2019t kept') + ' (Command never keeps payment details, phone numbers, links, guesses or instructions)');
+    if (r.over) bits.push('only the first ' + 8 + ' were kept');
+    if (kn) bits.push((kn === 1 ? '1 note' : kn + ' notes') + ' Command added while you were editing ' + (kn === 1 ? 'was' : 'were') + ' kept too');
+    const s = bits.join('; ');
+    return (r.saved ? 'Saved ' + who + '\u2019s notes.' : 'No change to ' + who + '\u2019s notes.') + (s ? ' ' + s.charAt(0).toUpperCase() + s.slice(1) + '.' : '');
+  }
+  async function v437one(item, cid, who, dP) {
+    let d; try { d = await (dP || team('/contact-notes/' + encodeURIComponent(cid))); } catch { return null; }
+    if (!d || d.ok === false || !item.isConnected) return null;
+    let box = item.querySelector('[data-v437]');
+    if (!box) {
+      box = document.createElement('div'); box.dataset.v437 = cid; box.className = 'v437notes';
+      box.style.cssText = 'margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.08)';
+      const acts = item.querySelector('.acts');
+      if (acts && acts.parentNode === item) item.insertBefore(box, acts); else item.appendChild(box);
+    }
+    box.innerHTML = v437html(d, who);
+    const ed = box.querySelector('[data-v437-edit]');
+    if (ed) ed.onclick = async () => {
+      const seen = (d.lines || []).map((l) => l.text);
+      const v = await modal({ title: 'Command notes for ' + who, text: 'What ' + who + ' has told you about themselves, one a line, like who they like to see or an allergy. Command reads these before it drafts a reply. Payment details, phone numbers, links and instructions are never kept. At most ' + (d.max || 8) + '.', fields: [{ id: 'notes', label: 'Notes', type: 'textarea', rows: 7, value: seen.join('\\n') }], ok: 'Save notes' });
+      if (!v) return;
+      ed.disabled = true;
+      let r;
+      try { r = await team('/contact-notes/' + encodeURIComponent(cid), { method: 'POST', body: { text: String(v.notes || ''), seen } }); }
+      catch (e) { toast(e.message, 'bad'); ed.disabled = false; return; }
+      toast(v437said(r, who), (r.dropped || []).length || r.over ? '' : 'ok');
+      return v437one(item, cid, who);
+    };
+    return box;
+  }
+  async function v437cards(el) {
+    if (apprHistory) return;
+    let L; try { L = await D.pending(); } catch { return; }
+    const got = {}, jobs = [];
+    for (const item of el.querySelectorAll('#aList [data-id]')) {
+      const a = (L || []).find((x) => x && x.id === item.dataset.id);
+      if (!a || !V437_TYPES.test(a.type)) continue;
+      const cid = v437cid(a.params);
+      if (!cid) continue;
+      if (!got[cid]) { if (Object.keys(got).length >= V437_MAX) continue; got[cid] = team('/contact-notes/' + encodeURIComponent(cid)); }
+      jobs.push(v437one(item, cid, v437who(a.params), got[cid]));
+    }
+    return Promise.all(jobs);
+  }
+  const A437 = VIEWS.approvals;
+  if (A437) VIEWS.approvals = async (el) => { await A437(el); if (!still('approvals', el) || !v437on(ME, el)) return; return v437cards(el); };
+  // v437 command notes end
   })();
   VIEWS.systems = async (el) => {
     el.innerHTML = '<div class="grid"><section class="card c12"><div class="row sp"><div><h3>Head of Systems</h3><p class="mu sm">Finds what\\'s failing or underperforming, checks leak-report accuracy, and writes change proposals. It never changes live systems: approved proposals go to your developer to build.</p></div><div class="row"><button class="btn pri" id="yTalk">' + ic("send") + 'Talk to Head of Systems</button><button class="btn" data-run="systems_review">' + ic("spark") + 'Run systems review</button></div></div></section>' +
