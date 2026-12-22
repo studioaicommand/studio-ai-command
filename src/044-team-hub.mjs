@@ -1023,8 +1023,17 @@ async function inboxLeadCheck(env, name, history, text, media) {
   } catch (e) { return { lead: true, needs_ty: true, why: "check failed" }; }
   finally { await wsdLog(env, u, "inbox").catch(() => {}); }
 }
+// v435 (SHOULD 92) who a GoHighLevel contact note says a message went to: on a client Command its owner's first name
+// (else "the owner"); on Studio's own Command, Ty.
+async function inboxNoteOwner(env) {
+  const i = await instGet(env).catch(() => null);
+  if (i && i.custom) return String(i.owner_first || String(i.owner_name || "").trim().split(/\s+/)[0] || "").replace(/[\r\n]+/g, " ").trim().slice(0, 40) || "the owner";
+  return typeof STUDIO_OWNER_NAME !== "undefined" && STUDIO_OWNER_NAME ? "Ty" : "the owner";
+}
 async function inboxQuiet(env, contactId, msgId, label, text, why) {
-  await addNote(env, contactId, "Command saw this " + label + " message and didn't bother Ty (" + (why || "not a lead") + "): " + String(text).slice(0, 300)).catch(() => {});
+  // v435 (SHOULD 92) a client's own contact notes name its owner (Tess, else "the owner"), never Ty; Studio unchanged
+  const who92 = await inboxNoteOwner(env);
+  await addNote(env, contactId, "Command saw this " + label + " message and didn't bother " + who92 + " (" + (why || "not a lead") + "): " + String(text).slice(0, 300)).catch(() => {});
   const l = (await linkGet(env, "inbox_quiet").catch(() => null)) || { items: [] };
   await saveSetting(env, "inbox_quiet", { items: [{ at: new Date().toISOString(), contact_id: contactId, message_id: msgId, label, why: String(why || "").slice(0, 160), text: String(text).slice(0, 200) }, ...(l.items || [])].slice(0, 100) }).catch(() => {});
   return { skipped: "not a lead", why };
@@ -1232,7 +1241,7 @@ async function inboxHandle(env, body) {
     if (!/complain|refund|billing|invoice|contract|legal|client|project|account|upset|angry|phone|call|urgent|personally|AI not connected|could not write/i.test(draft.reason || '')) { const lc = await inboxLeadCheck(env, name, history, text, false); if (!lc.lead && !lc.needs_ty) return inboxQuiet(env, contactId, msgId, label, text, lc.why); }
     const open92 = await select(env, 'team_actions', 'type=eq.ghl_reply&status=eq.pending&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id,params&limit=5');
     if (open92.some((a) => a.params && a.params.handoff)) return { skipped: 'already waiting on Ty' };
-    await addNote(env, contactId, 'Command flagged this ' + label + ' message for Ty: ' + (draft.reason || 'needs a person') + '\n\nThey wrote: ' + text).catch(() => {});
+    await addNote(env, contactId, 'Command flagged this ' + label + ' message for ' + (await inboxNoteOwner(env)) + ': ' + (draft.reason || 'needs a person') + '\n\nThey wrote: ' + text).catch(() => {});
     await addTags(env, contactId, ['needs-ty']).catch(() => {});
     await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_reply', title: ('Needs you: ' + name + ' on ' + label).slice(0, 200), reason: ('Handed to you: ' + (draft.reason || 'needs a person') + '. They wrote: "' + text.slice(0, 300) + '"').slice(0, 420) + '\n\nReply to this message with what to tell them, or "send: your exact words".', params: { contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, message: draft.reply || '', message_id: msgId, inbound: text.slice(0, 1000), handoff: true, ...(typeof msgLabelParams === 'function' ? msgLabelParams(draft, channel) : {}) }, status: 'pending' }]).then(async ([row]) => row && inboxRemember(env, row, await askTy(env, row, { settings }))).catch(() => {});
     return { handoff: true };
