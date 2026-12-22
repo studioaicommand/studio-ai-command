@@ -1209,6 +1209,8 @@ async function inboxHandle(env, body) {
   if (msgs.some((m) => m.direction === 'outbound' && m.userId && new Date(m.dateAdded || 0).getTime() > since)) return { skipped: 'team is handling it' };
   // v430 (PREMIUM 6b2) a yes to a freed spot they were offered: the first yes gets a booking card, a later one a polite "it's gone" draft
   if (typeof spotReply === 'function') { const sr = await spotReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (sr && sr.error) console.error('spot reply:', sr.error); else if (sr && sr.handled && !sr.keep_drafting) return { spot: sr }; }
+  // v440 (PREMIUM 9b1) an answer to a quote check-in that went: a yes gets a "mark it won" card, a question an alert, straight away; no more check-ins; the usual reply draft still follows
+  if (typeof quoteReply === 'function') { const qr = await quoteReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (qr && qr.error) console.error('quote reply:', qr.error); }
 
   // Never handle the same message twice; cap volume.
   // v245 (48) fail closed: if the database can't say whether this message was already answered (or today's count),

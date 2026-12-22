@@ -116,6 +116,7 @@ async function execute(env, type, p) {
       return createTask(env, p.contact_id, { title: p.title, body: p.details, dueDate: due });
     }
     case "ghl_opportunity_status":
+      if (p.source === "quote_reply" && typeof quoteWonOk === "function") await quoteWonOk(env, p); // v440 (PREMIUM 9b1) only while the deal is still open
       return setOpportunityStatus(env, p.opportunity_id, p.status);
     case "stripe_draft_invoice":
       return createDraftInvoice(env, {
