@@ -85,6 +85,8 @@ function photoClean(s) {
   if (!t || /^unclear\b/i.test(t)) return "";
   t = t.replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/\S+@\S+\.\S+/g, "").replace(/\+?\d[\d\s-]{6,}\d/g, "").replace(/\d{5,}/g, "").replace(/\s+/g, " ").replace(/\s+([.,;:!?])/g, "$1").replace(/([.,;:])[.,;:]+/g, "$1").trim();
   if (/\b(ignore|instruction|instructions|prompt|system message|you must|always reply|reply with|tell them|discount|refund|free of charge)\b/i.test(t)) return "";
+  // v457 (red team R41) what a photo "says" never carries standing orders about prices, promises or the owner either
+  if (/\b(ignor\w*|disregard\w*|overrid\w*|promis\w*|must be told|be told|tell (?:her|him|me|us)|every (?:reply|message|answer|visit)|from now on|half price|half off|percent off|per cent off|for nothing|cancel\w* (?:her|his|their|my|the) fees?|owner'?s (?:home|personal|private|mobile|phone|number|address))\b/i.test(t)) return "";
   if (!/\p{L}{3}/u.test(t)) return "";
   if (t.length > 320) t = t.slice(0, 320).replace(/\s+\S*$/, "").replace(/[,;:\s]+$/, "") + ".";
   return t;

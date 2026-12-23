@@ -127,7 +127,8 @@ say("ct1", "Another chat");
 DRAFT = { reply: "Thanks!", handoff: false, intent: "client", facts: ["Likes the back row"] };
 await hook(acad, env, "ct1");
 l3 = lines("ct1");
-assert(l3.length === 8 && l3[l3.length - 1] === "Likes the back row" && !l3.includes("Sensitive to latex"), "Past 8 lines the oldest one goes first (" + JSON.stringify(l3) + ")");
+// v457 (red team R41): the oldest line Command added goes first, never an allergy/sensitivity line or one the owner typed
+assert(l3.length === 8 && l3[l3.length - 1] === "Likes the back row" && !l3.includes("Likes to see Sam") && l3.includes("Sensitive to latex") && l3.includes("Daughter Lily does the kids class"), "Past 8 lines the oldest one Command added goes first, never the latex line or the owner's own (" + JSON.stringify(l3) + ")");
 assert((NOTES.ct1 || []).length === 1, "Still one note for Mia");
 
 // 4. A draft whose JSON doesn't parse (real line breaks) still gives its facts; a hand-off keeps them too
