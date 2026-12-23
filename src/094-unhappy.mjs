@@ -14,7 +14,7 @@
 // - Not when urgent words (v423/v424) or a low "how did we go?" answer (v445) already alerted for the same message.
 // - A calm complaint, a price check, a happy or neutral customer, a label the AI didn't give: nothing changes.
 // - Studio's own Command is unchanged. No extra AI ask: the label already comes back with the draft or the call label.
-var UH_KEY = "unhappy_alerts", UH_QUIET_MS = 3 * 864e5, UH_KEEP = 300;
+var UH_KEY = "unhappy_alerts", UH_QUIET_MS = 3 * 864e5, UH_KEEP = 300, UH_LOG_DAYS = 70, UH_LOG_KEEP = 500;
 var UH_CH = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email", phone: "phone call" };
 function unhappyLabel(label) { return !!label && typeof label === "object" && label.type === "complaint" && (label.mood === "unhappy" || label.mood === "angry"); }
 function unhappyPerson(contactId, phone) {
@@ -88,8 +88,45 @@ async function unhappyAlert(env, { settings, channel, contactId, contact, who, p
   const cut = Date.now() - 30 * 864e5;
   const items = Object.fromEntries(Object.entries(list).filter(([, v]) => Date.parse((v && v.at) || 0) > cut).slice(-(UH_KEEP - 1)));
   items[person] = { at: fresh ? prev.at : new Date().toISOString(), alerted: alerted ? new Date().toISOString() : null, card: card || null, channel, message_id: String(msgId || "").slice(0, 120) };
-  await secPut(env, UH_KEY, { items }).catch(() => false);
+  // v469 (PREMIUM 13b) one line per alert, kept 70 days, so "Unhappy customers looked after" can count the month's alerts
+  const lcut = Date.now() - UH_LOG_DAYS * 864e5;
+  const log = (Array.isArray(cur.value && cur.value.log) ? cur.value.log : []).filter((x) => x && Date.parse(x.at || 0) > lcut).slice(-(UH_LOG_KEEP - 1));
+  if (!fresh) log.push({ at: new Date().toISOString(), card: card || null, channel });
+  await secPut(env, UH_KEY, { items, log }).catch(() => false);
   if (card && !fresh && typeof askTy === "function") { const [row] = await select(env, "team_actions", "id=eq." + card + "&select=*&limit=1").catch(() => []); if (row) await inboxRemember(env, row, await askTy(env, row, { urgent: true, settings }).catch(() => null)).catch(() => {}); }
   if (!card && !fresh) return { alerted, card: null, none: why };
   return { handled: !!card && !fresh, alerted, card, ...(fresh ? { retried: true } : {}) };
+}
+// v469 (PREMIUM 13b) "Unhappy customers looked after" for the value report (Value, the report on the 1st and its email).
+// alerts: the month's unhappy customer alerts (each make-it-right card the alert made that month, plus alerts that
+// couldn't make a card, from the alert log). looked_after: how many of those cards the owner approved (so the message
+// went); waiting or turned-down cards don't count. Client Commands only, every plan. Reads only: sends nothing, asks no
+// AI. Throws when the cards can't be read (the report then waits); when only the alert log can't be read, alerts
+// counts the cards alone and says so (log_unread).
+async function unhappyMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.make_it_right&params->>source=eq.unhappy&created_at=gte." + encodeURIComponent(new Date(f).toISOString()) + "&select=id,status,params,created_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("unhappy customer cards couldn't be read");
+  const ids = new Set();
+  let looked = 0;
+  for (const a of cards) {
+    if (!a || !a.params || a.params.kind !== "make_it_right" || a.params.source !== "unhappy") continue;
+    const t = Date.parse(a.created_at || "") || 0;
+    if (!(t >= f && t < e) || ids.has(String(a.id))) continue;
+    ids.add(String(a.id));
+    if (a.status === "done" || a.status === "sent") looked++;
+  }
+  let alerts = ids.size, logUnread = false;
+  const cur = await secGetStrict(env, UH_KEY).catch(() => ({ ok: false }));
+  if (cur && cur.ok) {
+    const log = Array.isArray(cur.value && cur.value.log) ? cur.value.log : [];
+    alerts += log.filter((x) => { const t = Date.parse((x && x.at) || "") || 0; return x && !x.card && t >= f && t < e; }).length;
+  } else logUnread = true;
+  return { alerts, looked_after: looked, ...(logUnread ? { log_unread: true } : {}) };
+}
+function unhappyMonthLine(d) {
+  if (!d || !(d.alerts > 0)) return "";
+  return d.looked_after + " of " + d.alerts + " got a make-it-right message";
 }
