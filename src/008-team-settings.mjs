@@ -178,7 +178,7 @@ async function getSettings(env) {
   if (stored.replies && typeof stored.replies === "object") out.replies = stored.replies;
   if (stored.pricing && typeof stored.pricing === "object") out.pricing = stored.pricing;
   if (Array.isArray(stored.hunts)) out.hunts = stored.hunts;
-  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach", "deals", "urgent_words"]) if (stored[k] !== void 0) out[k] = stored[k]; // v390 deals: SHOULD 82; v423 urgent_words: PREMIUM 4a
+  for (const k of ["charter", "telegram", "command", "notify_state", "offer", "inbox", "inbox_log", "money", "outreach", "deals", "urgent_words", "winback_cfg"]) if (stored[k] !== void 0) out[k] = stored[k]; // v390 deals: SHOULD 82; v423 urgent_words: PREMIUM 4a; v461 winback_cfg: NICE 12a
   if (stored.site) {
     for (const k of ["public_v2", "command_v2", "command_classic"]) if (typeof stored.site[k] === "boolean") out.site[k] = stored.site[k];
   }

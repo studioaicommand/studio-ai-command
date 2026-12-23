@@ -10,10 +10,39 @@
 var WB_KEY = "winback";
 var WB_TAG = "win-back-sent";
 var WB_DEFAULTS = { on: true, days: 90, max: 40, per_hour: 15, cooldown_days: 120 };
+// v461 (NICE 12a) the owner's own settings live in their own row (winback_cfg), apart from the win-back record (winback)
+var WB_CFG_KEY = "winback_cfg";
 function wbCfg(settings) {
-  const w = (settings && settings.winback) || {};
+  const w = (settings && settings.winback_cfg && typeof settings.winback_cfg === "object" ? settings.winback_cfg : settings && settings.winback) || {};
   const n = (v, d, lo, hi) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? Math.round(+v) : d);
   return { on: w.on !== false, days: n(w.days, WB_DEFAULTS.days, 30, 300), max: n(w.max, WB_DEFAULTS.max, 1, 200), per_hour: n(w.per_hour, WB_DEFAULTS.per_hour, 1, 50), cooldown_days: n(w.cooldown_days, WB_DEFAULTS.cooldown_days, 30, 365) };
+}
+// v461 (NICE 12a) Settings › Brand & features › Win back past customers: on/off, months since the last visit (2 to 9),
+// people on each weekly list (1 to 100). A checked save: when the database refuses it, nothing changes and the owner is
+// told. Off means no new weekly list and nothing more is sent from a list already approved, until it's switched back on.
+var WB_MONTHS = [2, 9], WB_PER_WEEK = [1, 100];
+function wbCfgView(cfg) { return { on: cfg.on, months: Math.max(WB_MONTHS[0], Math.min(WB_MONTHS[1], Math.round(cfg.days / 30))), per_week: Math.max(WB_PER_WEEK[0], Math.min(WB_PER_WEEK[1], cfg.max)), months_range: WB_MONTHS, per_week_range: WB_PER_WEEK }; }
+async function wbSettingsSave(env, body) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { status: 400, out: { ok: false, error: "Win-back runs on client Commands only." } };
+  const b = body && typeof body === "object" ? body : {};
+  const int = (v) => (typeof v === "number" || (typeof v === "string" && /^\s*\d+\s*$/.test(v))) && Number.isInteger(+v) ? +v : NaN;
+  if (b.on !== undefined && typeof b.on !== "boolean") return { status: 400, out: { ok: false, error: "Choose on or off." } };
+  let months = null, per = null;
+  if (b.months !== undefined) { months = int(b.months); if (!(months >= WB_MONTHS[0] && months <= WB_MONTHS[1])) return { status: 400, out: { ok: false, error: "Choose between " + WB_MONTHS[0] + " and " + WB_MONTHS[1] + " months since their last visit." } }; }
+  if (b.per_week !== undefined) { per = int(b.per_week); if (!(per >= WB_PER_WEEK[0] && per <= WB_PER_WEEK[1])) return { status: 400, out: { ok: false, error: "Choose between " + WB_PER_WEEK[0] + " and " + WB_PER_WEEK[1] + " people a week." } }; }
+  if (b.on === undefined && months == null && per == null) return { status: 400, out: { ok: false, error: "Nothing to change." } };
+  let cur;
+  try { const [row] = await select(env, "team_settings", "key=eq." + WB_CFG_KEY + "&select=value&limit=1"); cur = (row && row.value && typeof row.value === "object") ? row.value : {}; }
+  catch (e) { return { status: 503, out: { ok: false, error: "Couldn't read your win-back settings just now, so nothing changed. Try again in a minute." } }; }
+  const next = { ...cur };
+  if (b.on !== undefined) next.on = b.on;
+  if (months != null) next.days = months * 30;
+  if (per != null) next.max = per;
+  next.updated_at = new Date().toISOString();
+  try { await upsert(env, "team_settings", [{ key: WB_CFG_KEY, value: next, updated_at: next.updated_at }], "key"); }
+  catch (e) { return { status: 503, out: { ok: false, error: "Couldn't save that just now, so your win-back settings are as they were. Try again in a minute." } }; }
+  return { status: 200, out: { ok: true, settings: wbCfgView(wbCfg({ winback_cfg: next })) } };
 }
 async function wbState(env) {
   const [row] = await select(env, "team_settings", `key=eq.${WB_KEY}&select=value&limit=1`);
@@ -144,6 +173,7 @@ async function wbSendTick(env) {
   const now = await localNow(env);
   if (now.dow === 7 || now.hour < 9 || now.hour >= 18) return { skipped: "outside business hours" };
   const cfg = wbCfg(await getSettings(env).catch(() => ({})));
+  if (!cfg.on) return { skipped: "win-back switched off" }; // v461 (NICE 12a) the list waits until it's switched back on
   let sent = 0, failed = 0;
   const T = Date.now(), DAY = 864e5;
   // anyone who has booked since the card was made is skipped
@@ -199,7 +229,8 @@ async function wbResults(env) {
 }
 async function wbSummary(env) {
   const s = await wbState(env);
-  return { campaigns: s.campaigns.map((c) => ({ id: c.id, created: c.created, status: c.status, total: c.total || 0, sent: c.sent || 0, won: c.won || 0 })), won_total: s.campaigns.reduce((a, c) => a + (c.won || 0), 0), asked_total: Object.keys(s.sent).length };
+  const cfg = wbCfg(await getSettings(env).catch(() => ({})));
+  return { settings: wbCfgView(cfg), campaigns: s.campaigns.map((c) => ({ id: c.id, created: c.created, status: c.status, total: c.total || 0, sent: c.sent || 0, won: c.won || 0 })), won_total: s.campaigns.reduce((a, c) => a + (c.won || 0), 0), asked_total: Object.keys(s.sent).length };
 }
 async function wbHourly(env) {
   if (!(await planHas(env, "winback"))) return CRON_NOT_DUE; // v267 Growth and up

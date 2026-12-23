@@ -162,6 +162,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/upgrades(\/|$)/.test(team)) return false;
   // v395 (SHOULD 70b1) the portfolio (each business's value, AI cost and the revenue the owner enters) is money: owner only
   if (team != null && /^\/portfolio(\/|$)/.test(team)) return false;
+  // v461 (NICE 12a) the win-back settings (who gets asked back, how many a week) are the owner's alone
+  if (team != null && write && /^\/winback\/settings(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;

@@ -2177,6 +2177,36 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     draw((s && s.urgent_words && Array.isArray(s.urgent_words.words)) ? s.urgent_words.words : []); host.append(box);
   };
   queueMicrotask(() => { const B423 = VIEWS.brand; if (B423) VIEWS.brand = async (el) => { await B423(el); if (still('brand', el)) urgentCard(el); }; });
+  // v461 win-back card start (NICE 12a) Settings › Brand & features › Win back past customers: the owner's switch, how
+  // many months since a customer's last visit, and how many people go on each Monday list. Owner only, client Commands
+  // on a plan with win-back (the card isn't drawn when /winback answers with a plan message).
+  function winbackCardHtml(c) {
+    c = c || {}; const on = c.on !== false, mo = +c.months || 3, pw = +c.per_week || 40;
+    const mr = c.months_range || [2, 9], pr = c.per_week_range || [1, 100];
+    const opts = []; for (let i = mr[0]; i <= mr[1]; i++) opts.push('<option value="' + i + '"' + (i === mo ? ' selected' : '') + '>' + i + ' months</option>');
+    return '<span class="wf-eyebrow">WIN BACK PAST CUSTOMERS</span><h3 style="margin:4px 0">' + (on ? 'On: a list each Monday of people not seen for ' + mo + '+ months' : 'Off: no win-back lists, nothing sent') + '</h3>' +
+      '<p class="mu sm">Every Monday at 10am Command looks for customers whose last visit was ' + mo + ' to 12 months ago and who have nothing booked, writes one personal note in your name, and puts it with the list on one card for your OK. Nothing goes out until you approve it, and anyone who has asked not to be contacted is always left out.' + (on ? '' : ' While it is off, no new list is made and nothing more is sent from a list you already approved, until you switch it back on.') + '</p>' +
+      '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0">' +
+      '<label class="mu sm" for="v461months">Last visit at least</label><select class="in" id="v461months" style="max-width:140px">' + opts.join('') + '</select>' +
+      '<label class="mu sm" for="v461per">People on each weekly list, up to</label><input class="in" id="v461per" type="number" min="' + pr[0] + '" max="' + pr[1] + '" step="1" value="' + esc(pw) + '" style="max-width:100px"></div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm pri" data-winback-save="1">Save win-back</button><button class="btn sm" data-winback-set="' + (on ? 'off' : 'on') + '">' + (on ? 'Turn off win-back' : 'Turn on win-back') + '</button></div>';
+  }
+  // v461 win-back card end
+  const winbackCard = async (host) => {
+    if (!(INST && INST.custom)) return;
+    if (typeof ME !== 'undefined' && ME && ME.role && ME.role !== 'owner') return;
+    let d; try { d = await team('/winback'); } catch (e) { return; }
+    if (!still('brand', host) || !d || !d.settings) return;
+    const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'v461winback';
+    const save = async (b, body, okMsg) => { b.disabled = true; try { const r = await team('/winback/settings', { method: 'POST', body: body }); toast(okMsg(r.settings), 'ok'); draw(r.settings); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } };
+    const draw = (c) => {
+      box.innerHTML = winbackCardHtml(c);
+      const sv = box.querySelector('[data-winback-save]'); if (sv) sv.onclick = () => save(sv, { months: +box.querySelector('#v461months').value, per_week: +box.querySelector('#v461per').value }, () => 'Win-back saved');
+      const t = box.querySelector('[data-winback-set]'); if (t) t.onclick = () => save(t, { on: t.dataset.winbackSet === 'on' }, (x) => x && x.on ? 'Win-back is on' : 'Win-back is off');
+    };
+    draw(d.settings); host.append(box);
+  };
+  queueMicrotask(() => { const B461 = VIEWS.brand; if (B461) VIEWS.brand = async (el) => { await B461(el); if (still('brand', el)) winbackCard(el); }; });
   // v91 Do it for me: ask Command to do something in Command Chrome, and watch it live
   VIEWS.chrome = async (el) => {
     el.innerHTML = '<section class="wf-glass">' + sk(160) + '</section>';
