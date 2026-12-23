@@ -290,3 +290,32 @@ async function wbChatRun(env) {
   if (r && r.ok && !r.found) return { ok: true, made_card: false, found: 0, note: "Nobody to win back right now: no customer last seen " + Math.round(cfg.days / 30) + "+ months ago (within the last year) with nothing booked who hasn't been asked in the last " + Math.round(cfg.cooldown_days / 30) + " months and can be reached. Nothing was sent." };
   return { ok: true, made_card: true, found: r.found, approval_card_id: r.action_id, note: "One win-back card with " + r.found + " " + (r.found === 1 ? "person" : "people") + " is waiting for your approval. Nothing is sent until you approve that card." };
 }
+// v464 (NICE 12c) "Won back" for the value report (Value, the report on the 1st and its email). sent: how many win-back
+// messages went out that month (each person on an approved list whose message was sent then). won: how many people
+// booked again that month after their win-back message (the 3-hourly check marks them, so a message sent late last
+// month and a booking this month counts this month). names: the first 10 won back, for the owner's own Value screen.
+// Client Commands on Growth and up only (null otherwise). Reads only the win-back record: changes nothing in
+// GoHighLevel, sends nothing, asks no AI. Throws when the record can't be read (the report then waits and tries again).
+async function winBackMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  if (!(await planHas(env, "winback"))) return null;
+  const [row] = await select(env, "team_settings", "key=eq." + WB_KEY + "&select=value&limit=1");
+  const s = (row && row.value) || {};
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const inM = (iso) => { const t = Date.parse(iso || ""); return Number.isFinite(t) && t >= f && t < e; };
+  let sent = 0;
+  const won = [], seen = new Set();
+  for (const c of Array.isArray(s.campaigns) ? s.campaigns : []) for (const q of Array.isArray(c && c.queue) ? c.queue : []) {
+    if (!q || q.done !== "sent") continue;
+    if (inM(q.at)) sent++;
+    if (q.won && inM(q.won) && !seen.has(String(q.id))) { seen.add(String(q.id)); won.push(String(q.name || "Someone").slice(0, 80)); }
+  }
+  return { sent, won: won.length, names: won.slice(0, 10) };
+}
+function winBackMonthLine(d) {
+  if (!d || !(d.sent > 0 || d.won > 0)) return "";
+  const p = (k) => k + " past customer" + (k === 1 ? "" : "s");
+  if (!(d.sent > 0)) return p(d.won) + " won back (booked again after a win-back message)";
+  return p(d.sent) + " sent a win-back message, " + d.won + " won back (booked again)";
+}
