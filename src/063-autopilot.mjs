@@ -129,7 +129,8 @@ async function apDecisionList(env) {
   const buttons = list.map((a, i) => [{ text: "✅ " + (i + 1), callback_data: "ap:" + a.id }, { text: "✖ " + (i + 1), callback_data: "rj:" + a.id }]);
   const client = (await apCfg(env).catch(() => ({}))).client;
   const bulk = list.filter((a) => a.type !== "outreach_stream").filter((a) => a.type !== "daily_cap").filter((a) => !apNeverBulk(a)).filter((a) => !client || apBulkOk(a));
-  if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? " (not customer messages)" : ""), callback_data: "da:list" }]);
+  // v447 (NICE 17) Studio approves customer messages in bulk, so its button says what it really holds back
+  if (bulk.length > 1) buttons.push([{ text: "✅ Approve all " + bulk.length + (bulk.length < list.length ? (client ? " (not customer messages)" : " (the rest one at a time)") : ""), callback_data: "da:list" }]);
   if (client && bulk.length < list.length) lines.push("\nMessages to customers, bookings, deletions, tag changes that could start a message, and anything that contacts someone or came from Claude are approved one at a time.");
   else if (!client && bulk.length < list.length) lines.push("\nOutreach switches, daily cap changes and anything that came from Claude are approved one at a time.");
   await notify(env, lines.join("\n"), { buttons, urgent: true }).catch(() => {});
