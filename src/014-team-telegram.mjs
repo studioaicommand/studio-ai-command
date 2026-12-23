@@ -235,6 +235,8 @@ async function askTy(env, action, { urgent = false, settings = null } = {}) {
   if (sent?.message_id && !["ghl_reply", "ghl_followup"].includes(action.type)) await tgPromptMap(env, { [sent.message_id]: { id: action.id, mode: "card", at: new Date().toISOString() } }).catch(() => {});
   return sent;
 }
+// v449 (NICE 15e) the Undo button under a confirmed GoHighLevel change, and its ask-first pair
+function gcUndoKeys(id, confirm) { return confirm ? [[{ text: "\u21A9\uFE0F Yes, undo it", callback_data: "gy:" + id }, { text: "Keep it", callback_data: "gk:" + id }]] : [[{ text: "\u21A9\uFE0F Undo", callback_data: "gu:" + id }]]; }
 async function telegramHook(request, env, ctx, deps) {
   if (request.method !== "POST") return new Response("ok");
   const secret = await hookSecret(env);
@@ -249,6 +251,7 @@ async function telegramHook(request, env, ctx, deps) {
     if(m)await telegramRecord(env,m,'user');
     if(u.edited_message)return new Response('ok');
     if(m&&m.reply_to_message&&m.text){const tp=await tgPromptReply(env,m,ctx).catch((e)=>({handled:false,error:e.message}));if(tp.handled)return new Response('ok');const ib=await inboxTelegramReply(env,m).catch((e)=>({handled:false,error:e.message}));if(ib.handled)return new Response('ok');}
+    if(cbq&&/^g[uyk]:/.test(String(cbq.data||''))){await handleUpdate(env,u,deps);return new Response('ok');} // v449 (NICE 15e) Undo a GoHighLevel change: answered straight away, the owner's own chat only (handleUpdate checks again)
     if(cbq&&/^(rw|rn):/.test(String(cbq.data||''))){const [k2,id2]=String(cbq.data).split(':');const say=await tgAsk(env,chatId,id2,k2).catch((e)=>String(e.message));await tgQuick(env,'answerCallbackQuery',{callback_query_id:cbq.id,text:String(say).slice(0,190)}).catch(()=>{});return new Response('ok');}
     if(cbk&&cbq.message&&ctx?.waitUntil)ctx.waitUntil(tgQuick(env,'editMessageText',{chat_id:chatId,message_id:cbq.message.message_id,text:String(cbq.message.text||'').slice(0,3500)+'\n\n'+(cbk==='ap'?'\u23F3 Approving\u2026':'\u23F3 Rejecting\u2026'),disable_web_page_preview:true,reply_markup:{inline_keyboard:[]}}));
     if(u.callback_query)await saveRecord(env,{source:'telegram',external_key:'callback:'+u.callback_query.id,conversation_id:'telegram:'+chatId,role:'user',actor:'Ty',content:'Telegram approval button: '+u.callback_query.data,metadata:{callback:true,message_id:u.callback_query.message?.message_id}});
@@ -287,7 +290,30 @@ async function handleUpdate(env, u, deps) {
   }
   if (u.callback_query) {
     const [kind, id] = String(u.callback_query.data || "").split(":");
-    let note = "";
+    let note = "", markup = null;
+    // v449 (NICE 15e) the Telegram message that confirms a GoHighLevel change carries an Undo button. Tapping it asks
+    // first (Yes, undo it / Keep it); yes puts back what Command changed, the same undo as Settings, skipping anything
+    // changed since. Only the owner's linked chat gets here.
+    if (kind === "gu" || kind === "gy" || kind === "gk") {
+      const m0 = u.callback_query.message, okId = /^gc[a-z0-9]{1,20}$/.test(String(id || ""));
+      const setKeys = (kb) => m0 ? tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: m0.message_id, reply_markup: { inline_keyboard: kb } }).catch(() => {}) : null;
+      let say = "";
+      if (!okId || typeof gcUndo !== "function") say = "I can't find that change.";
+      else if (kind === "gu") { await setKeys(gcUndoKeys(id, true)); say = "Undo this GoHighLevel change? Tap Yes, undo it to put it back."; }
+      else if (kind === "gk") { await setKeys(gcUndoKeys(id, false)); say = "Kept. Nothing changed."; }
+      else {
+        let r;
+        try { r = await gcUndo(env, id); } catch (e) { r = { ok: false, error: "GoHighLevel didn't answer: " + String(e && e.message || e).slice(0, 120) + ". Nothing more was changed; try Undo again in a minute." }; }
+        if (r && r.ok === false) { say = "\u26A0\uFE0F " + (r.error || "Couldn't undo that."); await setKeys(gcUndoKeys(id, false)); }
+        else {
+          say = r && r.already ? "\u21A9\uFE0F Already undone." : "\u21A9\uFE0F Undone: put back what Command changed" + (r && r.skipped && r.skipped.length ? ". Left " + r.skipped.length + " that changed since: " + r.skipped.slice(0, 3).join(", ") : ".");
+          await audit(env, { actor: "Owner (Telegram)", action: "ghl_care_undo_tap", target_type: "ghl", target_id: id, summary: say.slice(0, 300) }).catch(() => {});
+          if (m0) await tg(env, "editMessageText", { chat_id: chatId, message_id: m0.message_id, text: (m0.text || "").slice(0, 3500) + "\n\n" + say, disable_web_page_preview: true, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+        }
+      }
+      await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: say.slice(0, 190) }).catch(() => {});
+      return;
+    }
     try {
       if (kind === "da") {
         note = await apApproveList(env);
@@ -299,6 +325,7 @@ async function handleUpdate(env, u, deps) {
       } else if (kind === "ap") {
         const a = await deps.approveAction(env, id);
         note = a.type === "owner_task" ? `\u2705 Done: ${a.title}` : `\u2705 Approved: ${a.title}`;
+        if (a.type === "ghl_change" && a.result && /^gc[a-z0-9]{1,20}$/.test(String(a.result.change_id || "")) && typeof gcUndo === "function") { note += "\nChanged in GoHighLevel. Tap Undo to put it back."; markup = { inline_keyboard: gcUndoKeys(a.result.change_id, false) }; } // v449 (NICE 15e)
         await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: a.type, target_id: id, summary: a.title });
       } else if (kind === "rj") {
         const a = await deps.rejectAction(env, id, "Rejected on Telegram");
@@ -314,7 +341,7 @@ async function handleUpdate(env, u, deps) {
     await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.slice(0, 190) }).catch(() => {
     });
     const m = u.callback_query.message;
-    if (m) await tg(env, "editMessageText", { chat_id: chatId, message_id: m.message_id, text: (m.text || "").slice(0, 3500) + "\n\n" + note, disable_web_page_preview: true }).catch(() => {
+    if (m) await tg(env, "editMessageText", { chat_id: chatId, message_id: m.message_id, text: (m.text || "").slice(0, 3500) + "\n\n" + note, disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) }).catch(() => {
     });
     return;
   }
