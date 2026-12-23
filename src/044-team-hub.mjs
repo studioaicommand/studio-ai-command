@@ -361,6 +361,7 @@ async function teamJobList(e, event) {
     ["Rebook missed appointments", inst.custom && typeof rebookScan === "function" ? () => rebookScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v426 (PREMIUM 5a) a client's own no-shows and cancellations
     ["Due for next visit", inst.custom && typeof dueScan === "function" ? () => dueScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v432 (PREMIUM 7b1) weekly nudge cards, Monday from 10am
     ["Quote follow-ups", inst.custom && typeof quoteScan === "function" ? () => quoteScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v439 (PREMIUM 9a) quotes that went quiet, once a day from 9am
+    ["Invoice reminders", inst.custom && typeof invoiceScan === "function" ? () => invoiceScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v466 (PREMIUM 12a) a client's own overdue GoHighLevel invoices, hourly 9am to 5pm
     ["Fill freed spots", inst.custom && typeof spotScan === "function" ? () => spotScan(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v429 (PREMIUM 6b1) a client's own cancellations in the next 72 hours
     ["Prospect hunts", out(ai(() => continueHunts(e, 2))), { ms: 360000 }],
     ["No-website finder", out(ai(() => noSiteStep(e))), { ms: 240000 }],
@@ -807,6 +808,8 @@ function inboxSettings(settings) {
   out.quotes = v.quotes === 'on' ? 'on' : 'off'; // v439 (PREMIUM 9a) quote follow-ups, off until the owner picks the "quote sent" stage
   out.quote_pipeline = /^[A-Za-z0-9_-]{2,64}$/.test(String(v.quote_pipeline || '')) ? String(v.quote_pipeline) : '';
   out.quote_stage = /^[A-Za-z0-9_-]{2,64}$/.test(String(v.quote_stage || '')) ? String(v.quote_stage) : '';
+  out.invoices = v.invoices === 'on' ? 'on' : 'off'; // v466 (PREMIUM 12a) invoice reminders, off until the owner switches them on
+  out.invoice_days = Array.isArray(v.invoice_days) && v.invoice_days.length && v.invoice_days.length <= 5 && v.invoice_days.every((d) => Number.isInteger(d) && d >= 1 && d <= 60) ? v.invoice_days.slice().sort((a, b) => a - b) : [1, 7, 14];
   out.review_first = v.review_first === 'off' ? 'off' : 'on'; // v444 (PREMIUM 11a) ask how it went (1 to 5) before the review link, on by default
   out.rebook = v.rebook === 'off' ? 'off' : 'on'; // v427 (PREMIUM 5b) rebooking drafts for a client's own missed and cancelled appointments, on by default
   return out;

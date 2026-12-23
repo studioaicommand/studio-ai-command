@@ -156,6 +156,8 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "quotes" && p === "/quotes/scan" && m === "POST" && typeof quoteScan === "function") return json(await quoteScan(env, { force: true })); // v439 (PREMIUM 9a) the quote follow-up cards, now
   if (seg[0] === "quotes" && p === "/quotes/stages" && m === "GET" && typeof qfStages === "function") return json(await qfStages(env)); // v439 pipelines and stages for the Settings picker
   if (seg[0] === "quotes" && p === "/quotes" && m === "GET" && typeof qfList === "function") return json(await qfList(env)); // v439 quotes sitting quiet in the chosen stage (reads only)
+  if (seg[0] === "invoice-reminders" && p === "/invoice-reminders/scan" && m === "POST" && typeof invoiceScan === "function") return json(await invoiceScan(env, { force: true })); // v466 (PREMIUM 12a) the invoice reminder cards, now
+  if (seg[0] === "invoice-reminders" && p === "/invoice-reminders" && m === "GET" && typeof irList === "function") return json(await irList(env)); // v466 overdue invoices and the reminder each has reached (reads only)
   if (seg[0] === "due" && p === "/due" && m === "GET" && typeof dueList === "function") return json(await dueList(env)); // v431 (PREMIUM 7a) customers due for their next visit (reads only)
   if (seg[0] === "spot" && p === "/spot" && m === "GET" && typeof spotOpenings === "function") return json(await spotOpenings(env)); // v428 (PREMIUM 6a) freed spots and who to offer them to (reads only)
   if (seg[0] === "winback") { if (p === "/winback" && m === "GET") return json(await wbSummary(env)); if (p === "/winback/month" && m === "GET") return json(await winBackHome(env)); if (p === "/winback/scan" && m === "POST") return json(await wbScan(env, { force: true })); if (p === "/winback/settings" && m === "POST") { const r461 = await wbSettingsSave(env, body); return json(r461.out, r461.status); } return json({ error: "Not found" }, 404); }
@@ -373,6 +375,8 @@ async function route2(request, env, url, ctx) {
       if (["on", "off"].includes(body.inbox.rebook)) ib.rebook = body.inbox.rebook; // v427 (PREMIUM 5b) Rebook missed appointments on/off
       if (["on", "off"].includes(body.inbox.quotes)) ib.quotes = body.inbox.quotes; // v439 (PREMIUM 9a) Quote follow-ups on/off, plus the stage that means "quote sent"
       if (typeof body.inbox.quote_stage === "string") { const qs = typeof qfParseStage === "function" ? qfParseStage(body.inbox.quote_stage) : {}; if (body.inbox.quote_stage.trim() && !qs.stage_id) throw new Error("Pick the pipeline stage that means a quote was sent."); ib.quote_pipeline = qs.pipeline_id || ""; ib.quote_stage = qs.stage_id || ""; }
+      if (["on", "off"].includes(body.inbox.invoices)) ib.invoices = body.inbox.invoices; // v466 (PREMIUM 12a) Invoice reminders on/off, and the days overdue to remind at
+      if (body.inbox.invoice_days != null) { const dd = typeof irParseDays === "function" ? irParseDays(body.inbox.invoice_days) : null; if (!dd) throw new Error("Invoice reminder days should be up to 5 whole numbers from 1 to 60, like 1, 7, 14."); ib.invoice_days = dd; }
       if (ib.quotes === "on" && !ib.quote_stage) throw new Error("Pick the pipeline stage that means a quote was sent, then switch quote follow-ups on.");
       if (typeof body.inbox.review_link === "string") { const rl = body.inbox.review_link.trim(); if (rl && !/^https:\/\/\S{8,300}$/.test(rl)) throw new Error("The review link should start with https://"); ib.review_link = rl; }
       await saveSetting(env, "inbox", ib);
