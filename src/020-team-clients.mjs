@@ -326,6 +326,20 @@ async function bookRoute(env, m, seg, body) {
       list.push({ ...base, id: key, receptionist_id: r.id, receptionist: { status: r.status, leads: r.leads, checklist: r.checklist_done + "/" + r.checklist_total } });
     }
     for (const [k, e] of Object.entries(items)) if (!seen.has(k)) list.push({ ...e, id: k });
+    // v470: a client added by hand who also has an AI receptionist (same website, or same name with no website) shows
+    // as ONE card: the hand-made entry (what they really pay) carries the receptionist's status and link, and the
+    // receptionist's automatic card is dropped so its plan isn't counted twice in monthly revenue
+    const dom = (w) => String(w || "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
+    const nm = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const drop = new Set();
+    for (const e of list) {
+      if (String(e.id).startsWith("rc-") || drop.has(e.id)) continue;
+      const rc = list.find((x) => String(x.id).startsWith("rc-") && !drop.has(x.id) && ((e.receptionist_id && x.receptionist_id === e.receptionist_id) || (dom(e.website) && dom(x.website) === dom(e.website)) || (!dom(e.website) && nm(e.name) && nm(x.name) === nm(e.name))));
+      if (!rc) continue;
+      drop.add(rc.id);
+      e.receptionist_id = rc.receptionist_id; e.receptionist = rc.receptionist; e.linked_receptionist = true;
+    }
+    if (drop.size) for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i].id)) list.splice(i, 1);
     const out = list.map((e) => {
       const products = (e.products || []).map((p) => p.custom ? { ...p, unit: p.unit === "month" ? "month" : "" } : { ...p, unit: unitOf(p.id), title: titleOf(p.id), list_price: REC[p.id] ? REC[p.id].price : +cat.items?.[p.id]?.price || 0 });
       const entry = { ...e, products };
@@ -350,7 +364,7 @@ async function bookRoute(env, m, seg, body) {
     const c = body.client || {};
     const name = String(c.name || "").trim().slice(0, 120);
     if (!name) return json({ ok: false, error: "Add the business name." }, 400);
-    const id = c.receptionist_id ? "rc-" + String(c.receptionist_id).replace(/[^a-z0-9-]/gi, "") : /^b-[a-z0-9]{6,12}$/.test(String(c.id || "")) ? c.id : "b-" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+    const id = /^b-[a-z0-9]{6,12}$/.test(String(c.id || "")) && items[c.id] ? c.id : c.receptionist_id ? "rc-" + String(c.receptionist_id).replace(/[^a-z0-9-]/gi, "") : /^b-[a-z0-9]{6,12}$/.test(String(c.id || "")) ? c.id : "b-" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
     const products = (Array.isArray(c.products) ? c.products : []).filter((p) => p && (cat.items?.[p.id] || (/^custom-[a-z0-9]{4,12}$/.test(String(p.id)) && String(p.title || "").trim()))).slice(0, 30).map((p) => ({ id: p.id, ...(cat.items?.[p.id] ? {} : { custom: true, title: String(p.title).trim().slice(0, 80), unit: p.unit === "month" ? "month" : "" }), price: Math.max(0, Math.min(1e6, +p.price || 0)), setup: Math.max(0, Math.min(1e6, +p.setup || 0)), status: ["active", "paused", "cancelled"].includes(p.status) ? p.status : "active", since: /^\d{4}-\d{2}-\d{2}$/.test(String(p.since || "")) ? p.since : new Date().toISOString().slice(0, 10) }));
     const checks = {};
     for (const [k] of COMMAND_CHECKS) if (c.command?.checks?.[k]) checks[k] = true;
