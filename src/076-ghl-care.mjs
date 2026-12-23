@@ -23,6 +23,33 @@ async function gcLog(env) {
 async function gcSave(env, v) { v.changes = v.changes.slice(-100); await upsert(env, "team_settings", [{ key: GC_KEY, value: v, updated_at: new Date().toISOString() }], "key"); }
 const gcContactOf = async (env, id) => { const d = await getContact(env, id); return (d && (d.contact || d)) || {}; };
 const gcName = (c) => [c.firstName, c.lastName].filter(Boolean).join(" ") || c.contactName || c.email || "a contact";
+// v456 (15d2) products and prices: amounts are in the currency's main unit (99.5 = $99.50), as GoHighLevel keeps them
+const gcEnc = encodeURIComponent;
+function gcAmt(v) { if (v == null || String(v).trim() === "") return null; const n = Number(String(v).replace(/[^0-9.]/g, "")); if (!isFinite(n) || n <= 0 || n > 1000000 || !/\d/.test(String(v))) return NaN; return Math.round(n * 100) / 100; }
+function gcMoney(n, cur, rec) {
+  const c = String(cur || "AUD").toUpperCase(), sym = { AUD: "A$", USD: "US$", NZD: "NZ$", GBP: "£", EUR: "€", CAD: "C$" }[c] || c + " ";
+  const iv = rec && rec.interval ? "/" + (Number(rec.intervalCount) > 1 ? rec.intervalCount + " " + rec.interval + "s" : rec.interval) : "";
+  return n == null || n === "" ? "(none)" : sym + Number(n).toFixed(2) + iv;
+}
+const GC_PRODUCT_KEEP = ["name", "description", "productType", "image", "statementDescriptor", "availableInStore", "medias", "variants", "collectionIds", "isTaxesEnabled", "taxes", "automaticTaxCategoryId", "isLabelEnabled", "label", "slug", "seo", "taxInclusive"];
+const GC_PRICE_KEEP = ["name", "type", "currency", "amount", "compareAtPrice", "recurring", "description", "membershipOffers", "trialPeriod", "totalCycles", "setupFee", "variantOptionIds", "sku", "trackInventory", "availableQuantity", "allowOutOfStockPurchases", "shippingOptions", "isDigitalProduct", "digitalDelivery"];
+const gcKeep = (o, keys) => { const b = {}; for (const k of keys) if (o && o[k] !== undefined && o[k] !== null) b[k] = o[k]; return b; };
+async function gcProduct(env, id) { try { const d = await req(env, "GET", "/products/" + gcEnc(id) + "?locationId=" + gcEnc(env.GHL_LOCATION_ID)); const pr = d && (d.product || d); return pr && String(pr._id || pr.id || "") === id ? pr : null; } catch { return null; } }
+async function gcPrice(env, pid, id) { try { const d = await req(env, "GET", "/products/" + gcEnc(pid) + "/price/" + gcEnc(id) + "?locationId=" + gcEnc(env.GHL_LOCATION_ID)); const pc = d && (d.price || d); return pc && String(pc._id || pc.id || "") === id && (!pc.product || String(pc.product) === pid) ? pc : null; } catch { return null; } }
+const gcNum = (v) => (v == null || v === "" ? null : Math.round(Number(v) * 100) / 100);
+// what the owner sees: products with their prices, so the AI can find the ids
+async function gcListProducts(env, search) {
+  if (!enabled(env)) return { error: "GoHighLevel isn't connected to this Command yet." };
+  const d = await req(env, "GET", "/products/?" + q({ locationId: env.GHL_LOCATION_ID, limit: 20, search: search ? String(search).slice(0, 60) : void 0 }));
+  const out = [];
+  for (const pr of ((d && d.products) || []).slice(0, 20)) {
+    const id = String(pr._id || pr.id || "");
+    let prices = [];
+    try { const pd = await req(env, "GET", "/products/" + gcEnc(id) + "/price?" + q({ locationId: env.GHL_LOCATION_ID })); prices = (pd && (pd.prices || pd.data)) || []; } catch {}
+    out.push({ product_id: id, name: pr.name, description: String(pr.description || "").replace(/<[^>]+>/g, " ").slice(0, 200), prices: prices.slice(0, 10).map((pc) => ({ price_id: String(pc._id || pc.id || ""), name: pc.name, amount: pc.amount, compare_at_amount: pc.compareAtPrice ?? null, currency: pc.currency, type: pc.type, shown: gcMoney(pc.amount, pc.currency, pc.recurring) })) });
+  }
+  return { products: out, total: d && d.total };
+}
 // Read what's there now and build the exact change set. Throws a plain error the AI can pass on.
 async function gcPlan(env, changes) {
   if (!enabled(env)) throw new Error("GoHighLevel isn't connected to this Command yet.");
@@ -110,7 +137,36 @@ async function gcPlan(env, changes) {
       ops.push({ op, pipeline_id: pipe.id, stage_id: stage.id, stage: to, pipeline: pname, deals });
       lines.push("Move " + deals.length + " deal" + (deals.length > 1 ? "s" : "") + " to " + to + " (" + pname + "): " + deals.slice(0, 10).map((x) => x.name + " (now " + x.from_name + ")").join(", ") + (deals.length > 10 ? " and " + (deals.length - 10) + " more" : ""));
       if (unread) lines.push("Left out " + unread + " deal" + (unread > 1 ? "s" : "") + " I couldn't read in GoHighLevel just now.");
-    } else throw new Error("I can change contacts, tags, deal stages and calendar hours in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
+    } else if (op === "product") {
+      // v456 (15d2) a product's name or description and its prices (amount, compare-at amount) on ONE card, before ->
+      // after, only what would change; a big jump in a price is called out; undo puts each back unless changed since
+      if (!gcOk(ch.product_id)) throw new Error("Find the product first with ghl_list_products.");
+      const pr = await gcProduct(env, ch.product_id);
+      if (!pr) throw new Error("I couldn't read that product in GoHighLevel just now, so nothing was put on a card. Find it again with ghl_list_products.");
+      const pname = String(pr.name || "a product").slice(0, 80), set = {}, before = {};
+      for (const [k, max] of [["name", 120], ["description", 2000]]) if (ch[k] != null && String(ch[k]).trim() !== "") { const v = String(ch[k]).trim().slice(0, max), b = pr[k] == null ? "" : String(pr[k]); if (v !== b) { set[k] = v; before[k] = b; } }
+      if (set.name === "") throw new Error("A product needs a name.");
+      for (const f of Object.keys(set)) lines.push(pname + ": " + f + " " + (before[f] ? "“" + before[f].slice(0, 200) + "”" : "(empty)") + " → “" + set[f].slice(0, 200) + "”");
+      const prices = [];
+      if ((ch.prices || []).length > 20) throw new Error("That's a lot of prices at once: split it up.");
+      for (const x of ch.prices || []) {
+        if (!gcOk(x && x.price_id)) throw new Error("Use the price's id (from ghl_list_products).");
+        const pc = await gcPrice(env, ch.product_id, x.price_id);
+        if (!pc) throw new Error("I couldn't read that price of " + pname + " in GoHighLevel just now, so nothing was put on a card. Check it with ghl_list_products.");
+        const amt = gcAmt(x.amount), cmp = gcAmt(x.compare_at_amount);
+        if (Number.isNaN(amt) || Number.isNaN(cmp)) throw new Error("A price must be a number more than 0, like 99 or 149.50.");
+        const b = { amount: gcNum(pc.amount), compareAtPrice: gcNum(pc.compareAtPrice) }, s2 = {};
+        if (amt != null && amt !== b.amount) s2.amount = amt;
+        if (cmp != null && cmp !== b.compareAtPrice) s2.compareAtPrice = cmp;
+        if (!Object.keys(s2).length) continue;
+        const label = String(pc.name || "price").slice(0, 60), cur = pc.currency, rec = pc.type === "recurring" ? pc.recurring : null;
+        prices.push({ price_id: x.price_id, label, currency: cur, recurring: rec, set: s2, before: b });
+        if (s2.amount != null) { const big = b.amount > 0 && (s2.amount >= b.amount * 3 || s2.amount <= b.amount / 3); lines.push(pname + ": price “" + label + "” " + gcMoney(b.amount, cur, rec) + " → " + gcMoney(s2.amount, cur, rec) + (big ? " (a big change: check the amount before you approve)" : "")); }
+        if (s2.compareAtPrice != null) lines.push(pname + ": “" + label + "” compare-at price " + gcMoney(b.compareAtPrice, cur, rec) + " → " + gcMoney(s2.compareAtPrice, cur, rec));
+      }
+      if (!Object.keys(set).length && !prices.length) continue;
+      ops.push({ op, product_id: ch.product_id, name: pname, set, before, prices });
+    } else throw new Error("I can change contacts, tags, deal stages, products and prices, and calendar hours in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
   }
   if (!ops.length) throw new Error("Nothing to change: it's already like that.");
   return { ops, lines };
@@ -120,7 +176,7 @@ async function gcApply(env, p) {
   const log = await gcLog(env);
   if (log.changes.some((x) => x.action_id && x.action_id === p.action_id)) return { ok: true, already: true };
   const rec = { id: "gc" + Date.now().toString(36), action_id: p.action_id || null, at: new Date().toISOString(), summary: String(p.summary || "").slice(0, 200), applied: [] };
-  let err = null;
+  let err = null, stale = false;
   for (const o of p.ops || []) {
     try {
       if (o.op === "contact") {
@@ -140,12 +196,29 @@ async function gcApply(env, p) {
         const done = [];
         try { for (const d of o.deals) { await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: o.pipeline_id, pipelineStageId: o.stage_id }); done.push(d); } }
         finally { if (done.length) rec.applied.push({ ...o, deals: done }); }
+      } else if (o.op === "product") {
+        // re-read first: a price someone changed since the card was made is never overwritten
+        const pr = await gcProduct(env, o.product_id);
+        if (!pr) throw new Error("couldn't read " + o.name + " just now");
+        const cur = [];
+        for (const x of o.prices || []) {
+          const pc = await gcPrice(env, o.product_id, x.price_id);
+          if (!pc) throw new Error("couldn't read the price “" + x.label + "” of " + o.name + " just now");
+          for (const k of Object.keys(x.set)) if (gcNum(pc[k]) !== x.before[k] && gcNum(pc[k]) !== x.set[k]) throw Object.assign(new Error("the price “" + x.label + "” of " + o.name + " has changed since this card was made (now " + gcMoney(pc.amount, pc.currency, x.recurring) + "), so I left it: ask again for a fresh card"), { stale: true });
+          cur.push([x, pc]);
+        }
+        for (const f of Object.keys(o.set)) if (String(pr[f] ?? "") !== o.before[f] && String(pr[f] ?? "") !== o.set[f]) throw Object.assign(new Error(o.name + "'s " + f + " has changed since this card was made, so I left it: ask again for a fresh card"), { stale: true });
+        const done = { ...o, prices: [], set: {} };
+        try {
+          if (Object.keys(o.set).length) { await req(env, "PUT", "/products/" + gcEnc(o.product_id), { ...gcKeep(pr, GC_PRODUCT_KEEP), ...o.set, locationId: env.GHL_LOCATION_ID }); done.set = o.set; }
+          for (const [x, pc] of cur) { await req(env, "PUT", "/products/" + gcEnc(o.product_id) + "/price/" + gcEnc(x.price_id), { ...gcKeep(pc, GC_PRICE_KEEP), ...x.set, locationId: env.GHL_LOCATION_ID }); done.prices.push(x); }
+        } finally { if (Object.keys(done.set).length || done.prices.length) rec.applied.push(done); }
       }
-    } catch (e) { err = String(e && e.message || e).slice(0, 160); break; }
+    } catch (e) { err = String(e && e.message || e).slice(0, 200); stale = Boolean(e && e.stale); break; }
   }
   if (rec.applied.length) { log.changes.push(rec); await gcSave(env, log); }
   await audit(env, { actor: "Owner", action: "ghl_care_applied", target_type: "ghl", target_id: rec.id, summary: (rec.summary || "GoHighLevel change") + (err ? " (stopped part way: " + err + ")" : "") }).catch(() => {});
-  if (err) throw new Error("Changed " + rec.applied.length + " of " + (p.ops || []).length + " steps, then GoHighLevel said: " + err + ". What changed can be undone in Settings.");
+  if (err) throw new Error("Changed " + rec.applied.length + " of " + (p.ops || []).length + " steps, then " + (stale ? "stopped: " : "GoHighLevel said: ") + err + ". What changed can be undone in Settings.");
   return { ok: true, change_id: rec.id, steps: rec.applied.length };
 }
 // Undo: put back what Command changed, skipping anything changed by someone else since.
@@ -181,6 +254,23 @@ async function gcUndo(env, id) {
         if (!cur || cur.pipelineStageId !== o.stage_id || !d.from_stage) { skipped.push(d.name + " deal (" + (cur ? "moved since" : "couldn't read it") + ")"); continue; }
         await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: d.from_pipeline, pipelineStageId: d.from_stage });
         back++;
+      }
+      if (back) undone++;
+    } else if (o.op === "product") {
+      let back = 0;
+      for (const x of [...(o.prices || [])].reverse()) {
+        const pc = await gcPrice(env, o.product_id, x.price_id);
+        if (!pc || Object.keys(x.set).some((k) => gcNum(pc[k]) !== x.set[k])) { skipped.push(o.name + " price “" + x.label + "” (" + (pc ? "changed since" : "couldn't read it") + ")"); continue; }
+        const body = { ...gcKeep(pc, GC_PRICE_KEEP), locationId: env.GHL_LOCATION_ID };
+        for (const k of Object.keys(x.set)) { if (x.before[k] == null) delete body[k]; else body[k] = x.before[k]; }
+        await req(env, "PUT", "/products/" + gcEnc(o.product_id) + "/price/" + gcEnc(x.price_id), body);
+        back++;
+      }
+      if (Object.keys(o.set || {}).length) {
+        const pr = await gcProduct(env, o.product_id);
+        const body = {};
+        for (const [f, v] of Object.entries(o.set)) { if (pr && String(pr[f] ?? "") === v) body[f] = o.before[f]; else skipped.push(o.name + " " + f + " (" + (pr ? "changed since" : "couldn't read it") + ")"); }
+        if (Object.keys(body).length) { await req(env, "PUT", "/products/" + gcEnc(o.product_id), { ...gcKeep(pr, GC_PRODUCT_KEEP), ...body, locationId: env.GHL_LOCATION_ID }); back++; }
       }
       if (back) undone++;
     }

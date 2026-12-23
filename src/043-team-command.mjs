@@ -6,6 +6,7 @@ var SHARED = [
   "ghl_create_contact",
   "ghl_update_contact",
   "ghl_list_pipelines",
+  "ghl_list_products",
   "ghl_create_opportunity",
   "ghl_move_opportunity",
   "ghl_list_calendars",
