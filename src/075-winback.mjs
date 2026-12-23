@@ -241,3 +241,52 @@ async function wbHourly(env) {
   if (a && a.skipped === "Studio's own Command") return CRON_NOT_DUE;
   return err.length ? { error: err.join("; ") } : { scan: a, send: b, results: c };
 }
+// v462 (NICE 12b) Command chat: the owner asks "run a win-back now" or "how's win-back going". Running makes the
+// week's list as ONE approval card, exactly like the Monday run (nothing is ever sent from the chat: the owner still
+// approves the card on its own). It won't make a list while win-back is switched off, while last week's card still
+// waits, or while an approved list is still going out. The status answer reads the settings and the latest lists:
+// waiting, going out or finished, how many were sent and who has booked again.
+var WB_STATUS_WORDS = { waiting: "waiting for your approval", sending: "going out now, a few an hour in business hours", sent: "all sent", closed: "closed" };
+async function wbChatGate(env) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { ok: false, error: "Win-back runs on a client's Command only, so there's nothing to run or show here." };
+  if (!(await planHas(env, "winback").catch(() => false))) return { ok: false, error: planNeedMsg("winback") };
+  return null;
+}
+async function wbChatStatus(env) {
+  const stop = await wbChatGate(env); if (stop) return stop;
+  let s, cfg;
+  try { s = await wbState(env); cfg = wbCfg(await getSettings(env)); } catch (e) { return { ok: false, error: "I couldn't read win-back just now. Try again in a minute." }; }
+  const v = wbCfgView(cfg);
+  const tz = await localTz(env).catch(() => "Australia/Brisbane");
+  const day = (iso) => { try { return new Intl.DateTimeFormat("en-AU", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso)); } catch { return String(iso || "").slice(0, 10); } };
+  const lists = s.campaigns.slice(-3).reverse().map((c) => {
+    const q = Array.isArray(c.queue) ? c.queue : [];
+    const won = q.filter((x) => x.won).map((x) => x.name || "Someone");
+    return { made: day(c.created), status: WB_STATUS_WORDS[c.status] ? (c.status === "closed" && c.closed ? "closed (" + (c.closed === "unanswered" ? "not approved within 3 weeks" : c.closed) + ")" : WB_STATUS_WORDS[c.status]) : String(c.status || ""), people: c.total || 0, sent: c.sent || 0, still_to_send: c.status === "sending" ? q.filter((x) => !x.done).length : 0, won_back: c.won || 0, won_back_names: won.slice(0, 10), ...(c.status === "waiting" ? { approval_card_id: c.action_id } : {}) };
+  });
+  return {
+    ok: true,
+    on: v.on,
+    settings: v.on ? "On: a list each Monday at 10am of people whose last visit was " + v.months + "+ months ago and who have nothing booked, up to " + v.per_week + " people, on one card for you to approve." : "Off: no new lists and nothing more sent until it's switched back on in Settings › Brand & features.",
+    months: v.months, per_week: v.per_week,
+    latest_lists: lists,
+    won_back_total: s.campaigns.reduce((a, c) => a + (c.won || 0), 0),
+    asked_in_last_year: Object.keys(s.sent || {}).length,
+    note: lists.length ? "Won back means they booked again after their win-back message." : "No win-back lists yet."
+  };
+}
+async function wbChatRun(env) {
+  const stop = await wbChatGate(env); if (stop) return stop;
+  if (!enabled(env)) return { ok: false, error: "GoHighLevel isn't connected, so I can't read your bookings to make a win-back list." };
+  let s, cfg;
+  try { s = await wbState(env); cfg = wbCfg(await getSettings(env)); } catch (e) { return { ok: false, error: "I couldn't read win-back just now, so no list was made. Try again in a minute." }; }
+  if (!cfg.on) return { ok: false, made_card: false, error: "Win-back is switched off, so I haven't made a list. Switch it on in Settings › Brand & features › Win back past customers, then ask again." };
+  const going = s.campaigns.find((c) => c.status === "sending");
+  if (going) return { ok: false, made_card: false, error: "Your last win-back list is still going out (" + (going.sent || 0) + " of " + (going.total || 0) + " sent), so I haven't made another one. Ask again once it's finished." };
+  const r = await wbScan(env, { force: true }).catch((e) => ({ error: String(e && e.message || e).slice(0, 160) }));
+  if (r && r.error) return { ok: false, made_card: false, error: "I couldn't make the win-back list just now (" + r.error + "). Nothing was sent." };
+  if (r && r.skipped) return { ok: true, made_card: false, note: /still waiting/.test(r.skipped) ? "Last win-back list is still waiting for your approval, so I haven't made another. Approve or skip that card first." : "No list made: " + r.skipped + "." };
+  if (r && r.ok && !r.found) return { ok: true, made_card: false, found: 0, note: "Nobody to win back right now: no customer last seen " + Math.round(cfg.days / 30) + "+ months ago (within the last year) with nothing booked who hasn't been asked in the last " + Math.round(cfg.cooldown_days / 30) + " months and can be reached. Nothing was sent." };
+  return { ok: true, made_card: true, found: r.found, approval_card_id: r.action_id, note: "One win-back card with " + r.found + " " + (r.found === 1 ? "person" : "people") + " is waiting for your approval. Nothing is sent until you approve that card." };
+}

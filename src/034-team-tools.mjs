@@ -856,6 +856,15 @@ Object.assign(TOOL_DEFS, {
     description: "What Command has done for the business in dollars: bookings it made (valued at what a new customer is worth), staff hours saved, enquiries answered after hours, against what Command costs, with the return (e.g. 5.2x). This month so far or last month. Use for 'what has Command done for me', 'is it worth it', 'what's my ROI', reports and sales proof. Always say these are estimates.",
     input_schema: { type: "object", properties: { month: { type: "string", enum: ["this", "last"], description: "This month so far (default) or last month." } } }
   },
+  // v462 (NICE 12b) win-back from the chat: make this week's list now (one approval card, never a send) and how it's going
+  propose_win_back: {
+    description: "Win back past customers: the owner asked you to run a win-back now. Makes this week's list (customers whose last visit was a few months ago and who have nothing booked) as ONE approval card for the owner, the same card the Monday run makes. It never sends anything: say the card is waiting for their approval. It won't make a list while win-back is switched off, while the last card still waits, or while an approved list is still going out; pass on what it says.",
+    input_schema: { type: "object", properties: {} }
+  },
+  win_back_status: {
+    description: "How win-back is going: whether it's on, how many months since a customer's last visit and how many people per list, the latest lists (waiting for approval, going out or all sent) with how many were sent and who booked again (won back), and totals. Use for 'how's win-back going', 'who have we won back', 'did the win-back work'. Read only.",
+    input_schema: { type: "object", properties: {} }
+  },
   google_rank_check: {
     description: "Where a website ranks on Google and Google Maps for a keyword in a suburb or city (live check, costs a fraction of a cent, capped monthly). Use for 'where do we rank for X', 'how does this prospect show up on Google', or before a sales call to say 'you're #14 for physio Noosa'. Needs the website domain, the keyword a customer would type, and the place.",
     input_schema: { type: "object", properties: { domain: { type: "string", description: "Their website, e.g. harbourphysio.com.au" }, keyword: { type: "string", description: "What a customer types, e.g. physio noosa" }, location: { type: "string", description: "Suburb or city, e.g. Noosa Heads QLD" } }, required: ["domain", "keyword"] }
@@ -3520,6 +3529,10 @@ async function runTool(name, input, ctx) {
       const L = await valueLedger(env, { offset: input.month === "last" ? -1 : 0 });
       return { period: L.period.label + (L.period.month_to_date ? " (so far)" : ""), estimated_value_aud: L.total_value, bookings: L.bookings, value_per_booking_aud: L.settings.per_booking, booking_value_aud: L.booking_value, hours_saved: L.hours_saved, staff_rate_aud: L.settings.hourly_rate, time_value_aud: L.time_value, answered: L.answered, after_hours: L.after_hours, cost_aud: L.cost.total, cost_is: L.cost.note, return_x: L.roi, breakdown: L.lines.map((l) => l.label + ": " + l.count), note: "Estimates from work Command actually finished. Bookings use the value per booking; other work counts as staff time saved. Owners change the values in Command > Value." };
     }
+    case "propose_win_back":
+      return wbChatRun(env);
+    case "win_back_status":
+      return wbChatStatus(env);
     case "google_rank_check": {
       const r = await rankCheck(env, input);
       return { summary: r.domain + " for \"" + r.keyword + "\" in " + r.location + ": " + rankLine(r), organic: r.organic, maps: r.maps, local_pack: r.local_pack, ranking_url: r.url, google_top_3: r.top, maps_top_3: r.maps_top, ai_overview_shown: r.ai_overview };

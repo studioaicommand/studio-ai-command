@@ -16,6 +16,8 @@ var SHARED = [
   "phone_calls",
   "google_rank_check",
   "value_report",
+  "propose_win_back",
+  "win_back_status",
   "privacy_wording",
   "find_no_website_businesses",
   "add_businesses_to_outreach",
@@ -129,7 +131,10 @@ var CLIENT_HIDDEN_AGENT_TOOLS = new Set(["build_studio_website", "upgrade_draft_
 function cmdClientHiddenTool(env, name) { return cmdIsClient(env) && (CLIENT_HIDDEN_COMMAND_TOOLS.has(name) || CLIENT_HIDDEN_AGENT_TOOLS.has(name) || (typeof STUDIO_ONLY_TOOLS !== "undefined" && STUDIO_ONLY_TOOLS.has(name))); }
 function cmdClientHiddenShift(env, shift) { if (!cmdIsClient(env) || !shift) return false; const id = String(typeof shift === "string" ? shift : shift.id || ""); return CLIENT_HIDDEN_SHIFTS.has(id) || /^prospect_hunt/.test(id) || shift.kind === "hunt" || (typeof INST_SHIFTS_ON !== "undefined" && !INST_SHIFTS_ON.includes(id)); }
 var CLIENT_SHIFT_DESC = "Run one of this business's scheduled shifts right now in the background (for example morning_briefing, client_health, finance_check, content_plan, ops_health). team_control overview lists them.";
+// v462 (NICE 12b) win-back belongs to a client's Command, so Studio's own Command isn't offered its chat tools
+var CLIENT_ONLY_COMMAND_TOOLS = new Set(["propose_win_back", "win_back_status"]);
 function cmdToolsFor(env, tools) {
+  if (Array.isArray(tools) && !cmdIsClient(env)) return tools.filter((t) => !CLIENT_ONLY_COMMAND_TOOLS.has(t && t.name));
   if (!Array.isArray(tools) || !cmdIsClient(env)) return tools;
   return tools.filter((t) => !cmdClientHiddenTool(env, t && t.name)).map((t) => (t.name === "run_team_shift" ? { ...t, description: CLIENT_SHIFT_DESC } : t));
 }
