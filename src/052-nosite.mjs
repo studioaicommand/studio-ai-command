@@ -208,7 +208,10 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
   const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const known = new Set([...existing.map((r) => norm(r.business_name)), ...existing.map((r) => norm(r.phone)).filter((x) => x.length > 7)]);
   const knownSites = new Set(existing.map((r) => siteKey(r.website || "")).filter(Boolean));
-  const fresh = (found.places || []).filter((b) => b.business_name && b.phone && b.open && !known.has(norm(b.business_name)) && !known.has(norm(b.phone)) && !(noSiteReal(b.website) && knownSites.has(siteKey(b.website))))
+  // v453 (SHOULD 95) a business the AI already looked up and left out in the last 30 days isn't looked up again
+  const researched = await researchSeen(env, "nosite").catch(() => new Set()), leftOut = [];
+  const keysOf = (b) => [norm(b.business_name), norm(b.phone).length > 7 ? norm(b.phone) : ""];
+  const fresh = (found.places || []).filter((b) => b.business_name && b.phone && b.open && !known.has(norm(b.business_name)) && !known.has(norm(b.phone)) && !(noSiteReal(b.website) && knownSites.has(siteKey(b.website))) && !keysOf(b).some((k) => k && researched.has(k)))
     .sort((a, b) => (b.google_reviews || 0) - (a.google_reviews || 0));
   // v176 busy enough to be worth it (when Google shows the numbers), and never a niche Ty has ruled out.
   const exRe = (cfg.exclude || []).length ? new RegExp((cfg.exclude || []).map((x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i") : null;
@@ -226,7 +229,7 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
   const old = checks.filter(([, a]) => a).map(([b, a]) => ({ ...b, ancient: a }));
   // v176 modern sites: the busiest few get a designer's eye on their branding (from a real screenshot).
   const modern = checks.filter(([, a, d]) => !a && !d).map(([b]) => b).sort((a, b) => nsBusy(b) - nsBusy(a)).slice(0, Math.max(0, +cfg.brand_checks || 0));
-  const weak = (await Promise.all(modern.map(async (b) => { const bc = await nsBrandCheck(env, u, b); return bc && bc.score <= 5 && (bc.problems || []).length ? { ...b, brand: bc } : null; }))).filter(Boolean);
+  const weak = (await Promise.all(modern.map(async (b) => { const bc = await nsBrandCheck(env, u, b); if (bc && bc.score <= 5 && (bc.problems || []).length) return { ...b, brand: bc }; if (bc) leftOut.push(...keysOf(b)); return null; }))).filter(Boolean);
   const gone = checks.filter(([, , d]) => d).map(([b, , d]) => ({ ...b, dead: d, website: "" }));
   const kindOf = (b) => b.brand ? "branding" : b.ancient ? "outdated" : b.dead ? "dead" : "none";
   const pool = [...fresh.filter((b) => !noSiteReal(b.website)), ...gone, ...old, ...weak].sort((a, b) => nsScore(b, kindOf(b)) - nsScore(a, kindOf(a))).slice(0, want);
@@ -236,12 +239,12 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
       const c = await noSiteContact(env, u, b, city).catch(() => null);
       // Found a website after all: keep it only if it's really outdated
       if (!b.ancient && !b.brand && c && noSiteReal(c.website)) {
-        if (knownSites.has(siteKey(c.website))) { res.had_site++; return; }
+        if (knownSites.has(siteKey(c.website))) { res.had_site++; leftOut.push(...keysOf(b)); return; }
         const d2 = await noSiteDead(c.website).catch(() => null);
         if (d2) b = { ...b, dead: d2 };
         else {
           const a2 = noSiteAncient(await wsdCheckSite(/^https?:/i.test(c.website) ? c.website : "https://" + c.website).catch(() => null));
-          if (!a2) { res.had_site++; return; }
+          if (!a2) { res.had_site++; leftOut.push(...keysOf(b)); return; }
           b = { ...b, website: c.website, ancient: a2 };
         }
       }
@@ -249,7 +252,7 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
       // v177 free mode (no Google Places): the rating and review count come from the contact lookup, and the
       // busy check is applied then. Unknown stays allowed, but a known quiet business is dropped.
       if (b.google_reviews == null && Number.isInteger(c?.google_reviews)) b = { ...b, google_reviews: c.google_reviews, google_rating: b.google_rating ?? (typeof c.google_rating === "number" ? c.google_rating : null) };
-      if ((b.google_reviews != null && b.google_reviews < (+cfg.min_reviews || 0)) || (b.google_rating != null && b.google_rating < (+cfg.min_rating || 0))) { res.too_quiet_or_excluded = (res.too_quiet_or_excluded || 0) + 1; return; }
+      if ((b.google_reviews != null && b.google_reviews < (+cfg.min_reviews || 0)) || (b.google_rating != null && b.google_rating < (+cfg.min_rating || 0))) { res.too_quiet_or_excluded = (res.too_quiet_or_excluded || 0) + 1; leftOut.push(...keysOf(b)); return; }
       const site = b.ancient || brand ? (/^https?:/i.test(b.website) ? b.website : "https://" + b.website) : null;
       const kind = brand ? "branding" : b.ancient ? "outdated" : b.dead ? "dead" : "none";
       const own = site ? await noSiteOwnEmail(site).catch(() => null) : null;
@@ -272,6 +275,7 @@ async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
     }));
   }
   await wsdLog(env, u, "nosite_find").catch(() => {});
+  await researchNote(env, "nosite", leftOut).catch(() => {});
   today.found += res.saved; today.emails += res.emails;
   today.searched = [...today.searched, { q, vertical, city, saved: res.saved, at: new Date().toISOString() }].slice(-40);
   await noSiteSave(env, { today, last: res });

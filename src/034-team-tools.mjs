@@ -1205,14 +1205,16 @@ var OUT_SEARCH_TOOL = {
 async function outSearch(env, c, leak, u) {
   const suburb = String(c.location || c.suburb || "").split(",")[0].trim() || "";
   const what = (OUTREACH[c.vertical] || {}).name || c.vertical || "service";
-  const out = await wsdAsk(env, u, "fast", {
+  // v453 (SHOULD 95) a search check saved in the last 30 days (a re-scan of an existing prospect) is reused, not run again
+  const prev = c.search && typeof c.search === "object" && c.search.at && researchFresh(c.search.at) ? c.search : null;
+  const out = prev || await wsdAsk(env, u, "fast", {
     max_tokens: 1500,
     system: "You check how visible a local Australian business is in search. Run the search a local customer would type (service + suburb), then a 'best ... near ...' search. Report only what the results show. Never guess.",
     tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2, user_location: { type: "approximate", country: "AU", timezone: "Australia/Brisbane" } }, OUT_SEARCH_TOOL],
     messages: [{ role: "user", content: `Business: ${c.business_name}\nWebsite: ${c.website || "none"}\nService: ${what}\nArea: ${suburb || "their local area"}\nSearch like a local customer, then call save_search.` }]
   }, "save_search");
   const pos = Number.isInteger(out.position) && out.position > 0 ? out.position : null;
-  const res = { query: String(out.query || `${what} ${suburb}`).slice(0, 80), position: pos, ahead: (Array.isArray(out.ahead) ? out.ahead : []).slice(0, 3).map((x) => String(x).slice(0, 60)), ai_mention: !!out.ai_mention, notes: String(out.notes || "").slice(0, 240), at: new Date().toISOString() };
+  const res = { query: String(out.query || `${what} ${suburb}`).slice(0, 80), position: pos, ahead: (Array.isArray(out.ahead) ? out.ahead : []).slice(0, 3).map((x) => String(x).slice(0, 60)), ai_mention: !!out.ai_mention, notes: String(out.notes || "").slice(0, 240), at: prev ? prev.at : new Date().toISOString() };
   if (leak && Array.isArray(leak.checks)) {
     const status = pos && pos <= 3 ? "pass" : pos && pos <= 10 ? "warn" : "fail";
     const finding = pos ? `Shows up at position ${pos} when people search "${res.query}"${res.ahead.length ? `, behind ${res.ahead.slice(0, 2).join(" and ")}` : ""}.` : `Doesn't show up when people search "${res.query}"${res.ahead.length ? `; ${res.ahead.slice(0, 2).join(" and ")} do` : ""}.`;

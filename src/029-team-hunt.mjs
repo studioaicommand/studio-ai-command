@@ -178,6 +178,7 @@ async function startHunt(env, { vertical, city, count: count2 = 15, source = "pr
   city = String(city).slice(0, 60);
   const existing = await select(env, "agent_prospects", "select=website,business_name&limit=5000").catch(() => []);
   const knownSites = new Set(existing.map((r) => siteKey(r.website)).filter(Boolean));
+  const researched = await researchSeen(env, "hunt").catch(() => new Set()); // v453 (SHOULD 95) looked at and left out in the last 30 days
   // v151 what the cold emails sell: the Growth Pack (default) or Studio Command with the live demo
   pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
   const style = outResolveStyle((await outCfg(env).catch(() => ({}))).style);
@@ -224,7 +225,7 @@ Then call submit_candidates once. Don't write anything else.` }];
   for (const c of clinics) {
     const key = siteKey(c.website || "");
     if (!key && c.phone && c.business_name) { await outNoSite(env, c, vertical, city, job).catch(() => {}); continue; }
-    const why = !key ? "no website" : knownSites.has(key) ? "already in prospects" : seen.has(key) ? "duplicate" : c.vertical && c.vertical !== vertical && !OUTREACH[c.vertical] ? "not a target industry" : IND.health && OFF_TARGET.test(c.business_name + " " + key) ? "doesn't look like a clinic" : vertical === "property" && /\bsales only\b|buyers? agent/i.test(c.business_name) ? "sales-only agency" : null;
+    const why = !key ? "no website" : knownSites.has(key) ? "already in prospects" : researched.has(key) ? "researched in the last 30 days" : seen.has(key) ? "duplicate" : c.vertical && c.vertical !== vertical && !OUTREACH[c.vertical] ? "not a target industry" : IND.health && OFF_TARGET.test(c.business_name + " " + key) ? "doesn't look like a clinic" : vertical === "property" && /\bsales only\b|buyers? agent/i.test(c.business_name) ? "sales-only agency" : null;
     if (why) {
       job.results.skipped.push({ name: c.business_name, why });
       continue;
@@ -301,7 +302,7 @@ async function huntStep(env, id) {
   if (!batch.length) return finishHunt(env, job);
   const origin = env.PUBLIC_ORIGIN || DEFAULT_ORIGIN;
   const ready = [];
-  const su = wsdUsage();
+  const su = wsdUsage(), leftOut = [];
   await Promise.all(batch.map(async (c) => {
     try {
       // v243 a website that takes over 70 seconds to scan waits for the next step; after 2 slow tries it's skipped
@@ -330,6 +331,7 @@ async function huntStep(env, id) {
       if (!job.manual && leak.search?.position && leak.search.position <= 3 && (leak.leak_score || 0) < 35) {
         c.state = "skipped";
         job.results.skipped.push({ name: c.business_name, why: `already #${leak.search.position} on Google with a sound site (not in pain)` });
+        leftOut.push(siteKey(c.website || ""));
         return;
       }
       const pub = publishedEmail({ email: c.email, website: c.website, scanEmails: rep.home?.emails || [], sourceUrl: c.email_source_url });
@@ -360,6 +362,7 @@ async function huntStep(env, id) {
     }
   }));
   if (su.fast.calls) await wsdLog(env, su, "outreach_search").catch(() => {});
+  if (!job.manual && job.kind !== "rescan") await researchNote(env, "hunt", leftOut).catch(() => {});
   job.done = job.candidates.filter((c) => c.state !== "pending").length;
   await saveJob(env, job);
   if (ready.length) {
@@ -716,7 +719,7 @@ async function startRescan(env, { limit = 12 } = {}) {
     done: 0,
     results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] },
     report_id: null,
-    candidates: todo.map((p) => ({ business_name: p.business_name, website: siteKey(p.website), vertical: p.vertical, location: p.location, phone: p.phone, email: p.email, email_source_url: p.email_source_url, google_rating: p.google_rating, google_reviews: p.google_reviews, locations: p.leak_report?.packet?.snapshot?.locations || null, practitioners: p.leak_report?.packet?.snapshot?.practitioners || null, state: "pending" }))
+    candidates: todo.map((p) => ({ business_name: p.business_name, website: siteKey(p.website), vertical: p.vertical, location: p.location, phone: p.phone, email: p.email, email_source_url: p.email_source_url, google_rating: p.google_rating, google_reviews: p.google_reviews, locations: p.leak_report?.packet?.snapshot?.locations || null, practitioners: p.leak_report?.packet?.snapshot?.practitioners || null, search: p.leak_report?.search || null, state: "pending" }))
   };
   const ids = new Set(todo.map((p) => p.id));
   const pending = await select(env, "team_actions", "type=eq.campaign_enrol&status=eq.pending&select=id,params&limit=500"); // v245 fail closed: never leave a stale twin waiting
