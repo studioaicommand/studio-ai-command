@@ -53,6 +53,27 @@ function gcMins(cal, x) {
 }
 const gcMinText = (n) => (n == null ? "(not set)" : n === 0 ? "none" : n % 60 === 0 && n >= 60 ? n / 60 + " hour" + (n === 60 ? "" : "s") : n + " min");
 async function gcCalendar(env, id) { try { const d = await req(env, "GET", "/calendars/" + encodeURIComponent(id), void 0, "2021-04-15"); const c = d && (d.calendar || d); return c && String(c.id || c._id || "") === id ? c : null; } catch { return null; } }
+// v460 (15d4) workflows: only where HighLevel's Workflows API is switched on for that sub-account. When GoHighLevel
+// answers WORKFLOW_API_NOT_ENABLED_FOR_LOCATION the owner is told so plainly and nothing goes on a card.
+var GC_WF_OFF = "GoHighLevel's Workflows API isn't switched on for this business's account, so I can't see or change workflows from here. Studio Flow can change them for you in GoHighLevel.";
+const gcWfOff = (e) => /WORKFLOW_API_NOT_ENABLED_FOR_LOCATION|workflows? api (is )?not (enabled|switched on)/i.test(String(e && e.message || e));
+async function gcWorkflowsAll(env) {
+  try { const d = await req(env, "GET", "/workflows/?" + q({ locationId: env.GHL_LOCATION_ID })); return ((d && d.workflows) || []).filter((w) => w && (w.id || w._id)); }
+  catch (e) { if (gcWfOff(e)) throw new Error(GC_WF_OFF); throw new Error("I couldn't read the workflows in GoHighLevel just now, so nothing was put on a card. Try again in a minute."); }
+}
+async function gcWorkflow(env, id) { return (await gcWorkflowsAll(env)).find((w) => String(w.id || w._id) === id) || null; }
+const gcWfLive = (w) => String((w && w.status) || "").toLowerCase() === "published";
+// a contact's own place in a workflow: start (POST) or stop (DELETE); the Workflows API being off is said plainly
+async function gcWfReq(env, method, cid, wid) {
+  try { return await req(env, method, "/contacts/" + gcEnc(cid) + "/workflow/" + gcEnc(wid), method === "POST" ? {} : void 0); }
+  catch (e) { if (gcWfOff(e)) throw new Error(GC_WF_OFF); throw e; }
+}
+async function gcListWorkflows(env) {
+  if (!enabled(env)) return { error: "GoHighLevel isn't connected to this Command yet." };
+  let all;
+  try { all = await gcWorkflowsAll(env); } catch (e) { return { error: String(e.message || e).replace(", so nothing was put on a card", "") }; }
+  return { workflows: all.slice(0, 50).map((w) => ({ workflow_id: String(w.id || w._id), name: String(w.name || "").slice(0, 100), status: gcWfLive(w) ? "published" : "draft", updated: w.updatedAt || null })), total: all.length };
+}
 // what the owner sees: products with their prices, so the AI can find the ids
 async function gcListProducts(env, search) {
   if (!enabled(env)) return { error: "GoHighLevel isn't connected to this Command yet." };
@@ -203,7 +224,41 @@ async function gcPlan(env, changes) {
       }
       if (!Object.keys(set).length && !prices.length) continue;
       ops.push({ op, product_id: ch.product_id, name: pname, set, before, prices });
-    } else throw new Error("I can change contacts, tags, deal stages, products and prices, and a calendar's hours, appointment length and buffers in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
+    } else if (op === "workflow") {
+      // v460 (15d4) start or stop one workflow for up to 100 contacts on ONE card. Starting runs the workflow's own
+      // steps (texts, emails) for them, so people who asked not to be contacted are left out and the card says what
+      // undo can and can't do. Only where the Workflows API is switched on for this sub-account.
+      const action = ch.action === "remove" ? "remove" : "add";
+      if (!gcOk(ch.workflow_id)) throw new Error("Find the workflow first with ghl_list_workflows.");
+      const ids = [...new Set((ch.contact_ids || []).map(String).filter(gcOk))];
+      if (!ids.length) throw new Error("Say which contacts (find them with ghl_search_contacts).");
+      if (ids.length > GC_MAX_CONTACTS) throw new Error("That's more than " + GC_MAX_CONTACTS + " people: split it up.");
+      const wf = await gcWorkflow(env, ch.workflow_id);
+      if (!wf) throw new Error("I can't find that workflow in GoHighLevel: check it with ghl_list_workflows.");
+      const wname = String(wf.name || "workflow").slice(0, 80);
+      if (action === "add" && !gcWfLive(wf)) throw new Error("“" + wname + "” is a draft in GoHighLevel, so adding people to it does nothing. It has to be published there first.");
+      const who = []; let unread = 0, dnd = 0;
+      for (const id of ids) {
+        let c = null;
+        try { c = await gcContactOf(env, id); } catch {}
+        if (!c || String(c.id || "") !== id) { unread++; continue; }
+        if (action === "add" && c.dnd === true) { dnd++; continue; }
+        who.push({ id, name: gcName(c) });
+      }
+      if (!who.length && unread && !dnd) throw new Error("I couldn't read " + (unread > 1 ? "those contacts" : "that contact") + " in GoHighLevel just now, so nothing was put on a card. Find " + (unread > 1 ? "them" : "it") + " again with ghl_search_contacts.");
+      if (!who.length) throw new Error("Everyone you named has asked not to be contacted" + (unread ? " or couldn't be read" : "") + ", so nobody was put on a card.");
+      ops.push({ op, action, workflow_id: String(wf.id || wf._id), workflow: wname, people: who });
+      const n = who.length + " contact" + (who.length > 1 ? "s" : "") + ": " + who.slice(0, 10).map((w) => w.name).join(", ") + (who.length > 10 ? " and " + (who.length - 10) + " more" : "");
+      if (action === "add") {
+        lines.push("Start the “" + wname + "” workflow for " + n);
+        lines.push("This starts “" + wname + "” for them now, including any texts or emails it sends. Undo stops the rest of its steps; anything already sent stays sent.");
+      } else {
+        lines.push("Stop the “" + wname + "” workflow for " + n);
+        lines.push("Undo can't put them back: adding them again would start “" + wname + "” from its first step.");
+      }
+      if (dnd) lines.push("Left out " + dnd + " who asked not to be contacted.");
+      if (unread) lines.push("Left out " + unread + " contact" + (unread > 1 ? "s" : "") + " I couldn't read in GoHighLevel just now.");
+    } else throw new Error("I can change contacts, tags, deal stages, products and prices, a calendar's hours, appointment length and buffers, and who is in a workflow in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
   }
   if (!ops.length) throw new Error("Nothing to change: it's already like that.");
   return { ops, lines };
@@ -246,6 +301,18 @@ async function gcApply(env, p) {
         const done = [];
         try { for (const d of o.deals) { await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: o.pipeline_id, pipelineStageId: o.stage_id }); done.push(d); } }
         finally { if (done.length) rec.applied.push({ ...o, deals: done }); }
+      } else if (o.op === "workflow") {
+        // re-read first: a workflow taken back to draft since the card was made gets nobody added
+        const wf = await gcWorkflow(env, o.workflow_id);
+        if (!wf) throw new Error("couldn't find the “" + o.workflow + "” workflow just now");
+        if (o.action === "add" && !gcWfLive(wf)) throw Object.assign(new Error("the “" + o.workflow + "” workflow isn't published any more, so I didn't add anyone: ask again once it's published"), { stale: true });
+        const done = [], late = [];
+        try {
+          for (const w of o.people) {
+            if (o.action === "add") { let c = null; try { c = await gcContactOf(env, w.id); } catch {} if (!c || String(c.id || "") !== w.id || c.dnd === true) { late.push(w); continue; } }
+            await gcWfReq(env, o.action === "add" ? "POST" : "DELETE", w.id, o.workflow_id); done.push(w);
+          }
+        } finally { if (done.length) rec.applied.push({ ...o, people: done, left_out: late.map((w) => w.name) }); }
       } else if (o.op === "product") {
         // re-read first: a price someone changed since the card was made is never overwritten
         const pr = await gcProduct(env, o.product_id);
@@ -315,6 +382,14 @@ async function gcUndo(env, id) {
         if (!cur || cur.pipelineStageId !== o.stage_id || !d.from_stage) { skipped.push(d.name + " deal (" + (cur ? "moved since" : "couldn't read it") + ")"); continue; }
         await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: d.from_pipeline, pipelineStageId: d.from_stage });
         back++;
+      }
+      if (back) undone++;
+    } else if (o.op === "workflow") {
+      if (o.action === "remove") { skipped.push(o.people.length + " stopped in the “" + o.workflow + "” workflow (adding them back would start it again from its first step)"); continue; }
+      let back = 0;
+      for (const w of o.people) {
+        try { await gcWfReq(env, "DELETE", w.id, o.workflow_id); back++; }
+        catch (e) { skipped.push(w.name + " in the “" + o.workflow + "” workflow (" + (String(e.message) === GC_WF_OFF ? "the Workflows API is off now" : "GoHighLevel said no") + ")"); }
       }
       if (back) undone++;
     } else if (o.op === "product") {
