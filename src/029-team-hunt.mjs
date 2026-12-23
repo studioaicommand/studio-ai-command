@@ -181,7 +181,7 @@ async function startHunt(env, { vertical, city, count: count2 = 15, source = "pr
   const researched = await researchSeen(env, "hunt").catch(() => new Set()); // v453 (SHOULD 95) looked at and left out in the last 30 days
   // v151 what the cold emails sell: the Growth Pack (default) or Studio Command with the live demo
   pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
-  const style = outResolveStyle((await outCfg(env).catch(() => ({}))).style);
+  const oc = await outCfg(env).catch(() => ({})), style = outResolveStyle(oc.style, oc);
   const job = { id: crypto.randomUUID(), vertical, city, count: n, source, pitch, style, status: "searching", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
   await saveJob(env, job);
   const usage = emptyUsage();

@@ -1142,7 +1142,13 @@ async function aiBudgetRoute(p, m, body, env) {
 // AI search, scores it, builds a homepage concept + leak report + AI receptionist demo, and writes the email.
 // Sending ramps up with the new outreach domain's warm-up, and demos are only built for what can be sent that day.
 var OUT_RAMP = [[0, 20], [3, 35], [6, 50], [9, 70], [12, 85], [15, 100]];
-var OUT_DEFAULT = { on: false, target: 50, start: null, cities: ["Brisbane", "Gold Coast", "Sunshine Coast", "Sydney", "Melbourne"], verticals: [], hours: [6, 19], pitch: "growth_pack" };
+var OUT_DEFAULT = { on: false, target: 50, start: null, cities: ["Brisbane", "Gold Coast", "Sunshine Coast", "Sydney", "Melbourne"], verticals: [], hours: [6, 19], pitch: "growth_pack", style: "permission", ab_pct: 20, niche: "", restart: "2027-01-05" };
+// v455 (SHOULD 97) the lean restart: the first email is "Short, ask first" unless Ty picked another style, a "test" of
+// both styles sends at most 1 in 5 (ab_pct, 0-20) the standard way, "one niche" (niche: an industry id) keeps every
+// automatic hunt and no-website search to that one industry, and restart (a Brisbane date, 5 Jan 2027 to start with)
+// is the day the 3-week result line on the Outreach page counts from. None of this turns anything on: Autopilot, the
+// no-website finder and the after-hours check keep the on/off Ty saved.
+function outNiche(cfg) { const n = cfg && cfg.niche; return n && typeof OUTREACH !== "undefined" && OUTREACH[n] ? n : ""; }
 // v354 (58b8b11) What the cold emails sell and how the first one is written (OUT_PITCHES, outPitchText, outStyleText...) live in
 // the Studio-only 023a-studio-sales-text, left out of a client's build with the rest of Studio's outreach.
 function outDayStart() {
@@ -1261,7 +1267,8 @@ async function outreachAutopilot(env, settings) {
   const live = (await jobs(env)).filter((j) => j.status === "running" || j.status === "searching");
   const want = Math.min(3 - live.length, Math.ceil((cap - st.queued_today) / 8));
   // v49: industries that book get more of the day's hunts (smoothed, so every industry still gets tried)
-  const verts = await outVertWeights(env, cfg.verticals?.length ? cfg.verticals : Object.keys(OUTREACH)).catch(() => cfg.verticals?.length ? cfg.verticals : Object.keys(OUTREACH));
+  const niche = outNiche(cfg);
+  const verts = niche ? [niche] : await outVertWeights(env, cfg.verticals?.length ? cfg.verticals : Object.keys(OUTREACH)).catch(() => cfg.verticals?.length ? cfg.verticals : Object.keys(OUTREACH));
   for (let i = 0; i < want; i++) {
     const k = (Math.floor(Date.now() / 36e5) + i) % 1e3;
     try {
@@ -1302,12 +1309,15 @@ async function outreachRoute(p, m, body, env) {
     if (Array.isArray(body.verticals)) next.verticals = body.verticals.filter((v) => OUTREACH[v]);
     if (OUT_PITCHES[body.pitch]) next.pitch = body.pitch;
     if (OUT_STYLES[body.style]) next.style = body.style;
+    if ("ab_pct" in body && Number.isFinite(+body.ab_pct)) next.ab_pct = Math.max(0, Math.min(20, Math.round(+body.ab_pct)));
+    if ("niche" in body) next.niche = OUTREACH[body.niche] ? body.niche : "";
+    if ("restart" in body && /^20\d\d-[01]\d-[0-3]\d$/.test(String(body.restart)) && Number.isFinite(Date.parse(body.restart + "T00:00:00+10:00"))) next.restart = String(body.restart);
     if (body.restart_warmup) next.start = new Date().toISOString();
     if (+body.email_cap >= 5 && +body.email_cap <= 100 || Array.isArray(body.domains)) { const st = await getSettings(env); const cc = { ...st.campaign || {} }; if (+body.email_cap >= 5 && +body.email_cap <= 100) cc.per_domain_cap = Math.round(+body.email_cap); if (Array.isArray(body.domains)) { const ds = body.domains.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[a-z0-9.-]+[.][a-z]{2,}$/.test(x)).slice(0, 10); if (ds.length) cc.sending_domains = ds; } await saveSetting(env, "campaign", cc); }
     if (!next.cities.length) next.cities = OUT_DEFAULT.cities;
     if ("stream2_on" in body) await s2Set(env, body.stream2_on);
     await saveSetting(env, "outreach_daily", next);
-    await audit(env, { actor: "Ty", action: "outreach_daily", summary: `Outreach autopilot ${next.on ? "on" : "off"}, target ${next.target}/day, selling ${OUT_PITCHES[next.pitch] || OUT_PITCHES.growth_pack}` }).catch(() => {});
+    await audit(env, { actor: "Ty", action: "outreach_daily", summary: `Outreach autopilot ${next.on ? "on" : "off"}, target ${next.target}/day, selling ${OUT_PITCHES[next.pitch] || OUT_PITCHES.growth_pack}${outNiche(next) ? ", one niche: " + OUTREACH[next.niche].name : ""}` }).catch(() => {});
     return J({ ok: true, cfg: next, capacity: outCapacity(next) });
   }
   if (p === "/outreach/today" && m === "GET") return J({ ok: true, ...await outToday(env), stats: await outStats(env) });

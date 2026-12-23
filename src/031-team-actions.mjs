@@ -571,6 +571,9 @@ async function dmDaily(env) {
   const fu = await dmFollowups(env, q, u);
   if (fu) { await dmSave(env, q); await wsdLog(env, u, "dm_desk").catch(() => {}); }
   if (!q.cfg.autofill || q.cfg.last_fill === bn.date) return { followups: fu };
+  // v455 (SHOULD 97) with the outreach Autopilot off, the DM Desk doesn't find or write to new businesses on its own
+  // (follow-ups to DMs already sent still go in the queue, and Ty can still fill it by hand)
+  if (!(await instGet(env).catch(() => null))?.custom && !(await outCfg(env).catch(() => ({ on: false }))).on) return { followups: fu, autofill: "outreach autopilot off" };
   q.cfg.last_fill = bn.date; await dmSave(env, q);
   const capTotal = Object.values(q.cfg.daily).reduce((a, b) => a + (+b || 0), 0);
   const r = await dmFill(env, { count: Math.min(25, capTotal) });

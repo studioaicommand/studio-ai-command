@@ -185,6 +185,37 @@ async function sbFollowTick(env, { max = 5, checks = 15 } = {}) {
   }
   return n;
 }
+// v455 (SHOULD 97) The 3-week result line for the lean restart: from the restart day (cfg.restart, a Brisbane date,
+// 5 Jan 2027 to start with) to 21 days after it, how many cold emails went out (Command's own and campaign enrolments)
+// and follow-ups, how many businesses replied, how many calls were booked, what the outreach AI cost (the meter's
+// lead finding, research, reports, concepts and email writing rows; nothing for the website receptionist, chat or
+// client work) and the cost per booked call. Nothing from before the restart day counts.
+var OUT_COST_STAGES = ["lead_finding", "leak_report", "outreach_writing", "template_demo", "demo_research", "studio_research", "studio_build", "studio_photos", "after_hours"];
+async function outRestartLine(env, cfg) {
+  cfg = cfg || await outCfg(env).catch(() => ({}));
+  const date = /^20\d\d-[01]\d-[0-3]\d$/.test(String(cfg.restart || "")) ? cfg.restart : "2027-01-05";
+  const since = Date.parse(date + "T00:00:00+10:00"), until = since + 21 * 864e5, now = Date.now();
+  const s = new Date(since).toISOString(), inWin = (t) => { const x = Date.parse(t || ""); return x >= since && x < until; };
+  const out = { date, started: now >= since, done: now >= until, day: now < since ? 0 : Math.min(21, Math.floor((now - since) / 864e5) + 1), days: 21, emails: 0, follow_ups: 0, replies: 0, booked: 0, ai_cost_aud: 0, cost_per_booked: null };
+  if (now < since) return out;
+  const q = encodeURIComponent(s);
+  const [enr, mails, rep, book, use] = await Promise.all([
+    select(env, "team_actions", "type=eq.campaign_enrol&decided_at=gte." + q + "&select=status,decided_at&limit=3000").catch(() => []),
+    select(env, "team_actions", "type=eq.ghl_email&status=eq.done&created_at=gte." + q + "&select=params,created_at&limit=3000").catch(() => []),
+    select(env, "agent_prospects", "status=in.(replied,won)&updated_at=gte." + q + "&select=id,updated_at&limit=3000").catch(() => []),
+    select(env, "agent_prospects", "call_status=eq.booked&last_call_at=gte." + q + "&select=id,last_call_at&limit=3000").catch(() => []),
+    select(env, "team_usage", "created_at=gte." + q + "&select=source,department,cost_aud,created_at&limit=20000").catch(() => [])
+  ]);
+  const src = (m) => (m.params && m.params.source) || "";
+  out.emails = (enr || []).filter((a) => ["done", "approved", "executed"].includes(a.status) && inWin(a.decided_at)).length + (mails || []).filter((m) => src(m) === "studio_cold" && inWin(m.created_at)).length;
+  out.follow_ups = (mails || []).filter((m) => src(m) === "studio_fup" && inWin(m.created_at)).length;
+  out.replies = (rep || []).filter((p) => inWin(p.updated_at)).length;
+  out.booked = (book || []).filter((p) => inWin(p.last_call_at)).length;
+  const cost = (use || []).filter((u) => inWin(u.created_at)).filter((u) => { const m = String(u.source || "").match(/^meter:(.+)$/); return m ? OUT_COST_STAGES.includes(m[1]) : u.department === "head_of_sales"; }).reduce((t, u) => t + (+u.cost_aud || 0), 0);
+  out.ai_cost_aud = Math.round(cost * 100) / 100;
+  out.cost_per_booked = out.booked ? Math.round(cost / out.booked * 100) / 100 : null;
+  return out;
+}
 async function outScoreboard(env) {
   const ws = new Date(Date.now() - 7 * 864e5).toISOString();
   const [enr, mails, P, snap] = await Promise.all([
@@ -213,6 +244,7 @@ async function outScoreboard(env) {
     calls: ((snap && snap.top_calls) || []).slice(0, 10).map((c) => ({ ...c, who: c.who || (pts[c.name] || {}).who || null, points: (pts[c.name] || {}).points || [], gate: (pts[c.name] || {}).gate || [], links: (pts[c.name] || {}).links || {} })),
     pitches: Object.entries(pitches).map(([k, v]) => ({ pitch: k, label: (typeof OUT_PITCHES !== "undefined" && OUT_PITCHES[k]) || k, ...v, reply_rate: v.emailed ? Math.round(v.replied / v.emailed * 1000) / 10 : 0 })),
     styles: Object.entries(styles).map(([k, v]) => ({ style: k, label: (typeof OUT_STYLES !== "undefined" && OUT_STYLES[k]) || k, ...v, reply_rate: v.emailed ? Math.round(v.replied / v.emailed * 1000) / 10 : 0 })),
+    restart: await outRestartLine(env).catch(() => null),
     repair: rep ? { emails_fixed: rep.emails_fixed || 0, retried: (rep.retried || []).length, finished: !!rep.finished } : null
   };
 }

@@ -875,7 +875,9 @@ async function runDueShifts(env, when = /* @__PURE__ */ new Date()) {
   const t = await localNow(env, when);
   const ls102 = await leanState(env).catch(() => ({ lean: false }));
   const ic276r = await instGet(env).catch(() => null); // v276 Studio-only shifts never run on a client copy
-  const due = settings.shifts.filter((s) => (!ic276r?.custom || INST_SHIFTS_ON.includes(s.id)) && s.enabled && s.hour === t.hour && s.days.includes(t.dow) && s.last_run !== t.slot && !leanShiftSkip(s.id, ls102.lean, t.date) && !(s.monthly && Number(String(t.date).slice(8, 10)) > 7));
+  // v455 (SHOULD 97) with the outreach Autopilot off, the scheduled prospect hunts don't run either (Ty can still run one by hand)
+  const outOff455 = !ic276r?.custom && settings.shifts.some((s) => s.kind === "hunt" && s.enabled) && !(await outCfg(env).catch(() => ({ on: false }))).on;
+  const due = settings.shifts.filter((s) => !(outOff455 && s.kind === "hunt") && (!ic276r?.custom || INST_SHIFTS_ON.includes(s.id)) && s.enabled && s.hour === t.hour && s.days.includes(t.dow) && s.last_run !== t.slot && !leanShiftSkip(s.id, ls102.lean, t.date) && !(s.monthly && Number(String(t.date).slice(8, 10)) > 7));
   const results = {};
   for (const s of due) {
     try {

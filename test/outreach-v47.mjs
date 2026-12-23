@@ -50,6 +50,7 @@ assert(x.j.ok && x.j.cfg.on === false && x.j.cfg.target === 50 && x.j.capacity =
 x = await call("/outreach/daily", { on: true, target: 400, cities: ["Sunshine Coast", " "], verticals: ["allied", "nonsense"] });
 assert(x.j.cfg.on && x.j.cfg.target === 150 && x.j.capacity === 20 && x.j.cfg.start && JSON.stringify(x.j.cfg.cities) === '["Sunshine Coast"]' && JSON.stringify(x.j.cfg.verticals) === '["allied"]', "Turning it on starts the warm-up at 20/day; target capped at 150; bad inputs dropped");
 const cfg = st("outreach_daily"); cfg.start = new realDate(fixed.getTime() - 7 * 864e5).toISOString(); cfg.target = 50;
+cfg.style = "standard"; // v455 the default is now "Short, ask first (no link)"; these checks are about the standard email with its Growth Pack link
 x = await call("/outreach/daily");
 assert(x.j.capacity === 50, "After a week of warm-up it reaches 50 a day");
 cfg.start = new realDate(fixed.getTime() - 30 * 864e5).toISOString();

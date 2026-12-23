@@ -193,8 +193,9 @@ function noSiteProfile(b, c) {
 async function noSiteRound(env, { vertical, city, want = 8, cfg } = {}) {
   cfg = cfg || await noSiteCfg(env);
   const today = noSiteToday(cfg);
-  const verts = (cfg.verticals?.length ? cfg.verticals : Object.keys(NOSITE_QUERIES)).filter((v) => OUTREACH[v] && NOSITE_QUERIES[v]);
-  const cities = cfg.cities?.length ? cfg.cities : (await outCfg(env).catch(() => OUT_DEFAULT)).cities || CITIES;
+  const oc = await outCfg(env).catch(() => OUT_DEFAULT), one = outNiche(oc); // v455 (SHOULD 97) "one niche" holds here too
+  const verts = one && NOSITE_QUERIES[one] ? [one] : (cfg.verticals?.length ? cfg.verticals : Object.keys(NOSITE_QUERIES)).filter((v) => OUTREACH[v] && NOSITE_QUERIES[v]);
+  const cities = cfg.cities?.length ? cfg.cities : oc.cities || CITIES;
   const k = today.searched.length + Math.floor(Date.now() / 864e5);
   vertical = OUTREACH[vertical] && NOSITE_QUERIES[vertical] ? vertical : verts[k % verts.length];
   city = String(city || cities[Math.floor(k / verts.length) % cities.length] || "Brisbane").slice(0, 60);
@@ -375,7 +376,9 @@ async function noSiteStep(env) {
   if (bn.hour < 6 || bn.hour >= 19) return CRON_NOT_DUE;
   const today = noSiteToday(cfg);
   const out = { found_today: today.found, daily: cfg.daily };
-  if (today.found < cfg.daily && today.searched.length < 12) {
+  const one = outNiche(await outCfg(env).catch(() => OUT_DEFAULT));
+  if (one && !NOSITE_QUERIES[one]) out.round = { skipped: "one niche: " + OUTREACH[one].name + " has no no-website search" }; // v455 (SHOULD 97)
+  else if (today.found < cfg.daily && today.searched.length < 12) {
     out.round = await noSiteRound(env, { want: Math.min(8, cfg.daily - today.found), cfg }).catch((e) => ({ error: String(e.message).slice(0, 200) }));
   }
   const fresh = await noSiteCfg(env), t2 = noSiteToday(fresh);

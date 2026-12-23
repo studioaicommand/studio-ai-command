@@ -33,10 +33,16 @@ function outResolvePitch(p) {
 // v228 How the first email is written (Ty, 10 Dec): "standard" (finding + link to what we made), "permission" (short,
 // no link, asks if they'd like it: research says permission-first gets more replies for smaller deals), or "test"
 // (alternates, so the scoreboard shows which gets more replies).
-var OUT_STYLES = { test: "Test both and compare", standard: "Standard (finding plus link)", permission: "Short, ask first (no link)" };
-function outResolveStyle(s) {
+// v455 (SHOULD 97, lean restart on 5 Jan) "Short, ask first" is the default when no style was saved, and "test" is no
+// longer 50/50: most emails stay short and ask first, and at most 1 in 5 (cfg.ab_pct, 0-20, default 20) use the
+// standard style, spread evenly over the day's 2-hour slots, so the main style gets a fair run while the other is checked.
+var OUT_STYLES = { test: "Test both, 80/20 (mostly short, ask first)", standard: "Standard (finding plus link)", permission: "Short, ask first (no link)" };
+function outResolveStyle(s, cfg) {
   if (s === "standard" || s === "permission") return s;
-  return Math.floor(Date.now() / 72e5) % 2 ? "permission" : "standard";
+  if (s !== "test") return "permission";
+  const raw = cfg && cfg.ab_pct != null ? +cfg.ab_pct : 20;
+  const pct = Math.max(0, Math.min(20, Number.isFinite(raw) ? Math.round(raw) : 20));
+  return (Math.floor(Date.now() / 72e5) * 37) % 100 < pct ? "standard" : "permission";
 }
 function outStyleText(style) {
   if (style !== "permission") return "";
