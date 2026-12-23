@@ -9,6 +9,10 @@ var GC_FIELDS = { first_name: "firstName", last_name: "lastName", email: "email"
 var GC_MAX_CONTACTS = 100;
 const gcOk = (x) => /^[A-Za-z0-9_-]{2,64}$/.test(String(x || ""));
 const gcTag = (t) => String(t || "").trim().toLowerCase().replace(/\s+/g, "-").slice(0, 40);
+// v463 (SHOULD 98) undo of a tag change never takes an opt-out tag off, and leaves anyone whose tags changed since
+var GC_OPTOUT_TAGS = ["unsubscribed", "do-not-contact", "opted-out", "outreach-opted-out", "dnd", "hold-do-not-send", "bounced", "email-bounced"];
+const gcOptOut = (t) => GC_OPTOUT_TAGS.includes(String(t || "").toLowerCase());
+const gcTagSet = (a) => [...new Set((a || []).map((t) => String(t).toLowerCase()))].sort().join("|");
 const gcDayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function gcHm(s) { const m = String(s || "").match(/^(\d{1,2}):(\d{2})$/); if (!m || +m[1] > 24 || +m[2] > 59) return null; return { h: +m[1], m: +m[2] }; }
 function gcHoursText(openHours) {
@@ -124,7 +128,7 @@ async function gcPlan(env, changes) {
         const c = await gcContactOf(env, id);
         const have = (c.tags || []).map((t) => String(t).toLowerCase());
         const change = action === "add" ? tags.filter((t) => !have.includes(t)) : tags.filter((t) => have.includes(t));
-        if (change.length) who.push({ id, name: gcName(c), tags: change });
+        if (change.length) who.push({ id, name: gcName(c), tags: change, had: have.slice(0, 100) });
       }
       if (!who.length) continue;
       ops.push({ op, action, people: who });
@@ -279,8 +283,14 @@ async function gcApply(env, p) {
         rec.applied.push(o);
       } else if (o.op === "tags") {
         const done = [];
-        for (const w of o.people) { if (o.action === "add") await addTags(env, w.id, w.tags); else await removeTags(env, w.id, w.tags); done.push(w); }
-        rec.applied.push({ ...o, people: done });
+        try {
+          for (const w of o.people) {
+            if (o.action === "add") await addTags(env, w.id, w.tags); else await removeTags(env, w.id, w.tags);
+            // what their tags should read just after this change, so undo can tell if anyone changed them since
+            const after = Array.isArray(w.had) ? (o.action === "add" ? [...w.had, ...w.tags] : w.had.filter((t) => !w.tags.includes(t))) : null;
+            const { had, ...keep } = w; done.push(after ? { ...keep, after: [...new Set(after)] } : keep);
+          }
+        } finally { if (done.length) rec.applied.push({ ...o, people: done }); }
       } else if (o.op === "calendar_hours") {
         await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), { openHours: o.after }, "2021-04-15");
         rec.applied.push(o);
@@ -355,8 +365,25 @@ async function gcUndo(env, id) {
       if (cf.length) body.customFields = cf;
       if (Object.keys(body).length) { await updateContact(env, o.contact_id, body); undone++; }
     } else if (o.op === "tags") {
-      for (const w of o.people) { if (o.action === "add") await removeTags(env, w.id, w.tags); else await addTags(env, w.id, w.tags); }
-      undone++;
+      // re-read each person first: anyone whose tags changed since is left alone, and an opt-out tag never comes off
+      let back = 0;
+      for (const w of o.people) {
+        let c = null; try { c = await gcContactOf(env, w.id); } catch {}
+        if (!c || String(c.id || c._id || "") !== w.id) { skipped.push(w.name + " tags (couldn't read them)"); continue; }
+        const now = (c.tags || []).map((t) => String(t).toLowerCase());
+        const same = Array.isArray(w.after) ? gcTagSet(now) === gcTagSet(w.after) : o.action === "add" ? w.tags.every((t) => now.includes(t)) : !w.tags.some((t) => now.includes(t));
+        if (!same) { skipped.push(w.name + " tags (changed since)"); continue; }
+        let tags = w.tags;
+        if (o.action === "add") {
+          const opt = tags.filter(gcOptOut);
+          if (opt.length) skipped.push(w.name + " " + opt.join(", ") + " (an opt-out tag, so I left it on)");
+          tags = tags.filter((t) => !gcOptOut(t));
+        }
+        if (!tags.length) continue;
+        try { if (o.action === "add") await removeTags(env, w.id, tags); else await addTags(env, w.id, tags); back++; }
+        catch { skipped.push(w.name + " tags (GoHighLevel said no)"); }
+      }
+      if (back) undone++;
     } else if (o.op === "calendar_hours") {
       const d = await req(env, "GET", "/calendars/" + encodeURIComponent(o.calendar_id), void 0, "2021-04-15");
       const now = ((d && (d.calendar || d)) || {}).openHours || [];
