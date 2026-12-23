@@ -37,6 +37,22 @@ const gcKeep = (o, keys) => { const b = {}; for (const k of keys) if (o && o[k] 
 async function gcProduct(env, id) { try { const d = await req(env, "GET", "/products/" + gcEnc(id) + "?locationId=" + gcEnc(env.GHL_LOCATION_ID)); const pr = d && (d.product || d); return pr && String(pr._id || pr.id || "") === id ? pr : null; } catch { return null; } }
 async function gcPrice(env, pid, id) { try { const d = await req(env, "GET", "/products/" + gcEnc(pid) + "/price/" + gcEnc(id) + "?locationId=" + gcEnc(env.GHL_LOCATION_ID)); const pc = d && (d.price || d); return pc && String(pc._id || pc.id || "") === id && (!pc.product || String(pc.product) === pid) ? pc : null; } catch { return null; } }
 const gcNum = (v) => (v == null || v === "" ? null : Math.round(Number(v) * 100) / 100);
+// v459 (15d3) calendar slot length, how often slots start and buffers before/after, all kept in minutes on the card
+var GC_SLOT_FIELDS = [
+  { k: "slot_minutes", f: "slotDuration", u: "slotDurationUnit", label: "appointment length", min: 5, max: 480 },
+  { k: "interval_minutes", f: "slotInterval", u: "slotIntervalUnit", label: "slots start every", min: 5, max: 480 },
+  { k: "buffer_before_minutes", f: "preBuffer", u: "preBufferUnit", label: "free time before each booking", min: 0, max: 240 },
+  { k: "buffer_after_minutes", f: "slotBuffer", u: "slotBufferUnit", label: "free time after each booking", min: 0, max: 240 }
+];
+function gcMins(cal, x) {
+  const v = cal && cal[x.f];
+  if (v == null || v === "") return x.min === 0 ? 0 : null;
+  const n = Number(v); if (!isFinite(n)) return null;
+  const u = String((cal && cal[x.u]) || "mins").toLowerCase();
+  return Math.round(n * (/^h/.test(u) ? 60 : /^d/.test(u) ? 1440 : 1));
+}
+const gcMinText = (n) => (n == null ? "(not set)" : n === 0 ? "none" : n % 60 === 0 && n >= 60 ? n / 60 + " hour" + (n === 60 ? "" : "s") : n + " min");
+async function gcCalendar(env, id) { try { const d = await req(env, "GET", "/calendars/" + encodeURIComponent(id), void 0, "2021-04-15"); const c = d && (d.calendar || d); return c && String(c.id || c._id || "") === id ? c : null; } catch { return null; } }
 // what the owner sees: products with their prices, so the AI can find the ids
 async function gcListProducts(env, search) {
   if (!enabled(env)) return { error: "GoHighLevel isn't connected to this Command yet." };
@@ -112,6 +128,27 @@ async function gcPlan(env, changes) {
       const after = keep.concat(add);
       ops.push({ op, calendar_id: ch.calendar_id, calendar: String(cal.name || "calendar").slice(0, 80), before, after });
       lines.push((cal.name || "Calendar") + " hours: " + gcHoursText(before) + " → " + gcHoursText(after));
+    } else if (op === "calendar_slots") {
+      // v459 (15d3) appointment length, how often slots start, free time before and after each booking: ONE card,
+      // before -> after, only what would change; bookings already made keep their times; undo unless changed since
+      if (!gcOk(ch.calendar_id)) throw new Error("Find the calendar first with ghl_list_calendars.");
+      const cal = await gcCalendar(env, ch.calendar_id);
+      if (!cal) throw new Error("I couldn't read that calendar in GoHighLevel just now, so nothing was put on a card. Find it again with ghl_list_calendars.");
+      const cname = String(cal.name || "Calendar").slice(0, 80), set = {}, before = {}, raw = {};
+      for (const x of GC_SLOT_FIELDS) {
+        if (ch[x.k] == null || String(ch[x.k]).trim() === "") continue;
+        const n = Number(ch[x.k]);
+        if (!Number.isInteger(n) || n < x.min || n > x.max) throw new Error("The " + x.label + " must be whole minutes from " + x.min + " to " + x.max + ".");
+        const b = gcMins(cal, x);
+        if (b === n) continue;
+        set[x.f] = n; before[x.f] = b; raw[x.f] = { v: cal[x.f] ?? null, u: cal[x.u] ?? null };
+      }
+      if (!Object.keys(set).length) continue;
+      ops.push({ op, calendar_id: ch.calendar_id, calendar: cname, set, before, raw });
+      for (const x of GC_SLOT_FIELDS) if (x.f in set) lines.push(cname + ": " + x.label + " " + gcMinText(before[x.f]) + " → " + gcMinText(set[x.f]));
+      const len = set.slotDuration ?? gcMins(cal, GC_SLOT_FIELDS[0]), every = set.slotInterval ?? gcMins(cal, GC_SLOT_FIELDS[1]);
+      if ("slotDuration" in set && !("slotInterval" in set) && every && len > every) lines.push(cname + ": new slots still start every " + gcMinText(every) + ", so a " + gcMinText(len) + " appointment runs past the next start time");
+      lines.push(cname + ": bookings already made keep their times");
     } else if (op === "deal_stage") {
       // v450 (15d1) move many deals (GoHighLevel opportunities) to one stage at once; the card lists only the deals that
       // would actually move, each with the stage it's in now; undo puts each back unless it has moved again since
@@ -166,7 +203,7 @@ async function gcPlan(env, changes) {
       }
       if (!Object.keys(set).length && !prices.length) continue;
       ops.push({ op, product_id: ch.product_id, name: pname, set, before, prices });
-    } else throw new Error("I can change contacts, tags, deal stages, products and prices, and calendar hours in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
+    } else throw new Error("I can change contacts, tags, deal stages, products and prices, and a calendar's hours, appointment length and buffers in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
   }
   if (!ops.length) throw new Error("Nothing to change: it's already like that.");
   return { ops, lines };
@@ -191,6 +228,19 @@ async function gcApply(env, p) {
         rec.applied.push({ ...o, people: done });
       } else if (o.op === "calendar_hours") {
         await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), { openHours: o.after }, "2021-04-15");
+        rec.applied.push(o);
+      } else if (o.op === "calendar_slots") {
+        // re-read first: a setting someone changed by hand since the card was made is never overwritten
+        const cal = await gcCalendar(env, o.calendar_id);
+        if (!cal) throw new Error("couldn't read the " + o.calendar + " calendar just now");
+        const body = {};
+        for (const x of GC_SLOT_FIELDS) {
+          if (!(x.f in o.set)) continue;
+          const now = gcMins(cal, x);
+          if (now !== o.before[x.f] && now !== o.set[x.f]) throw Object.assign(new Error("the " + o.calendar + " calendar's " + x.label + " has changed since this card was made (now " + gcMinText(now) + "), so I left it: ask again for a fresh card"), { stale: true });
+          if (now !== o.set[x.f]) { body[x.f] = o.set[x.f]; body[x.u] = "mins"; }
+        }
+        if (Object.keys(body).length) await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), body, "2021-04-15");
         rec.applied.push(o);
       } else if (o.op === "deal_stage") {
         const done = [];
@@ -246,6 +296,17 @@ async function gcUndo(env, id) {
       if (gcHoursText(now) !== gcHoursText(o.after)) { skipped.push(o.calendar + " hours (changed since)"); continue; }
       await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), { openHours: o.before }, "2021-04-15");
       undone++;
+    } else if (o.op === "calendar_slots") {
+      const cal = await gcCalendar(env, o.calendar_id);
+      const body = {};
+      for (const x of GC_SLOT_FIELDS) {
+        if (!(x.f in o.set)) continue;
+        const r = (o.raw || {})[x.f] || {};
+        if (!cal || gcMins(cal, x) !== o.set[x.f]) { skipped.push(o.calendar + " " + x.label + " (" + (cal ? "changed since" : "couldn't read it") + ")"); continue; }
+        if (o.before[x.f] == null) { skipped.push(o.calendar + " " + x.label + " (it had no earlier setting)"); continue; }
+        if (r.v != null && r.v !== "") { body[x.f] = r.v; body[x.u] = r.u || "mins"; } else { body[x.f] = 0; body[x.u] = "mins"; }
+      }
+      if (Object.keys(body).length) { await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), body, "2021-04-15"); undone++; }
     } else if (o.op === "deal_stage") {
       let back = 0;
       for (const d of o.deals) {
