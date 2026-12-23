@@ -2,8 +2,8 @@
 // 1. Phones are cleaned before GHL sees them (and a phone it can't read never blocks the email).
 // 2. A one-off repair: tidy every stored email, then retry the enrolments that failed only because of a bad
 //    email or phone (they go through the normal checks and daily limits, so nothing skips the safety rules).
-// 3. One polite follow-up, 4 days later, for the homepage concept emails (cold intros and "your concept is ready")
-//    when the business hasn't replied. Same sender, same hours and daily cap. Never a third email.
+// 3. (v452, SHOULD 94) Up to 2 short follow-ups for every cold email (sent by Command or by the campaign workflow)
+//    when the business hasn't replied. See sbFollowTick.
 // 4. A weekly scoreboard for the Outreach screen: what went out, replies, bookings, and who to ring now.
 function outPhoneTidy(s) {
   const m = String(s || "").match(/\+?\d[\d\s().-]{6,}\d/);
@@ -60,33 +60,128 @@ async function outRepair(env, { max = 15 } = {}) {
   }
   return { ...res, retried: res.retried.length, left };
 }
-// One follow-up for the homepage concept emails, 4 days after the first, only when they haven't replied.
-async function sbFollowTick(env, { max = 5 } = {}) {
+// v452 (SHOULD 94) Up to 2 short follow-ups for every cold email, whichever way it went out: a cold email Command sent
+// itself (ghl_email, source studio_cold) or one the GoHighLevel campaign workflow sent after an enrolment
+// (campaign_enrol). Follow-up 1 from day 3, follow-up 2 from day 8 (and at least 4 days after the first one); a step
+// that's more than a week late is skipped rather than sent weeks after the first email. Stops for good on a reply
+// (a person writing back, checked in GoHighLevel too), an opt-out (suppression tag, Email DND, do_not_contact), a
+// booked call, won or lost. Follow-ups the workflow already sent itself count, so nobody gets more than 3 emails in all.
+// Only while the daily cold emails are switched on, 8am to 6pm Brisbane, at most 20 a day, one email a day per
+// business, never during the bounce brake. A send that fails is kept as failed and tried again next hour (3 tries
+// for each step, then it stops and says why). Studio's own Command only.
+var OUT_FUP_CAP = 20;
+var OUT_FUP_STOP_TAGS = ["hold-do-not-send", "outreach-replied", "outreach-booked", "outreach-opted-out"];
+function outFupWords(n, { first = "", name = "", link = "" } = {}) {
+  const hi = first ? "Hi " + first + "," : "Hi there,";
+  const biz = name || "your business";
+  if (n === 2) return hi + "\n\nLast note from me. If you'd ever like a free homepage concept for " + biz + ", or a quick look at how people find you online, just reply and I'll put it together.\n\nAll the best,\nTy\nStudio Flow & Systems";
+  return hi + "\n\nJust checking my email about " + biz + " reached you, in case it got buried." + (link ? " Here's the link again:\n\n" + link + "\n\nHappy to walk you through it on a quick 10-minute call." : " If more enquiries from Google, Maps and AI search would help, I'm happy to show you what I'd change on a quick 10-minute call.") + "\n\nIf the timing isn't right, just let me know and I won't follow up.\n\nTy\nStudio Flow & Systems";
+}
+// what GoHighLevel shows for this contact since the first email: a real reply, and how many emails went out.
+// null when it couldn't be read, so nothing is sent on a guess.
+async function outFupConv(env, contactId, sinceMs) {
+  const conv = await req(env, "GET", "/conversations/search?" + q({ locationId: env.GHL_LOCATION_ID, contactId, limit: 3 }), void 0, "2021-04-15").catch(() => null);
+  if (!conv || typeof conv !== "object") return null;
+  let real = false, outbound = 0;
+  for (const c of conv.conversations || []) {
+    if (!c || !c.id) continue;
+    const m = await getMessages(env, c.id, 40).catch(() => null);
+    if (!m || typeof m !== "object") return null;
+    const list = (m.messages && m.messages.messages) || m.messages || [];
+    for (const x of Array.isArray(list) ? list : []) {
+      if (!x || typeof x !== "object") continue;
+      if (isRealReplyMsg(x)) real = true;
+      const at = Date.parse(x.dateAdded || x.createdAt || "") || 0;
+      if (x.direction === "outbound" && /EMAIL/i.test(replyMsgType(x) || "") && (!at || at >= sinceMs - 36e5)) outbound++;
+    }
+  }
+  return { real, outbound };
+}
+async function sbFollowTick(env, { max = 5, checks = 15 } = {}) {
   const h = brisbaneNow().hour;
   if (h < 8 || h >= 18) return 0;
-  const since = new Date(Date.now() - 21 * 864e5).toISOString(), until = Date.now() - 4 * 864e5;
-  const rows = await select(env, "team_actions", "type=eq.ghl_email&status=eq.done&created_at=gte." + encodeURIComponent(since) + "&select=id,params,created_at&order=created_at.asc&limit=300").catch(() => []);
-  let n = 0;
-  for (const r of rows || []) {
-    const p = r.params || {};
-    if (!["studio_cold", "studio_followup"].includes(p.source) || p.fup_done || !p.contact_id || Date.parse(r.created_at || 0) > until) continue;
-    const mark = () => update(env, "team_actions", "id=eq." + encodeURIComponent(r.id), { params: { ...p, fup_done: true } }).catch(() => {});
+  if (typeof apIsClient === "function" && (await apIsClient(env).catch(() => true))) return 0;
+  const daily = await secGet(env, "outreach_daily").catch(() => null);
+  if (!daily || daily.on !== true) return 0; // the cold emails are paused, so are their follow-ups
+  if (await bounceBrake(env).catch(() => "brake check failed")) return 0;
+  const day = brisbaneNow().date, ck = "out_fup_sent";
+  const cnt = (await secGet(env, ck).catch(() => null)) || {};
+  let sentToday = cnt.day === day ? +cnt.n || 0 : 0;
+  if (sentToday >= OUT_FUP_CAP) return 0;
+  const since = new Date(Date.now() - 18 * 864e5).toISOString();
+  const [mails, enrols] = await Promise.all([
+    select(env, "team_actions", "type=eq.ghl_email&created_at=gte." + encodeURIComponent(since) + "&select=id,status,params,result,created_at&order=created_at.asc&limit=2000").catch(() => null),
+    select(env, "team_actions", "type=eq.campaign_enrol&status=eq.done&created_at=gte." + encodeURIComponent(since) + "&select=id,params,result,created_at,decided_at&order=created_at.asc&limit=2000").catch(() => null)
+  ]);
+  if (!Array.isArray(mails) || !Array.isArray(enrols)) return 0;
+  const fups = {};
+  for (const r of mails) { const p = r.params || {}; if (p.source === "studio_fup" && p.follow_up_of) (fups[p.follow_up_of] || (fups[p.follow_up_of] = [])).push(r); }
+  const firsts = [];
+  for (const r of mails) { const p = r.params || {}; if (r.status === "done" && p.source === "studio_cold" && p.contact_id) firsts.push({ row: r, at: Date.parse((r.result && r.result.sent_at) || r.created_at || 0) || 0, contact_id: p.contact_id, from: SB_FROM, link: (String(p.body || "").match(/https?:\/\/[^\s)]+/) || [""])[0], name: String(p.subject || "").replace(/^.*?(for|,)\s+/i, "").trim() }); }
+  let s2 = null;
+  for (const r of enrols) {
+    const p = r.params || {}, res = r.result || {};
+    if (!res.contact_id || (Array.isArray(res.follow_ups) && res.follow_ups.length)) continue; // the workflow sends its own personalised follow-ups
+    let from = SB_FROM;
+    if (res.stream === 2) { if (!s2) s2 = s2Cfg(await getSettings(env).catch(() => ({}))); if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(s2.sender || ""))) from = "Ty Brazel <" + s2.sender + ">"; }
+    firsts.push({ row: r, at: Date.parse(r.decided_at || r.created_at || 0) || 0, contact_id: res.contact_id, from, link: "", name: String(p.business_name || "").trim(), enrol: true });
+  }
+  let n = 0, looked = 0;
+  for (const f of firsts.sort((a, b) => a.at - b.at)) {
+    if (n >= max || looked >= checks || sentToday >= OUT_FUP_CAP) break;
+    const p = f.row.params || {};
+    if (p.fup_stop || !f.at) continue;
+    const mine = fups[f.row.id] || [];
+    if (mine.some((x) => x.status === "pending" || (x.status === "running" && Date.now() - (Date.parse(x.created_at || 0) || 0) < 36e5))) continue; // one is on its way already
+    const done = mine.filter((x) => x.status === "done");
+    const lastAt = Math.max(0, ...done.map((x) => Date.parse((x.result && x.result.sent_at) || x.created_at || 0) || 0));
+    const age = (Date.now() - f.at) / 864e5;
+    const stop = (why) => update(env, "team_actions", "id=eq." + encodeURIComponent(f.row.id), { params: { ...p, fup_stop: why, fup_stop_at: new Date().toISOString() } }).catch(() => {});
+    let step = done.length + 1;
+    if (step > 2) { await stop("two follow-ups sent"); continue; }
+    const due = (k) => k === 1 ? age >= 3 : age >= 8 && (!lastAt || Date.now() - lastAt >= 4 * 864e5);
+    if (!due(step)) continue;
+    looked++;
+    let pr = null;
     if (p.prospect_id) {
-      const [pr] = await select(env, "agent_prospects", "id=eq." + encodeURIComponent(p.prospect_id) + "&select=status,call_status,decision_maker&limit=1").catch(() => []);
-      if (pr && (["replied", "won", "lost", "do_not_contact"].includes(pr.status) || ["booked", "not_interested"].includes(pr.call_status))) { await mark(); continue; }
+      const rows = await select(env, "agent_prospects", "id=eq." + encodeURIComponent(p.prospect_id) + "&select=id,business_name,status,call_status,decision_maker&limit=1").catch(() => null);
+      if (!Array.isArray(rows)) continue;
+      pr = rows[0] || null;
+      if (pr && (["replied", "won", "lost", "do_not_contact"].includes(pr.status) || ["booked", "not_interested"].includes(pr.call_status))) { await stop("prospect is " + (pr.call_status === "booked" || pr.call_status === "not_interested" ? pr.call_status : pr.status)); continue; }
     }
-    const link = (String(p.body || "").match(/https?:\/\/\S+/) || [""])[0];
-    const first = (String(p.body || "").match(/^Hi ([A-Za-z'-]+),/) || [])[1] || "";
-    const name = String(p.subject || "").replace(/^.*?(for|,)\s+/i, "").trim() || "your business";
-    const body = (first ? "Hi " + first + "," : "Hi there,") + "\n\nJust bringing this back to the top of your inbox in case it got buried. The homepage concept I made for " + name + " is still there for you:\n\n" + link + "\n\nIt's built to make you easier to find on Google, Maps and AI search, and to turn more of those visitors into bookings. More people finding you means more enquiries and more clients.\n\nHappy to walk you through it on a quick call. And if the timing isn't right, just let me know and I won't follow up again.\n\nTy\nStudio Flow & Systems";
-    const params = { contact_id: p.contact_id, subject: "Re: " + String(p.subject || "your homepage concept"), body, source: "studio_fup", auto: true, prospect_id: p.prospect_id || null, email: p.email || null, follow_up_of: r.id };
-    const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Follow-up: " + name).slice(0, 200), reason: "One follow-up, 4 days after the concept email, because they haven't replied.", params, status: "pending" }]).catch(() => []);
-    if (!row) continue;
-    const out = await sbSendFollowup(env, row).catch(() => null);
-    await mark();
-    if (!out || out.held) break;
+    const ct = await getContact(env, f.contact_id).catch(() => null);
+    if (!ct || typeof ct !== "object") continue; // GoHighLevel didn't answer: look again next hour
+    const c = ct.contact || ct;
+    const tags = (c.tags || []).map((t) => String(t).toLowerCase());
+    if (OUT_FUP_STOP_TAGS.some((t) => tags.includes(t)) || c.dnd || (c.dndSettings && c.dndSettings.Email && c.dndSettings.Email.status === "active")) { await stop("opted out or suppressed in GoHighLevel"); continue; }
+    const cv = await outFupConv(env, f.contact_id, f.at).catch(() => null);
+    if (!cv) continue;
+    if (cv.real) { await stop("they wrote back"); continue; }
+    step = Math.max(step, cv.outbound); // follow-ups the workflow (or anyone) already sent count
+    if (step > 2) { await stop("already had two follow-ups"); continue; }
+    if (step > done.length + 1 && !due(step)) continue;
+    if (age > (step === 1 ? 10 : 16)) { await stop("too late for follow-up " + step); continue; }
+    if (mine.filter((x) => x.status === "failed" && (x.params || {}).fup_n === step).length >= 3) { await stop("follow-up " + step + " failed 3 times"); continue; }
+    if (await prospectMailHold(env, { contactId: f.contact_id, prospectId: p.prospect_id, email: p.email })) continue; // one email a day
+    const name = (pr && pr.business_name) || f.name || "your business";
+    const first = dmFirst(pr && pr.decision_maker) || (String(p.body || "").match(/^Hi ([A-Za-z'-]+),/) || [])[1] || dmFirst(p.first_name) || "";
+    const body = outFupWords(step, { first, name, link: step === 1 ? f.link : "" });
+    const subject = "Re: " + String(p.subject || ("A note for " + name)).replace(/^(re:\s*)+/i, "");
+    const params = { contact_id: f.contact_id, subject, body, source: "studio_fup", auto: true, prospect_id: p.prospect_id || null, email: p.email || null, follow_up_of: f.row.id, fup_n: step, route: f.enrol ? "campaign" : "cold" };
+    const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_email", title: ("Follow-up " + step + ": " + name).slice(0, 200), reason: step === 1 ? "Follow-up 1, " + Math.floor(age) + " days after the cold email, because they haven't replied." : "Follow-up 2 (the last one), because they haven't replied.", params, status: "running" }]).catch(() => []);
+    if (!row || !row.id) continue;
+    try {
+      await sendEmailFrom(env, f.contact_id, subject, brandedEmail({ body, origin: env.STUDIO_PUBLIC_ORIGIN, cold: true }), f.from);
+    } catch (e) {
+      await update(env, "team_actions", "id=eq." + encodeURIComponent(row.id), { status: "failed", decided_at: new Date().toISOString(), result: { error: String((e && e.message) || e).slice(0, 300), retry: "tried again next hour" } }).catch(() => {});
+      continue;
+    }
+    sentToday++;
+    await secPut(env, ck, { day, n: sentToday }).catch(() => {});
+    await prospectMailSent(env, { contactId: f.contact_id, prospectId: p.prospect_id, email: p.email }).catch(() => {});
+    await update(env, "team_actions", "id=eq." + encodeURIComponent(row.id), { status: "done", decided_at: new Date().toISOString(), result: { sent_at: new Date().toISOString(), auto: true, from: f.from } }).catch(() => {});
+    if (typeof audit === "function") await audit(env, { actor: "Studio AI Command", action: "outreach_follow_up", target_type: "prospect", target_id: p.prospect_id || "", summary: "Follow-up " + step + " to " + (p.email || name) }).catch(() => {});
     n++;
-    if (n >= max) break;
   }
   return n;
 }
