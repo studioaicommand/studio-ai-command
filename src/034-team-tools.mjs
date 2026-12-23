@@ -533,7 +533,7 @@ Object.assign(TOOL_DEFS, {
     }
   },
   ghl_move_opportunity: {
-    description: "Move a deal to another pipeline stage. Internal; nothing is sent.",
+    description: "Move a deal to another pipeline stage. Internal; nothing is sent. On a client's Command this puts a card up for the owner to approve (and undo) instead of moving it straight away.",
     input_schema: {
       type: "object",
       properties: { opportunity_id: { type: "string" }, stage_id: { type: "string" }, pipeline_id: { type: "string" }, opportunity_name: { type: "string" } },
@@ -639,6 +639,22 @@ async function crmTool(env, name, i, dept) {
     return { ok: true, done: `Created the deal "${body.name}".`, opportunity_id: id };
   }
   if (name === "ghl_move_opportunity") {
+    // v451 (SHOULD 93) on a client's Command moving one deal goes on a GoHighLevel care card (the deal, the stage it's
+    // in now -> the new stage, owner approves, undoable), like v272's contact edits. Studio's own Command is unchanged.
+    if ((await instGet(env).catch(() => null))?.custom) {
+      if (!/^[A-Za-z0-9_-]{2,64}$/.test(String(i.opportunity_id || "")) || !/^[A-Za-z0-9_-]{2,64}$/.test(String(i.stage_id || ""))) return { error: "Find the deal and the stage first with ghl_search_opportunities and ghl_list_pipelines." };
+      let pid = /^[A-Za-z0-9_-]{2,64}$/.test(String(i.pipeline_id || "")) ? String(i.pipeline_id) : "";
+      if (!pid) { const pipes = ((await listPipelines(env).catch(() => null)) || {}).pipelines || []; const pp = pipes.find((x) => (x.stages || []).some((sg) => sg.id === i.stage_id)); pid = pp ? pp.id : ""; }
+      if (!pid) return { error: "I can't find that stage in any pipeline: check it with ghl_list_pipelines. Nothing was changed." };
+      let plan451;
+      try { plan451 = await gcPlan(env, [{ op: "deal_stage", opportunity_ids: [String(i.opportunity_id)], pipeline_id: pid, stage_id: String(i.stage_id) }]); } catch (e) { return { error: String(e && e.message || e).slice(0, 300) }; }
+      const o451 = plan451.ops[0], d451 = o451 && o451.deals && o451.deals[0];
+      const params = { summary: ("Move " + (d451 ? d451.name : "a deal") + " to " + (o451 ? o451.stage : "a new stage")).slice(0, 200), ops: plan451.ops, preview: plan451.lines.join("\n"), note: plan451.lines.join("\n").slice(0, 3500) };
+      const [row] = await insert(env, "team_actions", [{ department: dept || "command", type: "ghl_change", title: ("GoHighLevel: " + params.summary).slice(0, 200), reason: "Deal stage change, shown with the stage it's in now. Undo any time after it's applied.", status: "pending", params }]);
+      if (!row) return { error: "Couldn't save the change card. Nothing was changed." };
+      await askTy(env, row).catch(() => null);
+      return { ok: true, queued: true, done: "Put on a card for the owner to approve (" + plan451.lines.join("; ").slice(0, 300) + "). Nothing moves until they approve, and it can be undone." };
+    }
     const body = { pipelineStageId: i.stage_id };
     if (i.pipeline_id) body.pipelineId = i.pipeline_id;
     await req(env, "PUT", `/opportunities/${encodeURIComponent(i.opportunity_id)}`, body);
