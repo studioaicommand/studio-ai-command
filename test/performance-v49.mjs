@@ -80,7 +80,7 @@ x = await call("/performance");
 const r1 = await w.fetch(new Request("https://studioflowandsystems.app/api/v1/fleet/plan", { method: "POST", headers: { Authorization: "Bearer ft", "Content-Type": "application/json" }, body: JSON.stringify({ tier: "core" }) }), { ...env, FLEET_TOKEN: "ft" }, ctx); await flush();
 assert((await r1.json()).tier === "core", "Studio's console can set a client copy's plan (Core Team / Full Company)");
 x = await call("/performance/review", {});
-assert(x.s === 403 && /Full Company/.test(x.j.error), "On Core Team the Team Leader review is a Full Company feature");
+assert(x.s === 403 && /Growth plan/.test(x.j.error), "On Core the Team Leader review is a Growth feature (v448: was named Full Company)");
 const app = await (await w.fetch(new Request("https://studioflowandsystems.app/app/app.js"), env, ctx)).text();
 try { new Function(app); console.log("\u2713 Command app script parses"); } catch (e) { console.error("FAIL: app.js", e.message); process.exit(1); }
 assert(/VIEWS.performance/.test(app) && /href="#\/performance">Performance/.test(app) && /data-fl-tier/.test(app), "Performance page and the plan switch in Client Commands are in the app");

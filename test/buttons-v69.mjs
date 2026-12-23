@@ -36,7 +36,7 @@ assert(/addEventListener\("hashchange", onHash\)/.test(app), "An open dialog clo
 assert(/Type the rule first/.test(app), "Performance › Add with an empty box points you to the box instead of doing nothing");
 assert(/INST_OFF\.has\('growth'\) \? Promise\.resolve\(\[\]\) : D\.calls\(\)/.test(app), "Client Home no longer requests switched-off call lists and campaigns");
 assert(/otherTxt/.test(app) && !/" other approvals"/.test(app) && !/Immediate job runner is not connected/.test(app), "Approvals say what they are (\"1 task · 1 email\"), and no developer warnings show to owners");
-assert(/FULL COMPANY · ' \+ all \+ ' AI AGENTS/.test(app) && /CORE TEAM · ' \+ n \+ ' AI AGENTS/.test(app) && /specialists: ' \+ L\.map/.test(app), "Team shows the client their plan: Core Team (8 agents) or Full Company (44 agents, each head's specialists listed)");
+assert(/esc\(pl\.toUpperCase\(\)\) \+ ' · ' \+ all \+ ' AI AGENTS/.test(app) && /esc\(pl\.toUpperCase\(\)\) \+ ' · ' \+ n \+ ' AI AGENTS/.test(app) && /specialists: ' \+ L\.map/.test(app), "Team shows the client their plan: Core (8 agents) or Growth (44 agents, each head's specialists listed); v448 the plan's own name, not Core Team / Full Company");
 assert(/@\?studioflowandsystems\/gi, INST\.business_name/.test(app) && /f && !INST_OFF\.has\('growth'\) \? '<section class="wf-glass"><h3>This week/.test(app), "Client copies never show Studio's handle or Studio's outreach funnel");
 new Function(app);
 assert(true, "The app script still parses");

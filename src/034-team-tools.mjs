@@ -1795,10 +1795,12 @@ async function v49Route(p, m, body, env) {
     const [sc, fun, coach, tier] = await Promise.all([scorecards(env, { fresh: true }), funnelWeek(env).catch((e) => ({ ok: false, error: e.message })), coachGet(env), planTier(env)]);
     const hideCost = (await instGet(env).catch(() => ({}))).custom; if (hideCost) instSpecSwap();
     const act136 = activeSpecialists();
-    return J({ ok: true, tier, specialists: tier === "company" ? act136 : null, spec_count: Object.values(act136).reduce((n, x) => n + x.length, 0), shape: hideCost ? null : publicDepartments(), scorecards: hideCost ? Object.values(sc).map((x) => ({ ...x, cost_aud: null })) : Object.values(sc), funnel: hideCost && fun && fun.ok ? { ...fun, cost_aud: null, cost_per_booked: null } : fun, coach: { review: coach.review, rules: coach.rules, last_date: coach.last_date, history: coach.history.slice(-14) } });
+    // v448 (NICE 16) a client copy's screens name its own plan (Core, Growth, Multi-location), not the old Core Team / Full Company
+    const planLabel = hideCost ? (PLAN_LABEL[(await planRec(env).catch(() => ({ plan: "core" }))).plan] || null) : null;
+    return J({ ok: true, tier, plan_label: planLabel, specialists: tier === "company" ? act136 : null, spec_count: Object.values(act136).reduce((n, x) => n + x.length, 0), shape: hideCost ? null : publicDepartments(), scorecards: hideCost ? Object.values(sc).map((x) => ({ ...x, cost_aud: null })) : Object.values(sc), funnel: hideCost && fun && fun.ok ? { ...fun, cost_aud: null, cost_per_booked: null } : fun, coach: { review: coach.review, rules: coach.rules, last_date: coach.last_date, history: coach.history.slice(-14) } });
   }
   if (p === "/performance/review" && m === "POST") {
-    if (await planTier(env) !== "company") return J({ ok: false, error: "The Team Leader is part of the Full Company plan." }, 403);
+    if (await planTier(env) !== "company") return J({ ok: false, error: planNeedMsg("team_leader") }, 403);
     return J(await coachRun(env, { force: true }));
   }
   if (p === "/performance/rule" && m === "POST") {
