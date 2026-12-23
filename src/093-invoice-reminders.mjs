@@ -196,3 +196,65 @@ async function invoiceStillOwed(env, p) {
   if (IR_CLOSED.test(i.status) || !(i.due > 0)) throw new Error("That invoice has already been paid or closed, so nothing was sent.");
   if (Math.abs(i.due - (+p.amount_due || 0)) >= 0.01) throw new Error("The amount owing on that invoice has changed since (" + irMoney(i.due, i.currency) + " now), so nothing was sent.");
 }
+// v467 (PREMIUM 12b) "Paid after a reminder" in Value, the report on the 1st and its email: the month's invoices that
+// had a reminder go (an approved invoice reminder card, counted once however many went) and how many GoHighLevel now
+// shows paid that month after a reminder went, with the amount that was owing when the last reminder before the
+// payment went (reminders from up to IR_PAID_BACK days before the month count, so an invoice reminded late last month
+// and paid this month is counted this month). Each invoice is read once from GoHighLevel, the newest IR_PAID_CHECK;
+// paid is null when GoHighLevel can't be asked, so the report never says "0 paid" by mistake. The payment time is
+// GoHighLevel's paid date when it gives one, else the invoice's last update. Client Commands on Growth and up only.
+// Reads only: changes nothing in GoHighLevel, sends nothing, asks no AI. Not added to the dollar total (it is money
+// the client was already owed, not work Command did). Throws when the reminder cards can't be read (the report then
+// waits and tries again next hour).
+var IR_PAID_BACK = 60, IR_PAID_CHECK = 40;
+function irPaidAt(raw) {
+  for (const k of ["paidAt", "paymentDate", "paidDate", "lastPaymentDate", "updatedAt"]) { const t = Date.parse((raw && raw[k]) || ""); if (t) return t; }
+  return 0;
+}
+async function invoicePaidMonth(env, { from, to } = {}) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  if (!(await irPlanOk(env))) return null;
+  const f = Date.parse(from) || 0, e = Date.parse(to) || Date.now();
+  const back = new Date(Math.max(0, f - IR_PAID_BACK * 864e5)).toISOString();
+  const cards = await select(env, "team_actions", "type=eq.ghl_followup&params->>source=eq.invoice_reminders&created_at=gte." + encodeURIComponent(back) + "&select=id,status,params,created_at,decided_at&order=created_at.desc&limit=1000");
+  if (!Array.isArray(cards)) throw new Error("invoice reminder cards couldn't be read");
+  const at = (a) => Date.parse(a.decided_at || a.created_at || 0) || 0;
+  const went = cards.filter((a) => a && a.params && a.params.source === "invoice_reminders" && (a.status === "done" || a.status === "sent") && IR_ID.test(String(a.params.invoice_id || "")) && at(a) < e);
+  const sends = new Map(), reminded = new Set();
+  for (const a of went) {
+    const id = String(a.params.invoice_id), t = at(a);
+    if (!sends.has(id)) sends.set(id, []);
+    sends.get(id).push({ t, due: +a.params.amount_due || 0, currency: /^[A-Z]{3}$/.test(String(a.params.currency || "")) ? String(a.params.currency) : "AUD" });
+    if (t >= f) reminded.add(id);
+  }
+  if (!sends.size) return { reminded: 0, paid: 0, amount: 0, currency: "AUD" };
+  if (typeof enabled === "function" && !enabled(env)) return { reminded: reminded.size, paid: null, amount: null, currency: "AUD" };
+  const newest = (id) => Math.max(...sends.get(id).map((x) => x.t));
+  const check = [...sends.keys()].sort((a, b) => newest(b) - newest(a)).slice(0, IR_PAID_CHECK);
+  const res = await Promise.all(check.map(async (id) => {
+    let d;
+    try { d = await req(env, "GET", "/invoices/" + encodeURIComponent(id) + "?" + q({ altId: env.GHL_LOCATION_ID, altType: "location" }), null, "2021-07-28"); } catch { return null; }
+    const raw = d && (d.invoice || d);
+    const i = raw && typeof raw === "object" ? irMap(raw) : null;
+    if (!i || i.id !== id) return null;
+    if (!/^paid$/i.test(i.status)) return false;
+    const w = irPaidAt(raw);
+    if (!w || w < f || w >= e) return false;
+    const before = sends.get(id).filter((x) => x.t <= w + 6e4).sort((a, b) => b.t - a.t);
+    if (!before.length) return false;
+    return { id, amount: before[0].due, currency: before[0].currency };
+  }));
+  if (res.some((x) => x === null)) return { reminded: reminded.size, paid: null, amount: null, currency: "AUD" };
+  const paid = res.filter(Boolean);
+  const cur = paid.length && paid.every((x) => x.currency === paid[0].currency) ? paid[0].currency : paid.length ? null : "AUD";
+  const amount = Math.round(paid.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  return { reminded: reminded.size, paid: paid.length, amount: cur ? amount : null, currency: cur || "mixed" };
+}
+function invoicePaidLine(d) {
+  if (!d || !(d.reminded > 0 || d.paid > 0)) return "";
+  const inv = (k) => k + " invoice" + (k === 1 ? "" : "s");
+  const amt = d.paid > 0 && d.amount != null ? " (" + irMoney(d.amount, d.currency) + ")" : "";
+  if (!(d.reminded > 0)) return inv(d.paid) + " paid after a reminder" + amt;
+  return inv(d.reminded) + " sent a reminder" + (d.paid == null ? "" : ", " + d.paid + " paid after a reminder" + amt);
+}
