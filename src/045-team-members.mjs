@@ -164,6 +164,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/portfolio(\/|$)/.test(team)) return false;
   // v461 (NICE 12a) the win-back settings (who gets asked back, how many a week) are the owner's alone
   if (team != null && write && /^\/winback\/settings(\/|$)/.test(team)) return false;
+  // v465 (NICE 12d) the home screen's won-back count (part of Value, with customers' names) is the owner's alone, like Value
+  if (team != null && /^\/winback\/month(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;

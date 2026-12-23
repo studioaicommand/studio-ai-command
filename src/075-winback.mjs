@@ -319,3 +319,21 @@ function winBackMonthLine(d) {
   if (!(d.sent > 0)) return p(d.won) + " won back (booked again after a win-back message)";
   return p(d.sent) + " sent a win-back message, " + d.won + " won back (booked again)";
 }
+// v465 (NICE 12d) "Won back this month" on a client's home screen (Overview): the same count as Value (this month's
+// win-back messages sent and the past customers who booked again after one, src/050-value-ledger.mjs valueMonth), the
+// first 10 names, and whether win-back is switched on. show is false on Studio's own Command, below Growth, and when
+// win-back is off with nothing sent or won this month (then the home screen draws nothing). An unreadable win-back
+// record answers unread:true with a plain line (the card says so rather than show 0; ok stays true because the app
+// treats ok:false as a failed request and would draw nothing). Reads only: changes nothing, sends nothing, asks no AI.
+async function winBackHome(env) {
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return { ok: true, show: false };
+  if (!(await planHas(env, "winback").catch(() => false))) return { ok: true, show: false };
+  const P = valueMonth(0, new Date());
+  let m;
+  try { m = await winBackMonth(env, { from: P.from, to: P.end }); } catch { return { ok: true, show: true, unread: true, error: "Couldn\u2019t read this month\u2019s win-back messages just now. Try again in a minute." }; }
+  if (!m) return { ok: true, show: false };
+  let on = true;
+  try { on = wbCfg(await getSettings(env)).on; } catch {}
+  return { ok: true, show: !!(on || m.sent > 0 || m.won > 0), on: !!on, sent: m.sent, won: m.won, names: m.names, month: P.label };
+}

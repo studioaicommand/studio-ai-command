@@ -3489,6 +3489,38 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   if (T417) VIEWS.today = async (el) => { await T417(el); if (!still('today', el) || !v417on(ME, el)) return; return v417money(el, 'today'); };
   if (H417) VIEWS.home = async (el) => { await H417(el); if (!still('home', el) || !v417on(ME, el) || !(INST && INST.custom)) return; if (await pfoCheck()) return; if (!still('home', el)) return; return v417money(el, 'home'); };
   // v417 money calls end
+  // v465 home winback start
+  // (NICE 12d) Won back this month on a client's home screen (Overview), under the hero: how many past customers
+  // booked again this month after a win-back message, how many were messaged, the first few names and a link to Value.
+  // Owner only (like Value), Growth and up, never Studio's own Command, a portfolio Command or an embedded view.
+  // Nothing is drawn while win-back is switched off and nothing went or came back this month. Reads only.
+  function v465on(me, el) { return !(el && el.dataset && el.dataset.embed) && !(me && me.role && me.role !== 'owner'); }
+  function v465html(d, esc) {
+    if (!d || typeof d !== 'object' || d.plan_needed) return '';
+    const box = (inner) => '<section class="wf-glass v465won" style="padding:18px 22px;margin-top:14px"><span class="wf-eyebrow">WON BACK THIS MONTH</span>' + inner + '</section>';
+    if (d.unread) return box('<p class="mu sm" data-v465-won>' + esc(d.error || 'Couldn\u2019t read this month\u2019s win-back messages just now. Try again in a minute.') + '</p>');
+    if (!d.show) return '';
+    const s = Number(d.sent) || 0, w = Number(d.won) || 0;
+    const ppl = (k) => k + ' past customer' + (k === 1 ? '' : 's');
+    const head = w > 0 ? ppl(w) + ' won back' : 'No one won back yet';
+    const names = Array.isArray(d.names) ? d.names.filter(Boolean).map(String) : [];
+    const who = w > 0 && names.length ? ' ' + names.join(', ') + (w > names.length ? ' and ' + (w - names.length) + ' more' : '') + (w === 1 ? ' has' : ' have') + ' booked again.' : '';
+    const sent = s > 0 ? ppl(s) + ' sent a win-back message this month.' : w > 0 ? 'Messaged last month, booked again this month.' : 'No win-back messages have gone out this month yet.';
+    const tail = d.on === false ? ' Win-back is switched off in Settings \u203a Brand & features.' : ' Each Monday\u2019s list waits for your approval before anything is sent.';
+    return box('<h3 data-v465-line style="margin:4px 0">' + esc(head) + '</h3><p class="mu sm" data-v465-won>' + esc(sent + who + tail) + '</p><a class="btn sm ghost" href="#/value">See Value</a>');
+  }
+  async function v465won(el) {
+    let d; try { d = await team('/winback/month'); } catch { return; }
+    if (!still('home', el)) return;
+    const html = v465html(d, esc); if (!html) return;
+    const wrap = document.createElement('div'); wrap.innerHTML = html; const box = wrap.firstChild;
+    const hero = el.querySelector('.v142');
+    if (hero && hero.parentNode === el) hero.after(box); else el.appendChild(box);
+    return box;
+  }
+  const H465 = VIEWS.home;
+  if (H465) VIEWS.home = async (el) => { await H465(el); if (!still('home', el) || !v465on(ME, el) || !(INST && INST.custom)) return; if (await pfoCheck()) return; if (!still('home', el)) return; return v465won(el); };
+  // v465 home winback end
   // v437 command notes start
   // (PREMIUM 8b2) On a client Command each customer's message card in Today \u203a Waiting for you (a reply, follow-up,
   // text or email waiting for the owner's OK) shows what that customer has told us before: their one "Command notes"
