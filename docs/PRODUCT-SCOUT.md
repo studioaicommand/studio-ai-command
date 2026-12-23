@@ -20,6 +20,33 @@ Effort: small / medium / large. Value: low / medium / high. Ideas that made the 
 - NexHealth: 18 Dec 2026
 - Broadly: 18 Dec 2026
 - Thryv: 18 Dec 2026
+- Vagaro: 24 Dec 2026
+- Tradify: 24 Dec 2026
+- Numa: 24 Dec 2026
+
+## 24 Dec 2026
+
+### New this week
+- **HighLevel (23 Dec): typing indicators in Conversations; edit/delete internal comments.** https://ideas.gohighlevel.com/announcements/introducing-real-time-typing-indicators-in-conversations . Staff can see when a teammate is replying. Later Command could hold its draft if staff are already typing. Effort medium, Value low.
+- **HighLevel (23 Dec): SMS code check on Meta lead forms.** https://ideas.gohighlevel.com/announcements/phone-number-otp-sms-verification-on-meta-lead-forms . Clients who run Facebook/Instagram lead ads get fewer fake numbers, so follow-ups reach real people. It's a GHL form setting, nothing to build. Effort small, Value medium.
+- **HighLevel (23 Dec): workflow triggers for event registrations, event tickets in phone wallets, meeting links in calendar entries.** https://ideas.gohighlevel.com/announcements/automate-your-event-registrations-with-workflows . Only matters for clients who run events or classes. Value low.
+- **ElevenLabs (21 Dec): early end-of-turn events in live speech-to-text, new agent models, cleaner web pages in knowledge bases.** https://elevenlabs.io/docs/changelog . Could make voice replies quicker, but only if ElevenLabs agents run the phones. Value low.
+- **Cloudflare (17-18 Dec): agent tracing (every model call and tool run, with replay); AI Gateway tokens limited to one gateway.** https://developers.cloudflare.com/changelog/post/2026-12-17-agent-tracing/ , https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/ . For Studio, a leaked token can do less, and a bad reply is quicker to trace. Effort small, Value medium.
+- Nothing new found for OpenAI realtime (last post Dec 2025), Telegram Bot API, Stripe, Supabase, Meta messaging, Google review APIs or Australian rules. Claude release notes page couldn't be read this run.
+
+### Competitors
+**Vagaro** (salons, spas, fitness; G2 4.6, 409 reviews; Trustpilot 3.3-3.5, about 750, 1 in 5 are 1-star). Loved: hands-on help moving over from Fresha, a website built for them, easy booking. Complaints: support hard to reach, surprise charges (a trial that became paid, add-ons billed without asking, 20% marketplace fees), glitches. Pricing: from US$23.99/month for one location; texts charged past 500. Premium: "Vera" AI add-on that fills empty slots with marketing; memberships, packages and loyalty points; digital intake forms. Sources: https://g2.com/products/vagaro/reviews?page=5 , https://au.trustpilot.com/review/vagaro.com , https://www.trustpilot.com/review/vagaro.com/location/us
+**Tradify** (Australian/NZ trades; Capterra 4.7, 152). Loved: fast quotes and invoices, Xero/MYOB link, support. Complaints: no offline mode, "you cannot control the invoice reminders when they go out", clunky screens. Pricing: about A$40-48 a user a month, free trial. Premium: customer accepts the quote online and you're told straight away; automatic appointment, quote and invoice reminders; job photos and reports. Sources: https://www.capterra.com.au/reviews/152413/tradify , https://www.capterra.com/p/152413/Tradify/pricing/ , https://www.capterra.com/p/152413/Tradify/reviews/
+**Numa** (AI phone and text desk, now mostly car dealers; Capterra 5.0, 12; G2 5.0, 2, so very few reviews). Loved: answers every call, even at peak times; quick support; easy to update. Complaints: changing hours or messages across 6 stores means editing about 30 fields; weak search of old conversations; no overseas numbers. Pricing: from US$149 a user a month. Premium: an agent that watches customer mood and flags unhappy, at-risk customers; missed-call rescue with the customer's history in hand. Sources: https://www.capterra.com.au/reviews/200843/numa , https://www.g2.com/products/numa/reviews , https://www.spotsaas.com/product/numa
+
+Lessons for Command: surprise charges and add-ons billed without asking are still the top complaint; owners want to set when reminders go out themselves; one change should reach every location at once.
+
+### Ideas from this run
+1. **Chase my overdue invoices politely** (Tradify invoice reminders; fixes its "can't control when they go" complaint). Command already reads the client's GoHighLevel invoices for Money. Each invoice still unpaid after its due date gets a friendly reminder draft at 1, 7 and 14 days overdue (the owner can change the days or switch it off). The draft has the GHL pay link and goes out only once the owner approves. It's checked again just before sending and dropped if paid. Effort medium, Value high. → build list.
+2. **Unhappy customer alert** (Numa mood watch). Calls and messages are already labelled "complaint" with a mood, but nobody is told. An upset complaint now pings the owner straight away with what they said and a calm make-it-right draft for approval, and the month's "unhappy customers looked after" goes into Value. Effort small, Value high. → build list.
+3. One change to every location at once (Numa complaint). "Closed Boxing Day" sent to a home Command could apply to every connected location (All locations). Effort medium, Value medium. Later.
+4. Memberships, packages and loyalty points (Vagaro). Needs pricing decisions from each client. Value medium. Later.
+5. Hold the AI draft when staff are typing a reply (HighLevel 23 Dec). Value low. Later.
 
 ## 18 Dec 2026
 
