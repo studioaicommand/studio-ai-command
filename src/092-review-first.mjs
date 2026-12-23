@@ -25,7 +25,21 @@
 //   drafted for it. The review link still goes ONCE, exactly as for everyone (no gating). Once per person: a second
 //   message never alerts again, an earlier make-it-right card in the last 30 days stops a second (if those cards can't
 //   be read, none is drafted and the alert says so), and an alert that couldn't reach the owner is tried again hourly.
-var RF_KEY = "review_first";
+//   v458 (red team R42) the first answer to a question claims it with one insert that does nothing if it's already there
+//   (team_settings key rf_answer:<contact>:<question card>), before anything is drafted or sent. Two answers arriving
+//   together used to both read the same review_first record and both run the low-answer path: two urgent alerts that
+//   contradicted each other ("It's the next card" and "I couldn't draft a private message this time"), and with a busy
+//   database two make-it-right cards and two review links. Only the claimer handles the answer; the other is the
+//   person's next message, answered as usual, exactly as when it arrives a moment later. The claim row also keeps
+//   whether the owner was told and which card was made, and the hourly retry reads it, so a later save of the
+//   review_first record (by another person's answer) can't make it alert again.
+var RF_KEY = "review_first", RF_CLAIM = "rf_answer:";
+const rfClaimKey = (cid, askId) => RF_CLAIM + String(cid).slice(0, 80) + ":" + String(askId || "").slice(0, 80);
+async function rfClaimRead(env, key) {
+  const rows = await select(env, "team_settings", "key=eq." + encodeURIComponent(key) + "&select=value&limit=1");
+  if (!Array.isArray(rows)) throw new Error("the answer claim couldn't be read");
+  return (rows[0] && rows[0].value) || null;
+}
 var RF_WAIT_DAYS = 2, RF_ANSWER_DAYS = 14, RF_MAX_RUN = 10;
 const rfOn = (cfg) => !cfg || cfg.review_first !== "off";
 async function rfState(env) {
@@ -96,9 +110,13 @@ function rfLowText({ name, score, text, phone, card, why }) {
     (card ? "I've drafted a private message to make it right. It's the next card: nothing is sent until you approve it." : "I couldn't draft a private message this time (" + esc2(why || "unknown") + ").") +
     "\n" + (phone ? "Ring them: " + esc2(phone) : "No phone number on their contact.") + "\n\nTheir Google review link still goes once, like everyone's. You won't get this alert again for them.";
 }
-async function rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score }) {
+async function rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score, claim }) {
   const me = s.people[cid] || (s.people[cid] = {});
   const low = me.low || (me.low = { at: new Date().toISOString(), score: score || null, text: String(text || "").slice(0, 500), ...(msgId ? { msg: msgId } : {}) });
+  // v458 (R42) what the claim row says wins over this copy of the record: told once, and the card that was made
+  let cv = null;
+  if (claim) { try { cv = await rfClaimRead(env, claim); } catch { return { error: "couldn't read whether the owner was told" }; } }
+  if (cv && cv.low) { if (cv.low.card && !low.card) low.card = cv.low.card; if (cv.low.alerted && !low.alerted) low.alerted = cv.low.alerted; if (cv.low.alerted) low.asked = true; }
   if (low.alerted) return { skipped: "the owner was already told" };
   let ct = null;
   try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
@@ -125,6 +143,7 @@ async function rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, scor
   const r = await notify(env, rfLowText({ name, score: low.score, text: low.text || text, phone, card: !!row, why }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
   if (r && r.sent) low.alerted = new Date().toISOString();
   if (row && row.params && !low.asked) { low.asked = true; await inboxRemember(env, row, await askTy(env, row, { urgent: true, settings }).catch(() => null)).catch(() => {}); }
+  if (claim) await upsert(env, "team_settings", [{ key: claim, value: { ...(cv || {}), cid, low: { at: low.at, card: low.card || null, alerted: low.alerted || null, ...(low.none ? { none: low.none } : {}) } }, updated_at: new Date().toISOString() }], "key").catch(() => {});
   return { alerted: !!(r && r.sent), card: low.card || null, ...(why ? { none: why } : {}) };
 }
 async function rfAskCards(env, cid) {
@@ -217,13 +236,23 @@ async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
   if (me.low && msgId && me.low.msg === msgId) return { handled: true, skipped: "duplicate" };
   if (me.linked) return msgId && me.msg === msgId ? { handled: true, skipped: "duplicate" } : null;
   if (me.low) return null; // v445 their next message after a low answer is answered as usual
+  // v458 (R42) claim the answer before anything is drafted or sent: a second answer arriving at the same time is their
+  // next message (answered as usual), and the same message twice is a duplicate
+  const claim = rfClaimKey(cid, ask.id);
+  let won;
+  try { won = await insertIgnore(env, "team_settings", [{ key: claim, value: { cid, at: new Date().toISOString(), ...(msgId ? { msg: msgId } : {}) }, updated_at: new Date().toISOString() }], "key"); }
+  catch (e) { return { error: "couldn't claim their answer: " + String((e && e.message) || e).slice(0, 100) }; }
+  if (!Array.isArray(won) || !won.length) {
+    const cv = await rfClaimRead(env, claim).catch(() => null);
+    return cv && msgId && cv.msg === msgId ? { handled: true, skipped: "duplicate" } : null;
+  }
   s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString() };
   const short = rfShortAnswer(text);
   let out;
   const low = rfLow(text);
   if (low) {
     // v445 (11b1) a low answer: the owner is told straight away with a make-it-right card; the link still goes once
-    const m = await rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score: low.score }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) }));
+    const m = await rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score: low.score, claim }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) }));
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
     out = m.alerted || m.card || !r.error ? { handled: true, low: m, link: r } : { error: r.error };
   } else if (short || cfg.review_flow !== "command") {
@@ -266,7 +295,7 @@ async function reviewFirstTick(env, { force = false } = {}) {
     if (out.due >= RF_MAX_RUN) break;
     const cid = String(a.params.contact_id), me = s.people[cid] || {};
     // v445 (11b1) a low answer whose alert couldn't reach the owner is tried again (for 2 days)
-    if (me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
+    if (me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score, claim: rfClaimKey(cid, a.id) }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
     if (me.linked) continue;
     const sent = Date.parse(a.decided_at || a.created_at || "") || 0;
     const ans = Date.parse(me.answered || "") || 0;
