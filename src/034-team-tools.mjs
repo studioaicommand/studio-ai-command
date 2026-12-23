@@ -197,12 +197,13 @@ var TOOL_DEFS = {
     }
   },
   add_businesses_to_outreach: {
-    description: "Add specific businesses Ty names (from a screenshot, a link or a name) to outreach WITHOUT searching: each website gets the same research as a hunt (leak scan, homepage concept, emails), then the email waits in Approvals (or goes to the call list if they publish no email). Use this whenever Ty says 'add these businesses'. Look up each business's OWN website first if Ty only gave a name. Only pass an email the business itself published.",
+    description: "Add specific businesses Ty names (from a screenshot, a link or a name) to outreach WITHOUT searching: each website gets the same research as a hunt (leak scan, emails; a homepage concept only when Ty asks for one, concept true, otherwise the email offers one and it is built when they reply asking), then the email waits in Approvals (or goes to the call list if they publish no email). Use this whenever Ty says 'add these businesses'. Look up each business's OWN website first if Ty only gave a name. Only pass an email the business itself published.",
     input_schema: { type: "object", properties: {
       businesses: { type: "array", maxItems: 10, items: { type: "object", properties: { business_name: { type: "string" }, website: { type: "string" }, email: { type: "string", description: "Only one they published." }, phone: { type: "string" }, location: { type: "string" }, note: { type: "string", description: "Ty's angle for this one business." } }, required: ["business_name", "website"] } },
       vertical: { type: "string", enum: ["allied", "dental", "aesthetics", "psychology", "medical", "property", "trades", "coaching", "fitness", "beauty", "realestate", "accounting", "legal", "hospitality", "multi"] },
       pitch: { type: "string", enum: ["front_desk", "command", "growth_pack"], description: "What the emails sell. front_desk = AI receptionist, missed-call text back, follow-ups, past-client recalls, automatic Google reviews, CRM (and a new website if theirs is dated)." },
-      note: { type: "string", description: "Ty's angle for all of them, in his words." }
+      note: { type: "string", description: "Ty's angle for all of them, in his words." },
+      concept: { type: "boolean", description: "true only when Ty asks for their homepage concepts to be built now." }
     }, required: ["businesses"] }
   },
   start_clinic_hunt: {
@@ -3315,7 +3316,7 @@ async function runTool(name, input, ctx) {
       return leakForAgent(rep, leak);
     }
     case "add_businesses_to_outreach": {
-      const job = await startHunt(env, { given: input.businesses || [], vertical: input.vertical, pitch: input.pitch, note: input.note, source: "manual_add" });
+      const job = await startHunt(env, { given: input.businesses || [], vertical: input.vertical, pitch: input.pitch, note: input.note, concept: input.concept === true, source: "manual_add" });
       if (!job?.id) return { error: job?.error || "Prospect hunts aren't part of this Command." }; // v332 (58b3) a stubbed hunt gives nothing back
       const first = job.status === "running" ? await huntStep(env, job.id) : job;
       return { started: !!job.candidates.length, hunt_id: job.id, pitch: job.pitch, added: job.candidates.map((c) => c.business_name), skipped: job.results.skipped, status: first.status, so_far: first.results, note: "Researching in the background (3 at a time). Emails wait in Approvals; ones with no published email go to the call list." };

@@ -90,6 +90,8 @@ async function checkReplies(env, runAgent2, { force = false } = {}) {
   if (typeof dealOnReply === "function") for (const r of fresh) await dealOnReply(env, r.contact_id, { source: "Outreach reply", settings }); // v390 (SHOULD 82)
   await Promise.all(fresh.map((r) => update(env, "agent_prospects", `id=eq.${r.prospect.id}`, { status: "replied", updated_at: now() }).catch(() => {
   })));
+  // v454 (SHOULD 96) a reply that asks for the homepage concept is what starts its build (one per business)
+  if (typeof conceptAsked === "function" && typeof conceptAskSave === "function") for (const r of fresh) if (conceptAsked(r.text, r.subject)) await conceptAskSave(env, r.prospect.id).catch((e) => console.error("concept ask:", e.message));
   const origin = env.PUBLIC_ORIGIN || DEFAULT_ORIGIN;
   const lines = fresh.map((r, i) => {
     const p = r.prospect;

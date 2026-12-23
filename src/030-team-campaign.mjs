@@ -634,6 +634,9 @@ async function packReengage(env, { force = false } = {}) {
   if (!force && (st.last_date === bn.date || bn.hour < 9 || bn.hour > 16 || dow === 0 || dow === 6)) return { skipped: "not due" };
   const ls = await leanState(env).catch(() => ({}));
   const cands = await packCandidates(env);
+  // v454 (SHOULD 96) with "build on interest" on, a warm business isn't sent a concept nobody asked for: its pack has
+  // the "Design my new homepage" button and the concept is built when they press it or reply asking.
+  const onInt = !!(await sbBudget(env).catch(() => ({ on_interest: true }))).on_interest;
   const out = { built: [], drafted: [], call_list: [], skipped: [], waiting: 0 };
   let buildLeft = Math.min(ls.lean ? PACK_RE.build_lean : PACK_RE.build_per_day, await outSiteLeft(env).catch(() => 1));
   const part = st.partial && st.partial.date === bn.date ? st.partial : { drafted: 0, built: 0 };
@@ -649,7 +652,7 @@ async function packReengage(env, { force = false } = {}) {
     // 1. Complete the pack: add the homepage concept where it's missing.
     let w = await wsdGet(env, d.token).catch(() => null);
     const warm = (d.views || 0) > 0 || (d.chats || 0) > 0 || (+p.score || 0) >= 8;
-    if (!(w && w.spec) && p.website && warm) {
+    if (!(w && w.spec) && p.website && warm && !onInt) {
       if (buildLeft <= 0) { out.waiting++; continue; }
       if (Date.now() - t0 > 100000) { out.more = true; break; } // a concept build can take minutes: only start one early in the slot
       try { await wsdBuild(env, { website: p.website, name: p.business_name, vertical: p.vertical || d.vertical, area: p.location, reuse: { demo: { token: d.token, kb: d.kb, quality: d.quality } } }); buildLeft--; out.built.push(p.business_name); w = await wsdGet(env, d.token).catch(() => null); }

@@ -163,10 +163,10 @@ var CANDIDATE_TOOL = {
     required: ["clinics"]
   }
 };
-async function startHunt(env, { vertical, city, count: count2 = 15, source = "prospect_hunt", pitch, given, note } = {}) {
+async function startHunt(env, { vertical, city, count: count2 = 15, source = "prospect_hunt", pitch, given, note, concept = false } = {}) {
   const settings = await getSettings(env);
   // v152 businesses Ty names himself (a screenshot, a link): no search, straight into the same research, concept, email and approval steps
-  if (Array.isArray(given) && given.length) return startGiven(env, { given, vertical, city, pitch, note });
+  if (Array.isArray(given) && given.length) return startGiven(env, { given, vertical, city, pitch, note, concept });
   const recent = (settings.hunts || []).find((j) => Date.now() - Date.parse(j.started_at || 0) < 12 * 36e5);
   vertical = OUTREACH[vertical] ? vertical : await pickVertical(env, settings, recent?.vertical);
   const IND = OUTREACH[vertical];
@@ -381,7 +381,8 @@ ${EMAIL_RULES}${outPitchText(env, job.pitch)}${outStyleText(job.style)}${job.man
       }
     }));
     // v165 With "build on interest" on (the default), no concepts are built up front for cold leads.
-    let siteLeft = (await sbBudget(env).catch(() => ({ on_interest: true }))).on_interest ? 0 : Math.min(2, await outSiteLeft(env).catch(() => 0));
+    // v454 (SHOULD 96) the one exception: businesses Ty added himself with "Build their homepage concepts now" ticked.
+    let siteLeft = (await sbBudget(env).catch(() => ({ on_interest: true }))).on_interest && !(job.manual && job.concept === true) ? 0 : Math.min(2, await outSiteLeft(env).catch(() => 0));
     for (const r of ready) {
       if (siteLeft <= 0) break;
       const band = job.manual ? "high" : scoreProspect({ leak_score: r.leak.leak_score, google_rating: r.c.google_rating, google_reviews: r.c.google_reviews, locations: r.c.locations, practitioners: r.c.practitioners }).band;
@@ -559,13 +560,13 @@ ${r.errors.map((e) => `- ${e.where}: ${e.error}`).join("\n")}` : "\nNo errors."
   return job;
 }
 function givenSite(v) { const s = String(v || "").trim(); if (!s || /\s/.test(s) || !/\.[a-z]{2,}/i.test(s)) return ""; return siteKey(/^https?:\/\//i.test(s) ? s : "https://" + s); }
-async function startGiven(env, { given, vertical, city, pitch, note } = {}) {
+async function startGiven(env, { given, vertical, city, pitch, note, concept = false } = {}) {
   vertical = OUTREACH[vertical] ? vertical : "multi";
   pitch = outResolvePitch(OUT_PITCHES[pitch] ? pitch : (await outCfg(env).catch(() => ({}))).pitch || "growth_pack");
   const existing = await select(env, "agent_prospects", "select=website&limit=5000").catch(() => []);
   const known = new Set(existing.map((r) => siteKey(r.website)).filter(Boolean));
   const clean = (v, n) => String(v || "").replace(/[<>]/g, "").trim().slice(0, n);
-  const job = { id: crypto.randomUUID(), vertical, city: clean(city, 60) || "Australia", count: 0, source: "manual_add", manual: true, pitch, note: clean(note, 600) || null, status: "running", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
+  const job = { id: crypto.randomUUID(), vertical, city: clean(city, 60) || "Australia", count: 0, source: "manual_add", manual: true, concept: concept === true, pitch, note: clean(note, 600) || null, status: "running", started_at: now2(), candidates: [], done: 0, results: { saved: 0, queued: 0, call_only: 0, skipped: [], errors: [] }, report_id: null };
   const seen = new Set();
   for (const g of given.slice(0, 10)) {
     const name = clean(g?.business_name || g?.name, 120), key = givenSite(g?.website);

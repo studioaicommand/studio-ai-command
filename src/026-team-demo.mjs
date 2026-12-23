@@ -211,7 +211,7 @@ async function packConceptBuild(env, token, { manual = false, send = false } = {
         await brEnqueue(env, { slug: s0.slug, token, name: nm, manual, send: manual && send, p: p ? { id: p.id, email: p.email, decision_maker: p.decision_maker, phone: p.phone, status: p.status, finding: lead ? String(lead.finding).slice(0, 220) : "" } : null });
         await secPut(env, k, { status: "waiting_claude", at: new Date().toISOString(), slug: s0.slug });
         await dropQ();
-        if (!manual) await notify(env, (st.why === "pressed" ? "\u{1F525} <b>" + esc6(nm) + " asked for their homepage</b> (they pressed the button)." : st.why === "opened" ? "\u{1F440} <b>" + esc6(nm) + " opened their pack</b>, so their homepage is being built. They didn't ask for it themselves." : "\u{1F440} <b>" + esc6(nm) + " is warm</b>, so Command is building their homepage. They didn't ask for it themselves.") + " It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+        if (!manual) await notify(env, (st.why === "pressed" ? "\u{1F525} <b>" + esc6(nm) + " asked for their homepage</b> (they pressed the button)." : st.why === "reply" ? "\u{1F525} <b>" + esc6(nm) + " asked for their homepage</b> (they replied asking for it)." : st.why === "opened" ? "\u{1F440} <b>" + esc6(nm) + " opened their pack</b>, so their homepage is being built. They didn't ask for it themselves." : "\u{1F440} <b>" + esc6(nm) + " is warm</b>, so Command is building their homepage. They didn't ask for it themselves.") + " It's researched and queued for Claude to build (usually within the hour)." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
         return { queued_for_claude: true, slug: s0.slug };
       } catch (e) {
         await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
@@ -226,7 +226,7 @@ async function packConceptBuild(env, token, { manual = false, send = false } = {
       await dropQ();
       if (manual) { await notify(env, "\u2728 <b>Upgraded " + esc6(nm) + " to a Studio build</b> (" + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview)).catch(() => {}); return { built: true, studio: true, manual: true, cost_aud: r.cost_aud }; }
       const act = await sbFollowup(env, { p, name: nm, url: r.url }).catch(() => null);
-      await notify(env, "\u{1F3E0} <b>" + esc6(nm) + " opened their Growth Pack, so I built their homepage concept</b> (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? (act.status === "done" ? "\nThe \u201Cyour concept is ready\u201D email went to them automatically." : "\nThe \u201Cyour concept is ready\u201D email goes out automatically at 7am.") : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+      await notify(env, "\u{1F3E0} <b>" + esc6(nm) + (st.why === "reply" ? " asked for their homepage concept, so I built it</b>" : " opened their Growth Pack, so I built their homepage concept</b>") + " (Studio quality, " + r.photos.real + " of their own photos" + (r.photos.concept ? " + " + r.photos.concept + " concept" : "") + ", $" + r.cost_aud.toFixed(2) + ").\n" + esc6(r.preview) + (act ? (act.status === "done" ? "\nThe \u201Cyour concept is ready\u201D email went to them automatically." : "\nThe \u201Cyour concept is ready\u201D email goes out automatically at 7am.") : "") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
       return { built: true, studio: true, cost_aud: r.cost_aud };
     } catch (e) {
       await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) }); await dropQ();
@@ -237,7 +237,7 @@ async function packConceptBuild(env, token, { manual = false, send = false } = {
     const r = await wsdBuild(env, { website, name: (p && p.business_name) || d.business_name, vertical: (p && p.vertical) || d.vertical, area: p && p.location, reuse: { demo: { token, kb: d.kb, quality: d.quality } } });
     await secPut(env, k, { status: "done", at: new Date().toISOString(), cost_aud: r.cost_aud });
     await dropQ();
-    await notify(env, "\u{1F3E0} <b>" + esc6((p && p.business_name) || d.business_name) + "'s homepage concept is ready.</b> They opened their Growth Pack, so it's been designed for them." + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
+    await notify(env, "\u{1F3E0} <b>" + esc6((p && p.business_name) || d.business_name) + "'s homepage concept is ready.</b> " + (st.why === "reply" ? "They replied asking for it." : "They opened their Growth Pack, so it's been designed for them.") + (p && p.phone ? "\nGood moment to call: " + esc6(p.phone) : "")).catch(() => {});
     return { built: true, cost_aud: r.cost_aud };
   } catch (e) {
     await secPut(env, k, { status: "failed", at: new Date().toISOString(), why: String(e.message).slice(0, 160) });

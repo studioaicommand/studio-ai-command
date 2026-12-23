@@ -311,7 +311,13 @@ var NOSITE_OUTDATED_OFFER = NOSITE_OFFER.replace("THE OFFER FOR BUSINESSES WITH 
   .replace("We build their website for them, done for them in their brand", "We rebuild their website for them: modern, fast and made for phones, done for them in their brand")
   .replace("we already made them a homepage concept from their Google profile", "we already made them a modern homepage concept from their current site")
   .replace("Then the gap, kindly: people who find them on Google have nowhere to see their services or book.", "Then the gap, kindly, using ONLY the confirmed_website_problems given (for example it doesn't fit a phone screen, or the copyright year is old). Never mention a problem that isn't in that list. Most people look them up on their phone.");
-async function noSiteFinish(env, p, { concept = true } = {}) {
+// v454 (SHOULD 96) a no-website (or outdated or weak-branding) business replied asking for its homepage concept:
+// build just the concept, the same way the email step does, and remember it on the business. No email is written here.
+async function noSiteConcept(env, p) {
+  const r = await noSiteFinish(env, p, { concept: true, conceptOnly: true });
+  return r;
+}
+async function noSiteFinish(env, p, { concept = true, conceptOnly = false } = {}) {
   const ns = p.leak_report?.nosite || {};
   const u = wsdUsage();
   let site = null;
@@ -323,6 +329,10 @@ async function noSiteFinish(env, p, { concept = true } = {}) {
   }
   const token = site?.token || p.demo_token;
   const link = token ? wsdLinks(env, token).site : null;
+  if (conceptOnly) {
+    if (link) await update(env, "agent_prospects", `id=eq.${p.id}`, { leak_report: { ...p.leak_report, nosite: { ...ns, concept_url: link } }, updated_at: now2() }).catch(() => {});
+    return { ok: !!link, token: token || null, concept_url: link };
+  }
   if (!p.email) {
     await update(env, "agent_prospects", `id=eq.${p.id}`, { leak_report: { ...p.leak_report, nosite: { ...ns, stage: "call_only", concept_url: link } }, updated_at: now2() });
     return { ok: true, call_only: true, concept_url: link };

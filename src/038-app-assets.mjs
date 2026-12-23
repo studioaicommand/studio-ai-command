@@ -1886,18 +1886,19 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   const v152add = (el, pitches) => {
     const box = document.createElement('section'); box.className = 'wf-glass'; box.id = 'addBox';
     box.innerHTML = '<span class="wf-eyebrow">ADD BUSINESSES YOURSELF</span><h3 style="margin:4px 0">Saw a business you want to pitch? Add it here.</h3>'
-      + '<p class="mu sm" style="margin:0 0 10px">One per line: <b>name, website</b>, and their email if they publish one. Command researches each site, builds a homepage concept and writes the email. Emails wait for your OK; if they publish no email, they go on your call list. Or just send Studio AI a screenshot and say “add these”.</p>'
+      + '<p class="mu sm" style="margin:0 0 10px">One per line: <b>name, website</b>, and their email if they publish one. Command researches each site and writes the email, which offers a free homepage concept; it is built when they reply asking for it, or now if you tick the box. Emails wait for your OK; if they publish no email, they go on your call list. Or just send Studio AI a screenshot and say “add these”.</p>'
       + '<textarea class="in" id="addList" rows="4" placeholder="Bronte Dental Centre, brontedentalcentre.com.au, info@brontedentalcentre.com.au"></textarea>'
       + '<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px"><label class="lab" style="flex:0 1 230px">What the email sells<select class="in" id="addPitch">' + (pitches || []).map((x) => '<option value="' + esc(x.id) + '"' + (x.id === 'front_desk' ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></label>'
       + '<label class="lab" style="flex:0 1 170px">Industry<select class="in" id="addVert"><option value="dental">Dental</option><option value="allied">Allied health</option><option value="medical">Medical</option><option value="aesthetics">Aesthetics</option><option value="psychology">Psychology</option><option value="beauty">Beauty and hair</option><option value="fitness">Fitness</option><option value="trades">Trades</option><option value="multi">Other</option></select></label>'
       + '<label class="lab" style="flex:1 1 260px">Your angle (optional)<input class="in" id="addNote" placeholder="e.g. their assistant answers the phone between patients"></label></div>'
+      + '<label class="sm" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="addConcept"> Build their homepage concepts now (up to 2 a day, for the ones that publish an email)</label>'
       + '<div class="row" style="gap:8px;margin-top:10px"><button class="btn pri" id="addGo">Add and research</button></div>';
     el.appendChild(box);
     $('#addGo', box).onclick = (ev) => {
       const nl = String.fromCharCode(10);
       const businesses = $('#addList', box).value.split(nl).map((l) => l.split(',').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ business_name: p[0], website: p[1] || '', email: (p.slice(2).find((x) => x.includes('@')) || '') }));
       if (!businesses.length) { toast('Add at least one business: name, website', 'bad'); return; }
-      runHunt({ businesses, pitch: $('#addPitch', box).value, vertical: $('#addVert', box).value, note: $('#addNote', box).value.trim() || undefined }, ev.currentTarget);
+      runHunt({ businesses, pitch: $('#addPitch', box).value, vertical: $('#addVert', box).value, note: $('#addNote', box).value.trim() || undefined, concept: !!($('#addConcept', box) || {}).checked }, ev.currentTarget);
     };
   };
   VIEWS.outreach = async (el) => {

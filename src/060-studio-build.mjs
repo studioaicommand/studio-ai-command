@@ -270,20 +270,62 @@ async function sbSendHeld(env) {
   }
   return n;
 }
-// v165 Replies count as interest too: anyone who replied in the last 3 days gets their concept built (inside the budget).
+// v165 Replies count as interest too. v454 (SHOULD 96): only a reply that ASKS for the homepage concept starts its
+// build ("yes please send it", "can I see the concept?"); any other reply builds nothing. The ask is remembered on
+// the business (leak_report.concept_ask), once, and acted on here for 3 days.
+var CONCEPT_NO_RE = /\b(not interested|no thanks|no thank you|unsubscribe|remove (me|us)|take (me|us) off|stop (emailing|contacting|sending|messaging)|don'?t (email|contact|send|bother|need)|do not (email|contact|send)|no need|not (right )?now|not for us|not at the moment|we'?re (all )?(good|sorted|fine)|happy with (our|my|the) (current )?(site|website))\b/;
+var CONCEPT_THING_RE = /\b(concepts?|mock ?-?ups?|homepage|home page|redesign|design|demo|new (website|site)|example|preview|sample)\b/;
+var CONCEPT_WANT_RE = /\b(yes|yep|yeah|sure|ok|okay|please|keen|love to|happy to|would like|i'?d like|we'?d like|interested|go ahead|send|show|see|have a look|take a look|share)\b/;
+function conceptAsked(text, subject = "") {
+  const t = " " + String(text || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ") + " ";
+  if (!t.trim() || CONCEPT_NO_RE.test(t)) return false;
+  if (CONCEPT_THING_RE.test(t) && CONCEPT_WANT_RE.test(t)) return true;
+  // a short yes to the offer in the email ("Yes please", "Sure, send it through", "Go ahead")
+  const sh = t.trim().replace(/[!.,:;?]+/g, " ").replace(/\s+/g, " ").trim();
+  if (sh.length > 60) return false;
+  return /^(send it|show me|please do|go for it|go ahead)\b/.test(sh) || (/^(yes|yep|yeah|sure|ok|okay)\b/.test(sh) && /\b(please|send|show|go ahead|do it|through|over|keen)\b/.test(sh));
+}
+async function conceptAskSave(env, id) {
+  const [p] = await select(env, "agent_prospects", "id=eq." + encodeURIComponent(id) + "&select=id,business_name,demo_token,leak_report&limit=1");
+  if (!p) return { skipped: "not found" };
+  const lr = p.leak_report && typeof p.leak_report === "object" ? p.leak_report : {};
+  if (lr.concept_ask) return { skipped: "already asked" };
+  await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { leak_report: { ...lr, concept_ask: { at: new Date().toISOString() } }, updated_at: new Date().toISOString() });
+  await audit(env, { actor: "Prospect", action: "concept_requested", target_type: "prospect", target_id: p.id, summary: (p.business_name || "A prospect") + " replied asking for their homepage concept" }).catch(() => {});
+  return { asked: true };
+}
+async function conceptAskDone(env, p, extra = {}) {
+  const lr = p.leak_report && typeof p.leak_report === "object" ? p.leak_report : {};
+  await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { leak_report: { ...lr, concept_ask: { ...(lr.concept_ask || {}), done: new Date().toISOString(), ...extra } } }).catch(() => {});
+}
 async function sbInterestTick(env) {
   const bud = await sbBudget(env).catch(() => null);
   const sentHeld = await sbSendHeld(env).catch(() => 0);
   const backup = await brBackup(env).catch(() => 0);
-  if (!bud || !bud.on_interest) return sentHeld || backup ? { sent: sentHeld, backup } : CRON_NOT_DUE;
+  if (!bud) return sentHeld || backup ? { sent: sentHeld, backup } : CRON_NOT_DUE;
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
-  const P = await select(env, "agent_prospects", "status=eq.replied&demo_token=not.is.null&updated_at=gte." + since + "&select=id,demo_token&limit=20").catch(() => []);
-  let n = 0;
+  const P = await select(env, "agent_prospects", "status=eq.replied&updated_at=gte." + since + "&select=id,business_name,website,source,vertical,location,phone,email,demo_token,leak_report&limit=50").catch(() => []);
+  let n = 0, built = 0;
   for (const p of P || []) {
-    if (!tokenOk(p.demo_token)) continue;
-    const st = await secGet(env, "packbuild:" + p.demo_token).catch(() => null);
-    if (st && ["done", "requested", "building", "skipped_budget"].includes(st.status)) continue;
-    await packConceptRequest(env, p.demo_token).catch(() => {}); n++;
+    const ask = p.leak_report && p.leak_report.concept_ask;
+    if (!ask || ask.done || Date.now() - Date.parse(ask.at || 0) > 3 * 864e5) continue;
+    if (p.demo_token && tokenOk(p.demo_token)) {
+      const st = await secGet(env, "packbuild:" + p.demo_token).catch(() => null);
+      if (!(st && ["done", "requested", "building", "waiting_claude", "skipped_budget"].includes(st.status))) { await packConceptRequest(env, p.demo_token, "reply").catch(() => {}); n++; }
+      await conceptAskDone(env, p, { via: "pack" });
+      continue;
+    }
+    // a no-website, outdated or weak-branding business: nothing to build from but its Google profile or old site
+    if (["no_website", "outdated_site", "weak_branding"].includes(p.source) && typeof noSiteConcept === "function") {
+      if (built >= 1 || !(+bud.monthly_aud > 0)) continue; // a build takes minutes: one an hour; 0 turns automatic builds off
+      built++;
+      const r = await noSiteConcept(env, p).catch((e) => ({ ok: false, error: String(e.message).slice(0, 160) }));
+      await conceptAskDone(env, p, r.ok ? { via: "nosite" } : { failed: String(r.error || "no concept").slice(0, 160) });
+      await notify(env, r.ok ? "\u{1F525} <b>" + esc6(p.business_name || "A business") + " asked for their homepage concept</b>, so it's been built.\n" + esc6(r.concept_url) + "\nIt hasn't been sent to them yet." + (p.phone ? "\nOr call: " + esc6(p.phone) : "") : "\u26A0\uFE0F <b>" + esc6(p.business_name || "A business") + " asked for their homepage concept</b>, but it couldn't be built (" + esc6(String(r.error || "no concept").slice(0, 120)) + ")." + (p.phone ? "\nCall them: " + esc6(p.phone) : "")).catch(() => {});
+      n++;
+      continue;
+    }
+    await conceptAskDone(env, p, { failed: "nothing to build from" });
   }
   return n || sentHeld || backup ? { requested: n, sent: sentHeld, backup } : CRON_NOT_DUE;
 }
