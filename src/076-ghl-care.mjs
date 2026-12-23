@@ -85,7 +85,32 @@ async function gcPlan(env, changes) {
       const after = keep.concat(add);
       ops.push({ op, calendar_id: ch.calendar_id, calendar: String(cal.name || "calendar").slice(0, 80), before, after });
       lines.push((cal.name || "Calendar") + " hours: " + gcHoursText(before) + " → " + gcHoursText(after));
-    } else throw new Error("I can change contacts, tags and calendar hours in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
+    } else if (op === "deal_stage") {
+      // v450 (15d1) move many deals (GoHighLevel opportunities) to one stage at once; the card lists only the deals that
+      // would actually move, each with the stage it's in now; undo puts each back unless it has moved again since
+      const ids = [...new Set((ch.opportunity_ids || []).map(String).filter(gcOk))];
+      if (!ids.length || !gcOk(ch.pipeline_id) || !gcOk(ch.stage_id)) throw new Error("Say which deals and which stage (find them with ghl_search_opportunities and ghl_list_pipelines).");
+      if (ids.length > GC_MAX_CONTACTS) throw new Error("That's more than " + GC_MAX_CONTACTS + " deals: split it up.");
+      const pipes = ((await listPipelines(env)) || {}).pipelines || [];
+      const pipe = pipes.find((x) => x.id === ch.pipeline_id);
+      const stage = pipe && (pipe.stages || []).find((x) => x.id === ch.stage_id);
+      if (!stage) throw new Error("I can't find that stage in that pipeline: check them with ghl_list_pipelines.");
+      const stageName = (sid, pid) => { const pp = pipes.find((x) => x.id === pid) || pipe; const sg = pp && (pp.stages || []).find((x) => x.id === sid); return sg ? String(sg.name || "a stage").slice(0, 60) : "another stage"; };
+      const deals = []; let unread = 0;
+      for (const id of ids) {
+        let o = null;
+        try { const d = await req(env, "GET", "/opportunities/" + encodeURIComponent(id)); o = d && (d.opportunity || d); } catch {}
+        if (!o || String(o.id || "") !== id) { unread++; continue; }
+        if (o.pipelineStageId === stage.id && (!o.pipelineId || o.pipelineId === pipe.id)) continue;
+        deals.push({ id, name: String(o.name || (o.contact && o.contact.name) || "a deal").slice(0, 80), from_pipeline: String(o.pipelineId || pipe.id), from_stage: String(o.pipelineStageId || ""), from_name: stageName(o.pipelineStageId, o.pipelineId) });
+      }
+      if (unread && !deals.length) throw new Error("I couldn't read " + (unread > 1 ? "those deals" : "that deal") + " in GoHighLevel just now, so nothing was put on a card. Find " + (unread > 1 ? "them" : "it") + " again with ghl_search_opportunities.");
+      if (!deals.length) continue;
+      const to = String(stage.name || "the new stage").slice(0, 60), pname = String(pipe.name || "pipeline").slice(0, 60);
+      ops.push({ op, pipeline_id: pipe.id, stage_id: stage.id, stage: to, pipeline: pname, deals });
+      lines.push("Move " + deals.length + " deal" + (deals.length > 1 ? "s" : "") + " to " + to + " (" + pname + "): " + deals.slice(0, 10).map((x) => x.name + " (now " + x.from_name + ")").join(", ") + (deals.length > 10 ? " and " + (deals.length - 10) + " more" : ""));
+      if (unread) lines.push("Left out " + unread + " deal" + (unread > 1 ? "s" : "") + " I couldn't read in GoHighLevel just now.");
+    } else throw new Error("I can change contacts, tags, deal stages and calendar hours in GoHighLevel. Pages and funnels have to be changed by Studio Flow.");
   }
   if (!ops.length) throw new Error("Nothing to change: it's already like that.");
   return { ops, lines };
@@ -111,6 +136,10 @@ async function gcApply(env, p) {
       } else if (o.op === "calendar_hours") {
         await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), { openHours: o.after }, "2021-04-15");
         rec.applied.push(o);
+      } else if (o.op === "deal_stage") {
+        const done = [];
+        try { for (const d of o.deals) { await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: o.pipeline_id, pipelineStageId: o.stage_id }); done.push(d); } }
+        finally { if (done.length) rec.applied.push({ ...o, deals: done }); }
       }
     } catch (e) { err = String(e && e.message || e).slice(0, 160); break; }
   }
@@ -144,6 +173,16 @@ async function gcUndo(env, id) {
       if (gcHoursText(now) !== gcHoursText(o.after)) { skipped.push(o.calendar + " hours (changed since)"); continue; }
       await req(env, "PUT", "/calendars/" + encodeURIComponent(o.calendar_id), { openHours: o.before }, "2021-04-15");
       undone++;
+    } else if (o.op === "deal_stage") {
+      let back = 0;
+      for (const d of o.deals) {
+        let cur = null;
+        try { const r = await req(env, "GET", "/opportunities/" + encodeURIComponent(d.id)); cur = r && (r.opportunity || r); } catch {}
+        if (!cur || cur.pipelineStageId !== o.stage_id || !d.from_stage) { skipped.push(d.name + " deal (" + (cur ? "moved since" : "couldn't read it") + ")"); continue; }
+        await req(env, "PUT", "/opportunities/" + encodeURIComponent(d.id), { pipelineId: d.from_pipeline, pipelineStageId: d.from_stage });
+        back++;
+      }
+      if (back) undone++;
     }
   }
   rec.undone = new Date().toISOString(); rec.undo_skipped = skipped;

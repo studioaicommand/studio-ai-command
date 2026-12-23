@@ -433,16 +433,17 @@ var TOOL_DEFS = {
     input_schema: { type: "object", properties: { count: { type: "integer", description: "How many (1-25, default 10)." }, channel: { type: "string", enum: ["dms", "linkedin_connections"] } } }
   },
   propose_ghl_change: {
-    description: "GoHighLevel care: the owner asked you to change something in their GoHighLevel. Use this for contact details and custom fields, adding or removing tags on up to 100 contacts, and a calendar's opening hours. Find ids first (ghl_search_contacts, ghl_get_contact, ghl_list_calendars). Command reads what's there now and puts ONE card in front of the owner showing every change as before -> after; nothing changes until they approve, and every change can be undone in Settings. Funnel and website pages can't be changed this way: tell the owner Studio Flow handles those under their care package.",
+    description: "GoHighLevel care: the owner asked you to change something in their GoHighLevel. Use this for contact details and custom fields, adding or removing tags on up to 100 contacts, moving up to 100 deals to one pipeline stage at once (op deal_stage), and a calendar's opening hours. Find ids first (ghl_search_contacts, ghl_get_contact, ghl_search_opportunities, ghl_list_pipelines, ghl_list_calendars). Command reads what's there now and puts ONE card in front of the owner showing every change as before -> after; nothing changes until they approve, and every change can be undone in Settings. Funnel and website pages can't be changed this way: tell the owner Studio Flow handles those under their care package.",
     input_schema: {
       type: "object",
       properties: {
         summary: { type: "string", description: "One line for the card, e.g. 'Saturday hours 9am to 1pm on the Classes calendar'." },
         changes: { type: "array", maxItems: 10, items: { type: "object", properties: {
-          op: { type: "string", enum: ["contact", "tags", "calendar_hours"] },
+          op: { type: "string", enum: ["contact", "tags", "deal_stage", "calendar_hours"] },
           contact_id: { type: "string" }, first_name: { type: "string" }, last_name: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, business_name: { type: "string" }, website: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, postcode: { type: "string" },
           custom_fields: { type: "object", description: "custom field id -> new value" },
           action: { type: "string", enum: ["add", "remove"] }, tags: { type: "array", items: { type: "string" } }, contact_ids: { type: "array", items: { type: "string" } },
+          opportunity_ids: { type: "array", items: { type: "string" }, description: "deal_stage: the deals to move (from ghl_search_opportunities)" }, pipeline_id: { type: "string" }, stage_id: { type: "string", description: "deal_stage: the stage to move them to (from ghl_list_pipelines)" },
           calendar_id: { type: "string" }, hours: { type: "array", items: { type: "object", properties: { days: { type: "array", items: { type: "integer" }, description: "0 Sunday to 6 Saturday" }, open: { type: "string", description: "HH:MM" }, close: { type: "string", description: "HH:MM" }, closed: { type: "boolean" } } } }
         }, required: ["op"] } },
         reason: { type: "string" }
