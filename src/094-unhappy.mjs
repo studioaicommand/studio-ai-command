@@ -1,0 +1,95 @@
+// v468 (PREMIUM 13a) Unhappy customer alert (seen in Numa's mood watch). Client Commands only, every plan.
+// A message the inbox answers (SMS, Instagram or Facebook DM, email, GoHighLevel website chat) or a phone call the
+// phone receptionist took, labelled a complaint (v415 call labels, v419 message labels) with an unhappy or angry mood:
+// - ONE Telegram to the owner, any hour (urgent: quiet hours and "away" don't hold it; emailed to the alert address
+//   when Telegram can't be reached): "Unhappy customer: Mia (SMS)", what they wrote or said (links made harmless,
+//   short), the number to ring them on.
+// - ONE calm make-it-right message as an approval card (ghl_followup kind make_it_right, source "unhappy"): for a
+//   message it carries the reply the inbox drafted (in place of the usual reply card, so there is one card, not two),
+//   or a short fixed "I'm so sorry, can we make it right?" note when the inbox handed it to the owner; for a call it is
+//   that fixed note by text (or email), in place of the phone follow-up card. Never sent on its own, not even with
+//   replies on Auto-send, and never in Approve all or Autopilot (kind make_it_right, src/063-autopilot.mjs).
+// - Once per person per 3 days: a second unhappy message or call in that time is answered as usual, with no alert and
+//   no card. An alert that couldn't reach the owner is tried again on their next message (the card isn't made twice).
+// - Not when urgent words (v423/v424) or a low "how did we go?" answer (v445) already alerted for the same message.
+// - A calm complaint, a price check, a happy or neutral customer, a label the AI didn't give: nothing changes.
+// - Studio's own Command is unchanged. No extra AI ask: the label already comes back with the draft or the call label.
+var UH_KEY = "unhappy_alerts", UH_QUIET_MS = 3 * 864e5, UH_KEEP = 300;
+var UH_CH = { sms: "SMS", ig: "Instagram", fb: "Facebook", chat: "website chat", email: "email", phone: "phone call" };
+function unhappyLabel(label) { return !!label && typeof label === "object" && label.type === "complaint" && (label.mood === "unhappy" || label.mood === "angry"); }
+function unhappyPerson(contactId, phone) {
+  if (contactId) return "p:" + String(contactId).slice(0, 80);
+  const d = String(phone || "").replace(/\D/g, "");
+  return d.length >= 6 ? "n:" + d.slice(-12) : null;
+}
+function unhappyFixed({ channel, first, owner, biz }) {
+  if (channel === "email") return { subject: "I'm sorry" + (first ? ", " + first : ""), message: "Hi " + (first || "there") + ",\n\nThank you for telling us, and I'm so sorry about this. Would you be open to a quick chat so I can make it right? Just reply here, or let me know a good time to call." + (owner ? "\n\n" + owner : "") };
+  const from = biz ? (owner ? " it's " + owner + " from " + biz + "." : " it's " + biz + ".") : "";
+  return { subject: "", message: "Hi " + (first || "there") + "," + from + " I'm so sorry about this, and thank you for telling me. Would you be open to a quick chat so I can make it right?" };
+}
+function unhappyText({ who, channel, text, phone, card, why }) {
+  const clean = (typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://")).replace(/\s+/g, " ").trim();
+  return "\u{1F61F} <b>Unhappy customer: " + esc(who) + " (" + esc(UH_CH[channel] || channel) + ")</b>\n" + (channel === "phone" ? "On the call" : "They wrote") + ": \u201C" + esc(clean.slice(0, 300)) + (clean.length > 300 ? "\u2026" : "") + "\u201D\n\n" +
+    (card ? "I've drafted a calm message to make it right. It's the next card: nothing is sent until you approve it." : "I couldn't draft a message this time (" + esc(why || "unknown") + ").") +
+    "\n" + (phone ? "Ring them: " + esc(phone) : "No phone number on their contact.") + "\n\nYou won't get this again for them for 3 days.";
+}
+// Did urgent words or a low "how did we go?" answer already alert for this very message?
+async function unhappyAlreadyAlerted(env, { contactId, msgId }) {
+  if (!msgId) return false;
+  const uw = typeof UW_KEY === "string" ? await secGetStrict(env, UW_KEY).catch(() => ({ ok: false })) : { ok: false };
+  const items = uw && uw.ok && uw.value && uw.value.items && typeof uw.value.items === "object" ? uw.value.items : {};
+  if (Object.values(items).some((v) => v && v.message_id === String(msgId).slice(0, 120))) return "urgent words already alerted";
+  if (contactId && typeof rfState === "function") {
+    const s = await rfState(env).catch(() => null);
+    const low = s && s.people && s.people[contactId] && s.people[contactId].low;
+    if (low && low.msg && low.msg === msgId) return "a low how-did-we-go answer already alerted";
+  }
+  return false;
+}
+// The alert and the card for one unhappy complaint. Returns null when it doesn't apply (the caller carries on as
+// usual), or { handled, alerted, card } when it made the card (the caller then makes no other card for it).
+async function unhappyAlert(env, { settings, channel, contactId, contact, who, phone, text, msgId, label, draft }) {
+  if (!unhappyLabel(label)) return null;
+  const inst = await instGet(env).catch(() => null);
+  if (!inst || !inst.custom) return null;
+  const person = unhappyPerson(contactId, phone || (contact && contact.phone));
+  if (!person) return null;
+  if (await unhappyAlreadyAlerted(env, { contactId, msgId })) return null;
+  const cur = await secGetStrict(env, UH_KEY);
+  if (!cur.ok) return null; // can't tell whether they were alerted: answered as usual, never twice
+  const list = cur.value && typeof cur.value === "object" && cur.value.items && typeof cur.value.items === "object" ? cur.value.items : {};
+  const prev = list[person];
+  const fresh = prev && Date.now() - Date.parse(prev.at || 0) < UH_QUIET_MS;
+  if (fresh && prev.alerted) return null;
+  let ct = contact || null;
+  if (!ct && contactId) { try { ct = (await getContact(env, contactId)); ct = ct && (ct.contact || ct); } catch { ct = null; } }
+  who = String(who || (ct && (ct.contactName || [ct.firstName, ct.lastName].filter(Boolean).join(" ") || ct.phone || ct.email)) || "A customer").slice(0, 80);
+  phone = String(phone || (ct && ct.phone) || "").replace(/[^\d+ ]/g, "").slice(0, 20);
+  let card = fresh ? prev.card || null : null, why = "";
+  if (!fresh) {
+    const first = String((ct && (ct.firstName || String(ct.contactName || "").split(" ")[0])) || "").trim().slice(0, 40);
+    const owner = String(inst.owner_first || String(inst.owner_name || "").split(" ")[0] || "").trim().slice(0, 40), biz = String(inst.business_name || "").trim().slice(0, 80);
+    let ch = channel;
+    if (channel === "phone") ch = typeof rfChannel === "function" ? rfChannel(ct, inboxSettings(settings || {})) : null;
+    if (!contactId) why = "no contact to message";
+    else if (!ch || !INBOX_CHANNELS[ch]) why = "they can't be messaged by text or email";
+    else {
+      const fixed = unhappyFixed({ channel: ch, first, owner, biz });
+      const own = draft && !draft.handoff && String(draft.reply || "").trim();
+      const message = own ? String(draft.reply).trim() : fixed.message;
+      const subject = ch === "email" ? fixed.subject : "";
+      const reason = (who + (channel === "phone" ? " was unhappy on a phone call" : " sent an unhappy complaint by " + (UH_CH[channel] || channel)) + ": \"" + String(text || "").replace(/\s+/g, " ").slice(0, 200) + "\". A calm message to make it right. It's never sent on its own: nothing goes until you approve it.").slice(0, 600);
+      const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Make it right with " + who + " (unhappy " + (channel === "phone" ? "on a call" : "on " + (UH_CH[channel] || channel)) + ")").slice(0, 200), reason, params: { kind: "make_it_right", source: "unhappy", from: channel, contact_id: contactId, contact_name: who, channel: ch, send_type: INBOX_CHANNELS[ch].send, subject, message, inbound: String(text || "").slice(0, 1000), ...(msgId ? { message_id: String(msgId).slice(0, 120) } : {}), label }, status: "pending" }]).catch(() => []);
+      if (row) card = row.id; else why = "it couldn't be saved";
+    }
+  }
+  const r = await notify(env, unhappyText({ who, channel, text, phone, card: !!card, why }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
+  const alerted = !!(r && r.sent);
+  const cut = Date.now() - 30 * 864e5;
+  const items = Object.fromEntries(Object.entries(list).filter(([, v]) => Date.parse((v && v.at) || 0) > cut).slice(-(UH_KEEP - 1)));
+  items[person] = { at: fresh ? prev.at : new Date().toISOString(), alerted: alerted ? new Date().toISOString() : null, card: card || null, channel, message_id: String(msgId || "").slice(0, 120) };
+  await secPut(env, UH_KEY, { items }).catch(() => false);
+  if (card && !fresh && typeof askTy === "function") { const [row] = await select(env, "team_actions", "id=eq." + card + "&select=*&limit=1").catch(() => []); if (row) await inboxRemember(env, row, await askTy(env, row, { urgent: true, settings }).catch(() => null)).catch(() => {}); }
+  if (!card && !fresh) return { alerted, card: null, none: why };
+  return { handled: !!card && !fresh, alerted, card, ...(fresh ? { retried: true } : {}) };
+}

@@ -786,8 +786,11 @@ async function phoneSave(env, log, { quiet = false } = {}) {
     const head = urgent ? "\u{1F6A8} <b>Urgent call: please follow up</b>" : booked ? "\u{1F4C5} <b>Phone AI booked someone in</b>" : "\u{1F4DE} <b>Phone AI took a call</b>";
     const line = [esc(who) + (biz ? " \xB7 " + esc(biz) : ""), [log.fromNumber ? esc(log.fromNumber) : "", Math.max(1, Math.round(mins)) + " min"].filter(Boolean).join(" \xB7 ")].join("\n");
     await notify(env, head + "\n" + line + (summary ? "\n“" + esc(summary.slice(0, 600)) + "”" : ""), { urgent: urgent || booked, settings }).catch(() => {});
+    // v468 (PREMIUM 13a) an unhappy or angry complaint call on a client Command: ONE alert and ONE make-it-right card, in place of the follow-up card
+    const uh468 = typeof unhappyAlert === "function" && lab415.label && unhappyLabel(lab415.label) ? await unhappyAlert(env, { settings, channel: "phone", contactId: log.contactId || null, contact: c, who, phone: (c && c.phone) || log.fromNumber || "", text: summary || urgentCallerWords(log.transcript) || transcript.slice(-600), msgId: "call:" + log.id, label: lab415.label }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })) : null;
+    if (uh468 && uh468.error) console.error("unhappy customer:", uh468.error);
     // v200 a client's phone call that wasn't booked becomes a follow-up in the owner's approvals (never sent by itself)
-    await phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }).catch(async (e) => {
+    if (!(uh468 && uh468.handled)) await phoneFollowup(env, { log, c, who, summary, transcript, booked, urgent, settings }).catch(async (e) => {
       console.error("phone follow-up:", e.message);
       // v245 the card couldn't be made safely (database not answering): the owner still hears to ring them back
       if (!booked && log.contactId) await notify(env, "\u{1F4DE} <b>Ring back " + esc(who) + "</b>" + (log.fromNumber ? " on " + esc(log.fromNumber) : "") + ": Command couldn't add the follow-up to your approvals just now.", { urgent: true, settings }).catch(() => {});

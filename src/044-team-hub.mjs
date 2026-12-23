@@ -1227,6 +1227,8 @@ async function inboxHandle(env, body) {
   // stop here with an error so the message is kept and retried, never answered twice.
   const dupe = await select(env, 'team_actions', 'type=eq.ghl_reply&params->>message_id=eq.' + encodeURIComponent(msgId) + '&select=id&limit=1');
   if (dupe.length) return { skipped: 'duplicate' };
+  // v468 (PREMIUM 13a) an unhappy complaint whose make-it-right card was already made for this message isn't drafted again
+  if (typeof unhappyAlert === 'function' && (await select(env, 'team_actions', 'type=eq.ghl_followup&params->>kind=eq.make_it_right&params->>message_id=eq.' + encodeURIComponent(String(msgId).slice(0, 120)) + '&select=id&limit=1')).length) return { skipped: 'duplicate' };
   const dayStart = new Date(Date.now() - 864e5).toISOString();
   const todays = await select(env, 'team_actions', 'type=eq.ghl_reply&created_at=gte.' + encodeURIComponent(dayStart) + '&select=id,params');
   // v291 (R17) the same customer message can arrive twice with different ids (the webhook's stand-in id while GoHighLevel's
@@ -1256,6 +1258,8 @@ async function inboxHandle(env, body) {
   // v434 (PREMIUM 8a) lasting things the customer said about themselves go in their one "Command notes" contact note
   if (typeof custNotesSave === 'function' && Array.isArray(draft.facts) && draft.facts.length) await custNotesSave(env, contactId, draft.facts, channel).then((n) => { if (n && n.skipped && /couldn't/.test(n.skipped)) console.error('customer notes:', n.skipped); }).catch(() => {});
   if (draft.intent === 'hot') await addTags(env, contactId, ['hot-lead']).catch(() => {});
+  // v468 (PREMIUM 13a) a complaint with an unhappy or angry mood on a client Command: ONE alert to the owner and ONE make-it-right card (in place of the usual reply card), once per person per 3 days
+  if (typeof unhappyAlert === 'function' && typeof msgLabelFor === 'function') { const lb468 = msgLabelFor(draft, channel).label; if (unhappyLabel(lb468)) { const uh = await unhappyAlert(env, { settings, channel, contactId, contact, who: name, text, msgId, label: lb468, draft }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (uh && uh.error) console.error('unhappy customer:', uh.error); else if (uh && uh.handled) return { unhappy: uh }; } }
 
   if (draft.handoff || !draft.reply) {
     if (rf444 && rf444.append) await reviewFirstDrafted(env, { contactId, settings, text, msgId, handoff: true }).catch((e) => console.error('review first:', String(e && e.message || e).slice(0, 150)));
