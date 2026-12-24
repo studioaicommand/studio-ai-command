@@ -30,7 +30,9 @@ async function wsdAsk(env, u, tier, body, toolName, nudge) {
   let nudged = false;
   for (let i = 0; i < 5; i++) {
     const force = toolName && (i >= 2 || nudged || !search);
-    const data = await callClaude(env, { ...body, model: model2, messages: convo, ...(force ? { tool_choice: { type: "tool", name: toolName } } : {}) });
+    // v477 the forced call is the last one for this business, so its conversation (every search result) is not written
+    // to the cache, which cost a quarter more and was never read; the mark goes back on the fixed part (the tools).
+    const data = await callClaude(env, { ...body, model: model2, messages: convo, ...(force ? { tool_choice: { type: "tool", name: toolName }, cache_tail: false } : {}) });
     addUsage(u[tier], data.usage);
     const call2 = (data.content || []).find((b) => b.type === "tool_use" && b.name === toolName);
     if (call2) return call2.input || {};

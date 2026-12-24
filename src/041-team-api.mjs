@@ -797,6 +797,10 @@ Waiting now (from manual_imports): ${JSON.stringify(imp.pending)}`;
 
 // ── v102 AI cost saver ──
 function cacheMore(body) {
+  // v477 cache_tail: false (wsdAsk's last, forced "now save it" call) is never sent to Anthropic: it only stops the mark on
+  // the end of the conversation, because nothing reads that cache again (the tool call ends the ask for this business).
+  let tail = true;
+  if (body && Object.prototype.hasOwnProperty.call(body, "cache_tail")) { const { cache_tail, ...rest } = body; tail = cache_tail !== false; body = rest; }
   try {
     const count = (x) => (JSON.stringify(x || "").match(/"cache_control"/g) || []).length;
     let n = count(body.system) + count(body.tools) + count(body.messages);
@@ -808,7 +812,7 @@ function cacheMore(body) {
       if (last && last.type === "text" && last.text && !last.cache_control && len > 4000) { out = { ...out, system: [...body.system.slice(0, -1), { ...last, cache_control: { type: "ephemeral" } }] }; n++; }
     }
     const msgs = out.messages;
-    if (n < 4 && Array.isArray(msgs) && msgs.length >= 3) {
+    if (tail && n < 4 && Array.isArray(msgs) && msgs.length >= 3) {
       const i = msgs.length - 1, m = msgs[i];
       const parts = typeof m.content === "string" ? (m.content ? [{ type: "text", text: m.content }] : null) : Array.isArray(m.content) ? m.content.slice() : null;
       if (parts && parts.length) {

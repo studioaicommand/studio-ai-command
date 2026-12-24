@@ -65,7 +65,9 @@ const a1 = asksFor("save_contact", "Modern Barber Co"), b1 = asksFor("save_conta
 assert(a1.length === 2 && b1.length === 2, "Each lookup takes 2 AI calls, not 3: after searching without saving, the next call makes it save (" + a1.length + ", " + b1.length + ")");
 assert(!a1[0].tool_choice && a1[1].tool_choice && a1[1].tool_choice.name === "save_contact", "The first call is free to search, the second is made to save what it found");
 const sys = (b) => JSON.stringify(b.system), tools = (b) => JSON.stringify(b.tools);
-assert(a1[0].tools.at(-1).cache_control?.type === "ephemeral" && /cache_control/.test(JSON.stringify(a1[1].messages)) && /public contact details/.test(sys(a1[0])), "The fixed part is sent first with its cache mark, and the second call marks what came before for caching");
+// v477 the second (forced, last) call used to mark the conversation for caching too; that cache was never read (the save
+// ends the ask), so it only cost a quarter more. Now both calls carry the mark on the fixed part and the last one writes none.
+assert(a1[0].tools.at(-1).cache_control?.type === "ephemeral" && a1[1].tools.at(-1).cache_control?.type === "ephemeral" && !/cache_control/.test(JSON.stringify(a1[1].messages)) && /public contact details/.test(sys(a1[0])), "The fixed part is sent first with its cache mark on both calls, and the last (forced) call writes no conversation to the cache");
 assert(sys(a1[0]) === sys(b1[0]) && tools(a1[0]) === tools(b1[0]) && !/Modern Barber|Quiet Trims/.test(sys(a1[0]) + tools(a1[0])), "Two businesses in a row send the same cacheable prefix; only the business is in the question");
 const ns = seen().nosite || {};
 assert(Object.keys(ns).includes("modernbarberco") && Object.keys(ns).includes("quiettrims") && Object.keys(ns).includes("0400333444"), "Both are remembered as looked at and left out (by name and phone)");
