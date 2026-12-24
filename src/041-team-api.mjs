@@ -942,6 +942,27 @@ var slim = ({ candidates, ...j }) => ({ ...j, candidates: (candidates || []).map
 
 
 
+// v474 (SHOULD 100) What Command's GoHighLevel key (a Private Integration token) must be allowed to do. This one list is
+// the Get set up step, the live check and the setup kit's list (test/ghl-permissions-100-v474.mjs holds the kit to it, and
+// fails when a client's Command calls something in GoHighLevel that no line here covers). Scope names are GoHighLevel's own.
+// plan: "phone" = the phone receptionist (Growth or the add-on), "growth" = Growth and up; no plan = every plan needs it.
+// The live check (sgPerms) proves what the key can view; what it can edit can't be tested without changing something.
+var GHL_PERMS = [
+  { id: "contacts", label: "Contacts", access: "view and edit", scopes: ["contacts.readonly", "contacts.write"], why: "who wrote in, notes, tags and tasks" },
+  { id: "conversations", label: "Conversations", access: "view and edit", scopes: ["conversations.readonly", "conversations.write"], why: "seeing new messages, and clearing cold sales pitches if you switch that on" },
+  { id: "messages", label: "Conversation messages", access: "view and edit", scopes: ["conversations/message.readonly", "conversations/message.write"], why: "reading a conversation and sending what you approve" },
+  { id: "calendars", label: "Calendars", access: "view and edit", scopes: ["calendars.readonly", "calendars.write"], why: "free times and opening hours" },
+  { id: "events", label: "Calendar events", access: "view and edit", scopes: ["calendars/events.readonly", "calendars/events.write"], why: "bookings, moves and cancellations" },
+  { id: "opportunities", label: "Opportunities", access: "view and edit", scopes: ["opportunities.readonly", "opportunities.write"], why: "your pipeline and quotes" },
+  { id: "fields", label: "Custom fields", access: "view", scopes: ["locations/customFields.readonly"], why: "the extra details you keep on a contact" },
+  { id: "tags", label: "Tags", access: "view", scopes: ["locations/tags.readonly"], why: "using the tags you already have" },
+  { id: "workflows", label: "Workflows", access: "view", scopes: ["workflows.readonly"], why: "adding people to an automation when you approve it" },
+  { id: "products", label: "Products", access: "view and edit", scopes: ["products.readonly", "products.write"], why: "changing a product when you approve it" },
+  { id: "prices", label: "Product prices", access: "view and edit", scopes: ["products/prices.readonly", "products/prices.write"], why: "changing a price when you approve it" },
+  { id: "invoices", label: "Invoices", access: "view", scopes: ["invoices.readonly"], why: "invoice reminders", plan: "growth" },
+  { id: "voice", label: "Voice AI dashboard", access: "view", scopes: ["voice-ai-dashboard.readonly"], why: "your phone receptionist's calls", plan: "phone" }
+];
+var ghlPermLine = (x) => x.label + " (" + x.access + "): " + x.why + (x.plan ? ", on Growth and up" : "") + ". " + x.scopes.join(", ");
 // ── v132 Get set up: a client's own guided onboarding. Every step is checked live (not just ticked),
 // keys are pasted in the app (checked first, stored sealed in their own copy, never shown again),
 // and Studio's console sees their progress over the fleet link (never their keys or data). ──
@@ -951,7 +972,7 @@ var SG_STEPS = [
   { id: "faceid", title: "Face ID sign-in", why: "Signing in with your face or fingerprint, no passwords.", how: "Settings › Security › Add Face ID on this device.", go: "security" },
   { id: "team", title: "Your team", why: "Invite the people who'll use it, each with their own sign-in.", how: "Settings › Security › Invite someone. Just you? Tap “It's just me”.", go: "security", manual: "It's just me" },
   { id: "telegram", logos: ["telegram"], title: "Telegram on your phone", why: "Your morning brief, alerts and one-tap approvals.", how: "Paste your Telegram bot token below, then tap the link it gives you.", key: "telegram" },
-  { id: "ghl", logos: ["ghl"], title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick contacts, conversations, calendars and opportunities, then copy the token. Your Location ID is in Settings › Business Profile.", key: "ghl" },
+  { id: "ghl", logos: ["ghl"], title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick every permission below (GoHighLevel's own name is at the end of each line), then copy the token. Your Location ID is in Settings › Business Profile.", list: GHL_PERMS.map(ghlPermLine), key: "ghl" },
   // v235 (SHOULD 36a) the inbox webhook, email and Instagram are checked live from GoHighLevel, not just ticked
   { id: "inbox", logos: ["ghl"], title: "Instant replies (GoHighLevel webhook)", why: "Every new text, DM or email reaches your AI team the moment it arrives. Without it, an hourly check still catches them, just later.", how: "In GoHighLevel: Automation › Workflows › Create workflow › Start from scratch. Trigger: Customer Replied. Action: Webhook, method POST, paste the address below. Save and Publish, then text your business number once. This shows Done when that first message arrives.", hook: true, open: "https://app.gohighlevel.com/" },
   { id: "email", title: "Your email inbox (Gmail or Outlook)", why: "So your AI team sees and drafts replies to your emails too, in the same inbox as your texts. It never sends without your OK.", how: "In GoHighLevel: Settings › My Profile › Email (2-way sync) › choose Gmail or Outlook › Connect, then accept the permissions. Your email stays in your own Google or Microsoft account. This shows Done by itself when the first email arrives, or tick it once it's linked.", manual: "It's linked", logos: ["gmail", "outlook"], open: "https://app.gohighlevel.com/" },
@@ -987,11 +1008,65 @@ async function sgLive(env, kind) {
       return b.ok;
     }
     if (kind === "stripe") { const k = env.STRIPE_READ_KEY; if (!k) return false; const r = await fetch("https://api.stripe.com/v1/balance", { headers: { Authorization: "Bearer " + k }, signal: AbortSignal.timeout(8e3) }); return r.ok; }
+    if (kind === "perms") return await sgPerms(env);
     if (kind === "channels") return await sgChannels(env);
     if (kind === "calendar") return await sgCalendar(env);
     if (kind === "telegram") { if (!env.TELEGRAM_BOT_TOKEN) return false; const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { signal: AbortSignal.timeout(8e3) }); return !!(await r.json().catch(() => ({}))).ok; }
   } catch {}
   return false;
+}
+// v474 (SHOULD 100) Which permissions this Command's GoHighLevel key is missing, found by reading one small thing of each
+// kind (this Command's own location only; nothing is written and nothing read is kept). Returns the ids:
+// { missing, unchecked }, or null when there's no key, or when GoHighLevel refuses the key altogether (that isn't a
+// missing permission). Only a clear "not allowed" counts as missing; a timeout, an outage or nothing there to read
+// (no calendar, conversation or product yet) is unchecked, never missing.
+async function sgPerms(env) {
+  if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return null;
+  const loc = encodeURIComponent(env.GHL_LOCATION_ID), now = Date.now();
+  const look = async (path, version = "2021-07-28") => {
+    try {
+      const r = await fetch("https://services.leadconnectorhq.com" + path, { headers: { Authorization: "Bearer " + env.GHL_TOKEN, Version: version, Accept: "application/json" }, signal: AbortSignal.timeout(8e3) });
+      const t = await r.text().catch(() => ""); let j = {}; try { j = JSON.parse(t) || {}; } catch {}
+      // the Workflows API being off for the whole account isn't something a tick on the key can fix
+      const no = !/WORKFLOW_API_NOT_ENABLED/i.test(t) && (r.status === 401 || (r.status === 403 && /scope|authori[sz]|permission/i.test(t)));
+      return { state: r.ok ? "ok" : no ? "missing" : "unchecked", j };
+    } catch { return { state: "unchecked", j: {} }; }
+  };
+  const idOf = (list) => { const x = Array.isArray(list) ? list.find((y) => y && (y.id || y._id)) : null; return x ? encodeURIComponent(String(x.id || x._id)) : ""; };
+  const none = { state: "unchecked", j: {} };
+  const [contacts, conversations, calendars, opportunities, fields, tags, workflows, products, invoices, voice] = await Promise.all([
+    look("/contacts/?locationId=" + loc + "&limit=1"),
+    look("/conversations/search?locationId=" + loc + "&limit=1", "2021-04-15"),
+    look("/calendars/?locationId=" + loc),
+    look("/opportunities/pipelines?locationId=" + loc),
+    look("/locations/" + loc + "/customFields"),
+    look("/locations/" + loc + "/tags"),
+    look("/workflows/?locationId=" + loc),
+    look("/products/?locationId=" + loc + "&limit=1"),
+    look("/invoices/?altId=" + loc + "&altType=location&limit=1&offset=0"),
+    look("/voice-ai/dashboard/call-logs?locationId=" + loc + "&pageSize=1", "2021-04-15")
+  ]);
+  const conv = idOf(conversations.j.conversations), cal = idOf(calendars.j.calendars), prod = idOf(products.j.products);
+  const [messages, events, prices] = await Promise.all([
+    conv ? look("/conversations/" + conv + "/messages?limit=1", "2021-04-15") : none,
+    cal ? look("/calendars/events?locationId=" + loc + "&calendarId=" + cal + "&startTime=" + now + "&endTime=" + (now + 864e5)) : none,
+    prod ? look("/products/" + prod + "/price?locationId=" + loc) : none
+  ]);
+  const got = { contacts, conversations, messages, calendars, events, opportunities, fields, tags, workflows, products, prices, invoices, voice };
+  if (!Object.values(got).some((x) => x.state === "ok")) return null;
+  const ids = (state) => GHL_PERMS.filter((x) => got[x.id].state === state).map((x) => x.id);
+  return { missing: ids("missing"), unchecked: ids("unchecked") };
+}
+// The missing ones this client's plan really uses, by name. A plan that can't be read never adds one.
+async function sgPermsMissing(env, perms) {
+  const out = [];
+  for (const x of GHL_PERMS) {
+    if (!perms || !Array.isArray(perms.missing) || !perms.missing.includes(x.id)) continue;
+    let on = !x.plan;
+    try { if (x.plan === "growth") on = PLAN_RANK[(await planRec(env)).plan] >= PLAN_RANK.growth; else if (x.plan) on = await planHas(env, x.plan); } catch {}
+    if (on) out.push(x.label);
+  }
+  return out;
 }
 // v242 (36c) The booking calendar, checked live in this Command's own GoHighLevel: how many active booking
 // calendars it has and how many real bookings they hold from 30 days back to 30 days ahead (cancelled ones don't
@@ -1037,12 +1112,13 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
   let goal = false; try { goal = !!(await goalCfg(env)); } catch {}
   let livec = st.live || {};
   if (live && (!st.live_at || Date.now() - st.live_at > 10 * 6e4)) {
-    const [ghl, stripe, telegram, channels, calendar] = await Promise.all(["ghl", "stripe", "telegram", "channels", "calendar"].map((k) => sgLive(env, k)));
-    livec = { ghl, stripe, telegram, channels: channels && typeof channels === "object" ? channels : {}, calendar: calendar && typeof calendar === "object" ? calendar : null };
+    const [ghl, stripe, telegram, channels, calendar, perms] = await Promise.all(["ghl", "stripe", "telegram", "channels", "calendar", "perms"].map((k) => sgLive(env, k)));
+    livec = { ghl, perms: perms && typeof perms === "object" ? perms : null, stripe, telegram, channels: channels && typeof channels === "object" ? channels : {}, calendar: calendar && typeof calendar === "object" ? calendar : null };
     await secPut(env, "setup_guide", { ...st, live: livec, live_at: Date.now() }).catch(() => {});
   }
   const manual = st.done || {};
   const ch = livec.channels || {};
+  const permsMissing = await sgPermsMissing(env, livec.perms);
   let hookLast = null; try { hookLast = (await inboxHealth(env)).webhook_last || null; } catch {}
   // v236 the phone receptionist's latest real call in this Command's own records (trial calls are never saved)
   let phoneLast = null; try { phoneLast = (await select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&select=occurred_at&order=occurred_at.desc&limit=1"))?.[0]?.occurred_at || null; } catch {}
@@ -1069,7 +1145,7 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
   // locked with the plan it needs, and doesn't count: a Core client can still finish Get set up. Unreadable plan: shown as normal.
   const SG_PLAN = { phone: "phone" }, lockedIds = new Set();
   for (const [id, f] of Object.entries(SG_PLAN)) { let on = true; try { on = await planHas(env, f); } catch {} if (!on) lockedIds.add(id); }
-  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => lockedIds.has(x.id) ? { id: x.id, title: x.title, why: x.why, logos: x.logos, done: false, locked: true, plan_needed: PLAN_FEATURES[SG_PLAN[x.id]], plan_label: PLAN_LABEL[PLAN_FEATURES[SG_PLAN[x.id]]], lock_text: planNeedMsg(SG_PLAN[x.id]) } : ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
+  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => lockedIds.has(x.id) ? { id: x.id, title: x.title, why: x.why, logos: x.logos, done: false, locked: true, plan_needed: PLAN_FEATURES[SG_PLAN[x.id]], plan_label: PLAN_LABEL[PLAN_FEATURES[SG_PLAN[x.id]]], lock_text: planNeedMsg(SG_PLAN[x.id]) } : ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(x.id === "ghl" && permsMissing.length ? { missing: permsMissing } : {}), ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
   const counted = steps.filter((x) => !x.locked), done = counted.filter((x) => x.done).length;
   return { ok: true, steps, done, total: counted.length, complete: done === counted.length, next: (counted.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
 }
@@ -1099,7 +1175,11 @@ async function setupGuideRoute(p, m, body, env, request, url) {
     if (kind === "ghl") {
       const loc = String(body.location_id || "").trim();
       if (!/^[A-Za-z0-9]{10,40}$/.test(loc)) return J({ ok: false, error: "Add your Location ID too (Settings › Business Profile in GoHighLevel)." }, 400);
-      if (!await sgLive({ GHL_TOKEN: tok, GHL_LOCATION_ID: loc }, "ghl")) return J({ ok: false, error: "GoHighLevel didn't accept that token for that Location ID. Check the token's scopes and the ID, then try again." }, 400);
+      if (!await sgLive({ GHL_TOKEN: tok, GHL_LOCATION_ID: loc }, "ghl")) {
+        const names = ((await sgLive({ GHL_TOKEN: tok, GHL_LOCATION_ID: loc }, "perms")) || {}).missing || [];
+        const need = GHL_PERMS.filter((x) => names.includes(x.id) && (x.id === "contacts" || x.id === "conversations")).map((x) => x.label);
+        return J({ ok: false, error: need.length ? "GoHighLevel knows that token, but it isn't allowed to read " + need.join(" or ") + ". Edit it in Settings › Private Integrations, tick every permission in the list above, save, then paste it again." : "GoHighLevel didn't accept that token for that Location ID. Check the token's permissions (the list above) and the ID, then try again." }, 400);
+      }
       set.GHL_TOKEN = tok; set.GHL_LOCATION_ID = loc;
     }
     if (kind === "telegram") {
@@ -1126,7 +1206,8 @@ async function setupProgress(env) {
   const s = await setupGuideState(env, { live: false }).catch(() => null);
   // v239 (36d) yes/no per channel for Studio's console: never message content, names or counts
   const ch = s ? Object.fromEntries(["inbox", "email", "instagram", "phone"].map((k) => [k, !!(s.steps.find((x) => x.id === k) || {}).done])) : null;
-  return s ? { done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done && !x.locked).map((x) => x.id), channels: ch } : null;
+  const miss = s ? (s.steps.find((x) => x.id === "ghl") || {}).missing : null; // v474 permission names only
+  return s ? { ...(miss && miss.length ? { ghl_missing: miss } : {}), done: s.done, total: s.total, next: s.next, started_at: s.started_at, stuck: s.steps.filter((x) => !x.done && !x.locked).map((x) => x.id), channels: ch } : null;
 }
 // Daily: a gentle nudge to the client if set-up has stalled for 2 days, and a heads-up to Studio (via the console).
 async function setupNudge(env) {

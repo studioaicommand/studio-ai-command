@@ -10,7 +10,7 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 ## Your first week
 1. **Get set up** (it opens on its own). Follow each step. Each one is checked live, so you'll know it worked.
 2. **Telegram:** connect it. This is where your AI team asks for your OK, and where your morning brief arrives at 7am your time.
-3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, drafts replies for you to approve, and keeps your pipeline up to date (see Deals in your pipeline below).
+3. **GoHighLevel:** your CRM. Command reads your conversations and contacts, drafts replies for you to approve, and keeps your pipeline up to date (see Deals in your pipeline below). **Settings › Get set up** lists every permission to tick on the key, and tells you by name if one is missing.
 4. **Ideal clients** (in the Sales menu): describe who you'd love to work with, or tap **Suggest it for me**, then press **Find more**.
 
 ## Every day

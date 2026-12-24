@@ -33,7 +33,8 @@ Each new client:
   3. Answer the questions. Have ready: their business name, owner name, website, industry, and
      their plan (core, growth or multi), one or two sentences on what they do (services, prices, who they help),
      the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
-     and optionally their GHL sub-account token + location ID, Telegram bot token and Stripe read key.
+     and optionally their GHL sub-account token (the permissions to tick are listed in the SOP, under
+     GoHighLevel) + location ID, Telegram bot token and Stripe read key.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
      15 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, instant
      replies webhook, email, Instagram and Facebook DMs, Google, Stripe, phone, website chat, first goal,

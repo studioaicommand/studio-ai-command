@@ -32,7 +32,21 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] **Get set up** opens. Walk through each step together:
   - [ ] Brand and colours, then "what you do" (check their prices are right).
   - [ ] Telegram: they create their own bot and paste its token. They then get the morning brief and approvals there.
-  - [ ] GoHighLevel: their sub-account token and location ID (checked live, then stored sealed).
+  - [ ] GoHighLevel: their sub-account token and location ID (checked live, then stored sealed). In their sub-account: **Settings › Private Integrations › Create**, and tick every one of these before you copy the token (GoHighLevel's own names are in the code text; "view and edit" is two ticks):
+    - [ ] **Contacts** (view and edit): `contacts.readonly`, `contacts.write`
+    - [ ] **Conversations** (view and edit): `conversations.readonly`, `conversations.write`
+    - [ ] **Conversation messages** (view and edit): `conversations/message.readonly`, `conversations/message.write`
+    - [ ] **Calendars** (view and edit): `calendars.readonly`, `calendars.write`
+    - [ ] **Calendar events** (view and edit): `calendars/events.readonly`, `calendars/events.write`
+    - [ ] **Opportunities** (view and edit): `opportunities.readonly`, `opportunities.write`
+    - [ ] **Custom fields** (view): `locations/customFields.readonly`
+    - [ ] **Tags** (view): `locations/tags.readonly`
+    - [ ] **Workflows** (view): `workflows.readonly`
+    - [ ] **Products** (view and edit): `products.readonly`, `products.write`
+    - [ ] **Product prices** (view and edit): `products/prices.readonly`, `products/prices.write`
+    - [ ] **Invoices** (view): `invoices.readonly` (used on Growth and up; tick it anyway, so moving up needs no new key)
+    - [ ] **Voice AI dashboard** (view): `voice-ai-dashboard.readonly` (used on Growth and up; tick it anyway, so moving up needs no new key)
+  - [ ] Look at the GoHighLevel step again once it's connected: **This key is missing: ...** names anything not ticked (it shows on their card in Client Commands too). Edit the same key, tick it, save, then **Check again**. It can only test what the key can **view**, so make sure the edit ticks are on as well.
   - [ ] Website: Command reads it to learn their services and FAQs.
   - [ ] Team: a sign-in link for each staff member (staff never see money).
 - [ ] **Ideal clients:** tap Suggest it for me, adjust it with them, then Find more. Read two hellos together.
@@ -40,7 +54,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Send a test SMS to yourself from their GHL, approve the drafted reply on Telegram, and check it arrives in their name.
 
 ## Before you hang up
-- [ ] Their card shows Setup complete (or what's left), Health with no failing jobs, and the trial days left.
+- [ ] Their card shows Setup complete (or what's left), no "GoHighLevel key is missing" line, Health with no failing jobs, and the trial days left.
 - [ ] Send them the one-page guide (CLIENT GUIDE - your Command).
 - [ ] Book a 15-minute check-in for day 7.
 
