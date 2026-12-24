@@ -151,6 +151,15 @@ function spotMessage({ first, owner, biz, svc, when }) {
   for (const [a, b] of [[true, true], [true, false], [false, true], [false, false]]) { const m = make(a, b); if (spotCount(m) < SPOT_WORDS) return m; }
   return make(false, false).split(/\s+/).slice(0, SPOT_WORDS - 1).join(" ");
 }
+// v475 (SHOULD 101) the owner's ticks in Settings › Autopilot › Message replies: "Fill freed spots" (inbox.spots) and
+// "Next-visit nudges" (inbox.due), on unless switched off. Read straight from the saved row, so a database that can't
+// answer throws (no cards this time) instead of looking like "on". Cards already waiting stay for the owner to decide,
+// and a customer's yes to a spot they were already offered still gets its booking card.
+async function inboxSwitchOff(env, key) {
+  const rows = await select(env, "team_settings", "key=eq.inbox&select=value&limit=1");
+  if (!Array.isArray(rows)) throw new Error("no answer");
+  return inboxSettings({ inbox: (rows[0] && rows[0].value) || {} })[key] === "off";
+}
 async function spotScan(env, { force = false } = {}) {
   const inst = await instGet(env).catch(() => null);
   if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
@@ -158,6 +167,7 @@ async function spotScan(env, { force = false } = {}) {
   if (!(await spotPlanOk(env))) return { skipped: "Growth plan" };
   const now = await localNow(env).catch(() => ({ hour: 12 }));
   if (!force && (now.hour < 8 || now.hour >= 20)) return { skipped: "outside working hours" };
+  try { if (await inboxSwitchOff(env, "spots")) return { skipped: "switched off in Settings" }; } catch (err) { return { error: "couldn't read your settings (" + String(err && err.message || err).slice(0, 100) + "); no spots offered, tried again next hour" }; }
   const o = await spotOpenings(env);
   if (!o || !o.ok) return o || { error: "couldn't read the open spots" };
   const tz = o.tz;

@@ -179,6 +179,8 @@ async function dueScan(env, { force = false } = {}) {
   try { s = await dueState(env); } catch (err) { return { error: "couldn't read who was nudged before (" + String(err && err.message || err).slice(0, 100) + "); tried again next hour" }; }
   const week = String(now.date || "").slice(0, 10);
   if (!force && (now.dow !== 1 || now.hour < 10 || s.last_scan_week === week)) return { skipped: "not time yet" };
+  // v475 (SHOULD 101) the owner's switch: Settings › Message replies › Next-visit nudges (on unless switched off)
+  try { if (await inboxSwitchOff(env, "due")) return { skipped: "switched off in Settings" }; } catch (err) { return { error: "couldn't read your settings (" + String(err && err.message || err).slice(0, 100) + "); no nudges made, tried again next hour" }; }
   const L = await dueList(env).catch((err) => ({ error: String(err && err.message || err).slice(0, 140) }));
   if (L.error) return { error: "couldn't make the due list (" + String(L.error).slice(0, 160) + "); no nudges made, tried again next hour" };
   if (!L.ok) return L;

@@ -812,6 +812,8 @@ function inboxSettings(settings) {
   out.invoice_days = Array.isArray(v.invoice_days) && v.invoice_days.length && v.invoice_days.length <= 5 && v.invoice_days.every((d) => Number.isInteger(d) && d >= 1 && d <= 60) ? v.invoice_days.slice().sort((a, b) => a - b) : [1, 7, 14];
   out.review_first = v.review_first === 'off' ? 'off' : 'on'; // v444 (PREMIUM 11a) ask how it went (1 to 5) before the review link, on by default
   out.rebook = v.rebook === 'off' ? 'off' : 'on'; // v427 (PREMIUM 5b) rebooking drafts for a client's own missed and cancelled appointments, on by default
+  out.spots = v.spots === 'off' ? 'off' : 'on'; // v475 (SHOULD 101) offers for a freed spot, on by default
+  out.due = v.due === 'off' ? 'off' : 'on'; // v475 (SHOULD 101) "due for your next visit" nudges, on by default
   return out;
 }
 function inboxChannel(m) {

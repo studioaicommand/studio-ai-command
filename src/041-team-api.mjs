@@ -373,6 +373,7 @@ async function route2(request, env, url, ctx) {
       if (typeof body.inbox.sms_live === "boolean") ib.sms_live = body.inbox.sms_live;
       if (["on", "off"].includes(body.inbox.review_first)) ib.review_first = body.inbox.review_first; // v444 (PREMIUM 11a) Ask how it went first on/off
       if (["on", "off"].includes(body.inbox.rebook)) ib.rebook = body.inbox.rebook; // v427 (PREMIUM 5b) Rebook missed appointments on/off
+      for (const k of ["spots", "due"]) if (["on", "off"].includes(body.inbox[k])) ib[k] = body.inbox[k]; // v475 (SHOULD 101) Fill freed spots, Next-visit nudges on/off
       if (["on", "off"].includes(body.inbox.quotes)) ib.quotes = body.inbox.quotes; // v439 (PREMIUM 9a) Quote follow-ups on/off, plus the stage that means "quote sent"
       if (typeof body.inbox.quote_stage === "string") { const qs = typeof qfParseStage === "function" ? qfParseStage(body.inbox.quote_stage) : {}; if (body.inbox.quote_stage.trim() && !qs.stage_id) throw new Error("Pick the pipeline stage that means a quote was sent."); ib.quote_pipeline = qs.pipeline_id || ""; ib.quote_stage = qs.stage_id || ""; }
       if (["on", "off"].includes(body.inbox.invoices)) ib.invoices = body.inbox.invoices; // v466 (PREMIUM 12a) Invoice reminders on/off, and the days overdue to remind at

@@ -59,14 +59,14 @@ for (const [head, part, wants] of [
   ["Google review replies", every, ["never posts it", "**Copy reply**", "**Reply on Google**", "**Send private message**"]],
   ["Urgent words", every, [B + "Urgent words**", "sends nothing to the customer"]],
   ["Missed appointments", growth, ["**Rebook missed appointments**", M]],
-  ["Freed spots", growth, ["up to 5 people", "nothing is booked until you approve", "no switch"]],
-  ["Due for their next visit", growth, ["**Usual gap**", B + "Offers and prices**", "Write **none**"]],
+  ["Freed spots", growth, ["up to 5 people", "nothing is booked until you approve", "**Fill freed spots**", M]],
+  ["Due for their next visit", growth, ["**Usual gap**", B + "Offers and prices**", "Write **none**", "**Next-visit nudges**", M]],
   ["Quote follow-ups", growth, ["Off until you switch it on", "**Quote follow-ups**", M, "2, 5 and 10 days", "never changes the price"]],
   ["Invoice reminders", growth, ["Off until you switch it on", "**Invoice reminders**", M, "1, 7 and 14 days", "paid by the time you approve, nothing goes"]],
   ["Win back past customers", growth, ["On from the start", "Monday at 10am", "**Turn off win-back**", B + "Win back past customers**", "3 to 12 months ago"]],
   ["Calls and messages that could have been money", growth, ["for you to approve", "**Follow-ups until they book**"]]
 ]) { const l = line(part, head); assert(l, "the guide has a line on: " + head); for (const t of wants) assert(l.includes(t), "  ...it says " + t); }
-for (const t of ["Ask how it went first", "Google review requests", "Follow-ups until they book", "Auto-send", "Save replies", "Copy reply", "Reply on Google", "Send private message", "URGENT WORDS", "Rebook missed appointments", "Usual gap", "Offers and prices", "Quote follow-ups", "Invoice reminders", "Turn off win-back", "WIN BACK PAST CUSTOMERS"]) assert(js.includes(t), "the client's app has what the guide names: " + t);
+for (const t of ["Ask how it went first", "Google review requests", "Follow-ups until they book", "Auto-send", "Save replies", "Copy reply", "Reply on Google", "Send private message", "URGENT WORDS", "Rebook missed appointments", "Fill freed spots", "Next-visit nudges", "Usual gap", "Offers and prices", "Quote follow-ups", "Invoice reminders", "Turn off win-back", "WIN BACK PAST CUSTOMERS"]) assert(js.includes(t), "the client's app has what the guide names: " + t);
 
 // the defaults it states are what a new client Command does, and each switch really saves off
 const wb = await go("/api/v1/team/winback");
@@ -78,10 +78,10 @@ const inbox = async () => (((await go("/api/v1/team/settings")).j.settings || {}
 const hub = src("044-team-hub.mjs"), a = hub.indexOf("function inboxSettings("), fnEnd = hub.indexOf("\n}", a) + 2;
 const inboxSettings = new Function("INBOX_DEFAULT", "INBOX_MODE_KEYS", hub.slice(a, fnEnd) + "\nreturn inboxSettings;")({}, ["sms", "ig", "fb", "chat", "email", "followup", "reviews"]);
 const d = inboxSettings({ inbox: await inbox() });
-assert(d.rebook === "on" && d.review_first === "on" && d.quotes === "off" && d.invoices === "off" && d.invoice_days.join() === "1,7,14" && d.followup === "approve" && d.reviews === "approve", "a new client starts as the guide says: rebooking and the 1 to 5 question on, quotes and invoices off, reminders at 1, 7 and 14, follow-ups and reviews waiting for approval");
-const sv = await go("/api/v1/team/settings", { inbox: { rebook: "off", review_first: "off", followup: "off", reviews: "off" } });
+assert(d.rebook === "on" && d.spots === "on" && d.due === "on" && d.review_first === "on" && d.quotes === "off" && d.invoices === "off" && d.invoice_days.join() === "1,7,14" && d.followup === "approve" && d.reviews === "approve", "a new client starts as the guide says: rebooking, freed spots, next-visit nudges and the 1 to 5 question on, quotes and invoices off, reminders at 1, 7 and 14, follow-ups and reviews waiting for approval");
+const sv = await go("/api/v1/team/settings", { inbox: { rebook: "off", spots: "off", due: "off", review_first: "off", followup: "off", reviews: "off" } });
 const n = inboxSettings({ inbox: await inbox() });
-assert(sv.s === 200 && n.rebook === "off" && n.review_first === "off" && n.followup === "off" && n.reviews === "off", "...and the switches it names save off (" + JSON.stringify(n) + ")");
+assert(sv.s === 200 && n.rebook === "off" && n.spots === "off" && n.due === "off" && n.review_first === "off" && n.followup === "off" && n.reviews === "off", "...and the switches it names save off (" + JSON.stringify(n) + ")");
 
 // the cards it calls one-at-a-time really are, and a new kind of customer card needs a line in the guide
 const ap = src("063-autopilot.mjs"), rule = ap.slice(ap.indexOf("function apNeverBulk("), ap.indexOf("\n", ap.indexOf("function apNeverBulk(")));
