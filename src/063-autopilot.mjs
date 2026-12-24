@@ -28,7 +28,7 @@ async function apSave(env, c) { await secPut(env, AP_KEY, c); }
 // v213 on a client's copy, a reply to one of their customers is never held for a decision list and never goes out
 // in an "Approve all": each one is read and approved on its own.
 var AP_CUSTOMER = new Set(["ghl_reply", "ghl_email", "ghl_sms", "ghl_followup", "support_reply", "winback_campaign", "ghl_change"]); // v270 GoHighLevel changes are read and approved one at a time too
-function apCustomerMsg(a) { return !!(a && AP_CUSTOMER.has(a.type)); }
+function apCustomerMsg(a) { return !!(a && (AP_CUSTOMER.has(a.type) || (a.type === "ghl_tags" && a.params && a.params.kind === "review_tag"))); } // v476 the review request tag messages the customer
 // v289 (red team R5) on a client's copy "Approve all" is an allow-list: only cards that stay inside the business
 // (a note, a task, tags, an owner to-do) go through in one tap. Everything else (bookings cancelled, moved or made,
 // contacts deleted, emails to strangers, campaign enrolments, invoices, rules, any type added later) is read and
@@ -39,7 +39,7 @@ var AP_BULK_OK = new Set(["ghl_note", "ghl_task", "ghl_tags", "owner_task"]);
 var AP_NEVER_BULK = new Set(["outreach_stream", "daily_cap", "claude_decide", "portfolio_report"]); // v400 the portfolio report goes outside the business: read and approved on its own
 // v385 (SHOULD 79) nor any card the Claude link made (a draft, a call log, a "Run again"): each is read and approved on its
 // own, on every copy, so nothing Claude asked for ever goes through in the same tap as the owner's own cards
-function apNeverBulk(a) { return !!a && (AP_NEVER_BULK.has(a.type) || (a.params && typeof a.params === "object" && (a.params.source === "claude_link" || a.params.kind === "review_rescue" || a.params.kind === "make_it_right" || a.params.hold === "unhappy" || a.params.source === "money_list" || a.params.source === "rebook" || a.params.source === "spot_fill" || a.params.kind === "spot" || a.params.source === "due_visits" || a.params.source === "quote_followups" || a.params.source === "quote_reply" || a.params.source === "invoice_reminders"))); } // v411 (PREMIUM 1b) a make-it-right message after a bad review is read on its own
+function apNeverBulk(a) { return !!a && (AP_NEVER_BULK.has(a.type) || (a.params && typeof a.params === "object" && (a.params.source === "claude_link" || a.params.kind === "review_rescue" || a.params.kind === "make_it_right" || a.params.kind === "review_tag" || a.params.hold === "unhappy" || a.params.source === "money_list" || a.params.source === "rebook" || a.params.source === "spot_fill" || a.params.kind === "spot" || a.params.source === "due_visits" || a.params.source === "quote_followups" || a.params.source === "quote_reply" || a.params.source === "invoice_reminders"))); } // v411 (PREMIUM 1b) a make-it-right message after a bad review is read on its own
 // v293 (red team R22) a tag card can take a customer's opt-out tags off or add a tag that starts a GoHighLevel
 // workflow which messages them, so in one tap only a tag card that removes nothing and adds only stop-sending or
 // status tags goes through (the same rule decide() uses for automatic). Every other tag card is read on its own.

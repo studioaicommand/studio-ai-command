@@ -12,6 +12,11 @@
 //   - no answer 2 days after the question went: the thank-you with the link (9am to 6pm on the client's clock).
 //   With the GoHighLevel review workflow (the default), the link step adds the "ask-for-review" tag instead, so the
 //   client's own branded GoHighLevel ask goes out then (and Command's 9-day nudge still follows on from that).
+//   v476 (SHOULD 102) that tag messages the customer, so with review requests on "Approve first" it is ONE approval
+//   card (ghl_tags, kind review_tag) and the tag goes on only when the owner approves; also with this question switched
+//   off (inboxReview). Auto-send tags straight away, as before. One card a person, ever: its id is made from the
+//   contact, so two webhooks at once can't make two. Approving re-reads the person first (opted out, already asked or
+//   already left a review: no tag; can't be read, or GoHighLevel down: the card stays waiting).
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -39,6 +44,46 @@ async function rfClaimRead(env, key) {
   const rows = await select(env, "team_settings", "key=eq." + encodeURIComponent(key) + "&select=value&limit=1");
   if (!Array.isArray(rows)) throw new Error("the answer claim couldn't be read");
   return (rows[0] && rows[0].value) || null;
+}
+async function reviewTagId(cid) {
+  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("review_tag:" + cid)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-5" + h.slice(13, 16) + "-a" + h.slice(17, 20) + "-" + h.slice(20, 32);
+}
+const reviewTags = (ct) => (ct.tags || []).map((x) => String(x).toLowerCase());
+const reviewCanReach = (ct) => !!((ct.phone && wbCanContact(ct, "sms")) || (ct.email && wbCanContact(ct, "email")));
+// The card. why(name) is what happened; retry: an unreadable contact is an error (the caller tries again) rather than a
+// card with no name on it (approving checks the contact again either way).
+async function reviewTagAsk(env, { cid, settings, why, retry = false, msgId = null }) {
+  let ct = null;
+  try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
+  if (!ct && retry) return { error: "couldn't read the contact" };
+  if (ct) {
+    const tags = reviewTags(ct);
+    if (tags.includes(REVIEW_TAG) || tags.includes(REVIEW_LEFT)) return { skipped: "already asked for a review" };
+    if (!reviewCanReach(ct)) return { skipped: "can't be contacted" };
+  }
+  const name = ct && rfName(ct) !== "them" ? rfName(ct) : "a customer";
+  const reason = (why(name === "a customer" ? "This customer" : name) + " Approving adds the " + REVIEW_TAG + " tag, and your GoHighLevel review workflow then sends them the request in its own words. Everyone is asked once.\n\nNothing is sent until you approve it.").slice(0, 600);
+  let row;
+  try { [row] = await insertIgnore(env, "team_actions", [{ id: await reviewTagId(cid), department: "head_of_sales", type: "ghl_tags", title: ("Google review request to " + name).slice(0, 200), reason, params: { kind: "review_tag", add: [REVIEW_TAG], contact_id: cid, contact_name: name, ...(msgId ? { message_id: msgId } : {}) }, status: "pending" }], "id") || []; }
+  catch { return { error: "could not save" }; }
+  if (!row) return { skipped: "their review request card was already made" };
+  await askTy(env, row, { settings }).catch(() => null);
+  return { queued: true, review: true };
+}
+// The owner approved it: the tag goes on, unless something changed while the card waited.
+async function reviewTagSend(env, p) {
+  const later = (m) => Object.assign(new Error(m), { retryable: true });
+  if (!p.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
+  let ct = null;
+  try { ct = (await getContact(env, p.contact_id))?.contact || null; } catch { ct = null; }
+  if (!ct || typeof ct !== "object") throw later("Couldn't read this contact in GoHighLevel, so no review request went. Approve it again in a minute.");
+  const tags = reviewTags(ct);
+  if (tags.includes(REVIEW_LEFT)) throw new Error("Not sent: they've already left a Google review.");
+  if (tags.includes(REVIEW_TAG)) return { ok: true, note: "They already had the " + REVIEW_TAG + " tag, so nothing new was sent." };
+  if (!reviewCanReach(ct)) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb since this was drafted. Nothing went to them.");
+  try { await addTags(env, p.contact_id, [REVIEW_TAG]); } catch { throw later("GoHighLevel didn't take the " + REVIEW_TAG + " tag just now, so no review request went. Approve it again in a minute."); }
+  return { ok: true, tagged: REVIEW_TAG };
 }
 var RF_WAIT_DAYS = 2, RF_ANSWER_DAYS = 14, RF_MAX_RUN = 10;
 const rfOn = (cfg) => !cfg || cfg.review_first !== "off";
@@ -179,7 +224,7 @@ async function reviewFirstAsk(env, contactId, settings) {
   const { owner, biz } = rfWho(inst);
   const first = rfFirst(ct), name = rfName(ct);
   const { subject, message } = rfAskMessage({ channel, first, owner, biz });
-  const reason = ("Job or visit marked done in GoHighLevel. Ask how it went first is on, so this asks " + (first || "them") + " for a score from 1 to 5. The Google review " + (cfg.review_flow === "command" ? "link" : "request") + " follows once in the reply to their answer, or after " + RF_WAIT_DAYS + " days if they don't answer." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
+  const reason = ("Job or visit marked done in GoHighLevel. Ask how it went first is on, so this asks " + (first || "them") + " for a score from 1 to 5. The Google review " + (cfg.review_flow === "command" ? "link" : "request") + " follows once" + (cfg.review_flow === "command" || cfg.reviews === "auto" ? " in the reply to" : ", as its own card for you to approve, after") + " their answer, or after " + RF_WAIT_DAYS + " days if they don't answer." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
   const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Ask " + name + " how it went (1 to 5)").slice(0, 200), reason, params: { kind: "review", ask_first: true, flow: cfg.review_flow, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: "pending" }]).catch(() => []);
   if (!row) return { error: "could not save" };
   const s = await rfState(env).catch(() => null);
@@ -194,6 +239,12 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
   try { links = await rfLinkCards(env, cid); } catch (e) { return { error: String(e.message || e) }; }
   if (msgId && links.some((a) => a.params && a.params.message_id === msgId)) return { duplicate: true };
   if (links.length) { s.people[cid] = { ...(s.people[cid] || {}), linked: s.people[cid]?.linked || new Date().toISOString() }; return { skipped: "already sent the review link" }; }
+  if (cfg.review_flow !== "command" && cfg.reviews !== "auto") {
+    const r = await reviewTagAsk(env, { cid, settings, msgId, retry: true, why: (nm) => answered ? nm + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"." : ".") : nm + " didn't answer how did we go in " + RF_WAIT_DAYS + " days." });
+    if (r.error) return r;
+    s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: r.queued ? "tag_card" : "skipped", ...(msgId ? { msg: msgId } : {}) };
+    return r;
+  }
   if (cfg.review_flow !== "command") {
     await addTags(env, cid, [REVIEW_TAG]);
     await audit(env, { actor: "Command", action: "review_asked", target_type: "contact", target_id: cid, summary: "Tagged " + REVIEW_TAG + " after how-did-we-go" + (answered ? " (they answered)" : " (no answer in " + RF_WAIT_DAYS + " days)") + ", so the GHL review workflow sends the ask" }).catch(() => {});

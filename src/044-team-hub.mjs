@@ -2047,6 +2047,9 @@ async function inboxReview(env, contactId, settings) {
   // v444 (PREMIUM 11a) on a client copy the first message is "how did we go, 1 to 5?"; the review link follows their answer
   if (typeof reviewFirstAsk === 'function') { const rf = await reviewFirstAsk(env, contactId, settings); if (rf) return rf; }
   if (cfg.review_flow !== 'command') {
+    // v476 (SHOULD 102) on a client copy with review requests on Approve first, the tag (which starts GoHighLevel's review
+    // workflow, so messages the customer) waits on one approval card; Auto-send and Studio's own Command tag straight away
+    if (cfg.reviews !== 'auto' && typeof reviewTagAsk === 'function' && await apIsClient(env)) return reviewTagAsk(env, { cid: String(contactId), settings, why: () => 'Job or visit marked done in GoHighLevel.' });
     await addTags(env, contactId, [REVIEW_TAG]);
     await audit(env, { actor: 'Command', action: 'review_asked', target_type: 'contact', target_id: contactId, summary: 'Tagged ' + REVIEW_TAG + ' so the GHL review workflow sends the branded ask' }).catch(() => {});
     return { tagged: REVIEW_TAG, note: 'The GHL review workflow sends the ask; Command watches for the review and chases once after 9 days.' };

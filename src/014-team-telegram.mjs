@@ -131,7 +131,7 @@ async function notifyTelegram(env, text, { buttons = null, urgent = false, setti
     return { sent: false, reason: e.message };
   }
 }
-var approvalButtons = (id, action) => [[{ text: "✅ Approve", callback_data: `ap:${id}` }, { text: "✖ Reject", callback_data: `rj:${id}` }], [...(!action || tgTextField(action.params) ? [{ text: "✍️ Reply in my words", callback_data: `rw:${id}` }] : []), { text: "✏️ Change it", callback_data: `rn:${id}` }]];
+var approvalButtons = (id, action) => [[{ text: "✅ Approve", callback_data: `ap:${id}` }, { text: "✖ Reject", callback_data: `rj:${id}` }], ...(action && action.params && action.params.kind === "review_tag" ? [] : [[...(!action || tgTextField(action.params) ? [{ text: "✍️ Reply in my words", callback_data: `rw:${id}` }] : []), { text: "✏️ Change it", callback_data: `rn:${id}` }]])]; // v476 a review request's words live in GoHighLevel's workflow, so there's nothing to change on it
 function tgTextField(p) { p = p || {}; return ["message", "body", "sms", "text"].find((k) => typeof p[k] === "string" && p[k].trim()) || null; }
 async function tgPromptMap(env, add) {
   const v = await secGet(env, "tg_prompts").catch(() => null);

@@ -170,9 +170,13 @@ await done("ct8");
 assert(asks("ct8").length === 1 && asks("ct8")[0].params.ask_first && !tagged.some((t) => t.id === "ct8"), "with the GoHighLevel review workflow, Hal gets the question first and isn't tagged yet");
 await approve(asks("ct8")[0]);
 await reply("ct8", "3");
-assert(tagged.filter((t) => t.id === "ct8" && t.tags.includes("ask-for-review")).length === 1 && !links("ct8").length && !drafts("ct8").length, "his answer adds the review tag (so GoHighLevel's own ask goes) once, with no Command link card");
+// v476 (SHOULD 102) on Approve first the tag messages the customer, so it waits for the owner on its own card first
+const ht = DB.team_actions.filter((a) => a.params && a.params.kind === "review_tag" && a.params.contact_id === "ct8");
+assert(ht.length === 1 && ht[0].status === "pending" && !tagged.some((t) => t.id === "ct8"), "his answer puts ONE review request card up and tags nothing yet");
+await approve(ht[0]);
+assert(tagged.filter((t) => t.id === "ct8" && t.tags.includes("ask-for-review")).length === 1 && !links("ct8").length && !drafts("ct8").length, "approved: the review tag goes on (so GoHighLevel's own ask goes) once, with no Command link card");
 await reply("ct8", "3");
-assert(tagged.filter((t) => t.id === "ct8").length === 1, "the same answer again doesn't tag again");
+assert(tagged.filter((t) => t.id === "ct8").length === 1 && DB.team_actions.filter((a) => a.params && a.params.kind === "review_tag" && a.params.contact_id === "ct8").length === 1, "the same answer again doesn't tag again");
 inbox().review_flow = "command";
 
 // 7. Switched off: the old review request

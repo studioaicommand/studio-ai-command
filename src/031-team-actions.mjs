@@ -106,6 +106,7 @@ async function execute(env, type, p) {
     case "leak_test":
       return leakTestSend(env, p);
     case "ghl_tags": {
+      if (p.kind === "review_tag" && typeof reviewTagSend === "function") return reviewTagSend(env, p); // v476 (SHOULD 102) the tag that starts GoHighLevel's review request
       if (p.add?.length) await addTags(env, p.contact_id, p.add);
       if (p.remove?.length) await removeTags(env, p.contact_id, p.remove);
       return { ok: true };

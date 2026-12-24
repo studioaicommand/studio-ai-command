@@ -54,7 +54,7 @@ assert(/\*\*Follow-ups until they book\*\* and the score question below go witho
 // every switch the guide names is in the app the client opens
 const M = "**Settings › Autopilot › Message replies**", B = "**Settings › Brand & features › ";
 for (const [head, part, wants] of [
-  ["How did we go?", every, ["**Ask how it went first**", "**Google review requests**", M, "the one message here that can go without a card"]],
+  ["How did we go?", every, ["**Ask how it went first**", "**Google review requests**", M, "only sends it once you tap **Approve**", "**Auto-send** and both go without a card"]],
   ["Unhappy customers", every, ["at any hour", "score of 1 to 3", "never sent on its own, even with Auto-send on", "no switch"]],
   ["Google review replies", every, ["never posts it", "**Copy reply**", "**Reply on Google**", "**Send private message**"]],
   ["Urgent words", every, [B + "Urgent words**", "sends nothing to the customer"]],
@@ -85,7 +85,7 @@ assert(sv.s === 200 && n.rebook === "off" && n.spots === "off" && n.due === "off
 
 // the cards it calls one-at-a-time really are, and a new kind of customer card needs a line in the guide
 const ap = src("063-autopilot.mjs"), rule = ap.slice(ap.indexOf("function apNeverBulk("), ap.indexOf("\n", ap.indexOf("function apNeverBulk(")));
-const KINDS = { make_it_right: "Unhappy customers", unhappy: "Unhappy customers", review_rescue: "Google review replies", rebook: "Missed appointments", spot_fill: "Freed spots", spot: "Freed spots", due_visits: "Due for their next visit", quote_followups: "Quote follow-ups", quote_reply: "Quote follow-ups", invoice_reminders: "Invoice reminders", money_list: "Calls and messages that could have been money" };
+const KINDS = { review_tag: "How did we go?", make_it_right: "Unhappy customers", unhappy: "Unhappy customers", review_rescue: "Google review replies", rebook: "Missed appointments", spot_fill: "Freed spots", spot: "Freed spots", due_visits: "Due for their next visit", quote_followups: "Quote follow-ups", quote_reply: "Quote follow-ups", invoice_reminders: "Invoice reminders", money_list: "Calls and messages that could have been money" };
 const inRule = [...rule.matchAll(/a\.params\.(source|kind|hold) === "([a-z_]+)"/g)].map((x) => [x[1], x[2]]).filter(([, v]) => v !== "claude_link"); // Claude's drafts have their own section, Connect Claude
 assert(inRule.length >= 11, "read the never-in-an-Approve-all rule (" + inRule.map((x) => x[1]).join(", ") + ")");
 for (const [, v] of inRule) assert(KINDS[v] && line(sec, KINDS[v]), "customer card \"" + v + "\" is in the guide" + (KINDS[v] ? " under " + KINDS[v] : ": add a line to kit/CLIENT GUIDE - your Command.md saying what is sent and how to stop it"));
