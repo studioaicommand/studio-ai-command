@@ -13,6 +13,10 @@
 //   no card. An alert that couldn't reach the owner is tried again on their next message (the card isn't made twice).
 //   v471 (red team R43) that holds when two arrive at once too: the person is claimed (uh_claim:<person>) before the
 //   record is read, so only one of them alerts and makes the card; the other is their next message.
+//   v472 (red team R44) a database blip never turns the alert off: a record that can't be read is tried once more, then
+//   the owner is alerted anyway (an extra alert is better than none). The person's own card from the last 3 days, looked
+//   up in the approvals, stops a second card. An unread record is never written over. When an alert was due but its card
+//   wasn't made for this message, the inbox keeps its usual reply for the owner's OK, even on Auto-send.
 // - Not when urgent words (v423/v424) or a low "how did we go?" answer (v445) already alerted for the same message.
 // - A calm complaint, a price check, a happy or neutral customer, a label the AI didn't give: nothing changes.
 // - Studio's own Command is unchanged. No extra AI ask: the label already comes back with the draft or the call label.
@@ -29,10 +33,10 @@ function unhappyFixed({ channel, first, owner, biz }) {
   const from = biz ? (owner ? " it's " + owner + " from " + biz + "." : " it's " + biz + ".") : "";
   return { subject: "", message: "Hi " + (first || "there") + "," + from + " I'm so sorry about this, and thank you for telling me. Would you be open to a quick chat so I can make it right?" };
 }
-function unhappyText({ who, channel, text, phone, card, why }) {
-  const clean = (typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://")).replace(/\s+/g, " ").trim();
+function unhappyText({ who, channel, text, phone, card, why, earlier }) {
+  const clean = (typeof leadDefang === "function" ? leadDefang(text) : String(text || "").replace(/https?:\/\//gi, "hxxp://")).replace(/\s+/g, " ").trim(), wait = channel === "phone" ? "" : " Any reply I write to this one waits for your OK.";
   return "\u{1F61F} <b>Unhappy customer: " + esc(who) + " (" + esc(UH_CH[channel] || channel) + ")</b>\n" + (channel === "phone" ? "On the call" : "They wrote") + ": \u201C" + esc(clean.slice(0, 300)) + (clean.length > 300 ? "\u2026" : "") + "\u201D\n\n" +
-    (card ? "I've drafted a calm message to make it right. It's the next card: nothing is sent until you approve it." : "I couldn't draft a message this time (" + esc(why || "unknown") + ").") +
+    (earlier ? (card ? "I made a make-it-right message for them earlier, so there isn't a second one." : "This is their second unhappy message in 3 days.") + wait : card ? "I've drafted a calm message to make it right. It's the next card: nothing is sent until you approve it." : "I couldn't draft a message this time (" + esc(why || "unknown") + ")." + wait) +
     "\n" + (phone ? "Ring them: " + esc(phone) : "No phone number on their contact.") + "\n\nYou won't get this again for them for 3 days.";
 }
 // Did urgent words or a low "how did we go?" answer already alert for this very message?
@@ -49,7 +53,8 @@ async function unhappyAlreadyAlerted(env, { contactId, msgId }) {
   return false;
 }
 // The alert and the card for one unhappy complaint. Returns null when it doesn't apply (the caller carries on as
-// usual), or { handled, alerted, card } when it made the card (the caller then makes no other card for it).
+// usual), or { handled, alerted, card } when it made the card (the caller then makes no other card for it). v472 anything
+// else that isn't handled means the inbox's own reply must wait for the owner, never Auto-send.
 async function unhappyAlert(env, o) {
   const { channel, contactId, contact, phone, msgId, label } = o;
   if (!unhappyLabel(label)) return null;
@@ -60,16 +65,33 @@ async function unhappyAlert(env, o) {
   if (await unhappyAlreadyAlerted(env, { contactId, msgId })) return null;
   let claim = null;
   // a claim that can't be saved doesn't stop the alert: an extra one is better than an angry customer nobody hears about
-  try { claim = await claimTake(env, "uh_claim:" + person); if (!claim) return null; }
+  try { claim = await claimTake(env, "uh_claim:" + person); if (!claim) return { busy: true }; } // v472 another run has them: whether the owner was told isn't known yet, so this reply waits
   catch (e) { console.error("unhappy customer claim (alerting anyway):", String((e && e.message) || e).slice(0, 150)); }
   try { return await unhappyAlertOnce(env, { ...o, inst, person }); } finally { await claimFree(env, claim); }
 }
+// v472 (R44) the record of who was alerted, tried twice; { ok: false } when the database can't say.
+async function unhappyRecord(env) {
+  let cur = await secGetStrict(env, UH_KEY).catch(() => ({ ok: false, value: null }));
+  if (cur && cur.ok) return cur;
+  console.error("unhappy customer record: couldn't be read, trying again");
+  await new Promise((ok) => setTimeout(ok, 250));
+  cur = await secGetStrict(env, UH_KEY).catch(() => ({ ok: false, value: null }));
+  if (cur && cur.ok) return cur;
+  console.error("unhappy customer record: still can't be read, alerting the owner anyway");
+  return { ok: false, value: null };
+}
+var unhappyItems = (cur) => cur && cur.value && typeof cur.value === "object" && cur.value.items && typeof cur.value.items === "object" ? cur.value.items : {};
+// v472 (R44) no line for them in the record (or no record): their make-it-right card from the last 3 days, if there is one
+async function unhappyCardFor(env, contactId) {
+  if (!contactId) return null;
+  const rows = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.make_it_right&params->>source=eq.unhappy&params->>contact_id=eq." + encodeURIComponent(contactId) + "&created_at=gte." + encodeURIComponent(new Date(Date.now() - UH_QUIET_MS).toISOString()) + "&select=id,created_at&order=created_at.desc&limit=1").catch((e) => { console.error("unhappy customer card check:", String((e && e.message) || e).slice(0, 150)); return []; });
+  return (Array.isArray(rows) && rows[0]) || null;
+}
 async function unhappyAlertOnce(env, { settings, channel, contactId, contact, who, phone, text, msgId, label, draft, inst, person }) {
-  const cur = await secGetStrict(env, UH_KEY);
-  if (!cur.ok) return null; // can't tell whether they were alerted: answered as usual, never twice
-  const list = cur.value && typeof cur.value === "object" && cur.value.items && typeof cur.value.items === "object" ? cur.value.items : {};
-  const prev = list[person];
-  const fresh = prev && Date.now() - Date.parse(prev.at || 0) < UH_QUIET_MS;
+  const cur = await unhappyRecord(env);
+  let prev = unhappyItems(cur)[person];
+  let fresh = prev && Date.now() - Date.parse(prev.at || 0) < UH_QUIET_MS;
+  if (!fresh) { const c = await unhappyCardFor(env, contactId); if (c) { prev = { at: c.created_at || new Date().toISOString(), alerted: null, card: c.id }; fresh = true; } }
   if (fresh && prev.alerted) return null;
   let ct = contact || null;
   if (!ct && contactId) { try { ct = (await getContact(env, contactId)); ct = ct && (ct.contact || ct); } catch { ct = null; } }
@@ -93,16 +115,20 @@ async function unhappyAlertOnce(env, { settings, channel, contactId, contact, wh
       if (row) card = row.id; else why = "it couldn't be saved";
     }
   }
-  const r = await notify(env, unhappyText({ who, channel, text, phone, card: !!card, why }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
+  const r = await notify(env, unhappyText({ who, channel, text, phone, card: !!card, why, earlier: !!fresh }), { urgent: true, alert: true, settings }).catch((e) => ({ sent: false, reason: String((e && e.message) || e).slice(0, 150) }));
   const alerted = !!(r && r.sent);
+  // v472 read again right before saving (drafting and Telegram take seconds, and others may have been added). A record
+  // that was never read is left as it is: writing over it would forget everyone else in it.
+  const again = await secGetStrict(env, UH_KEY).catch(() => ({ ok: false })), base = again && again.ok ? again : cur;
   const cut = Date.now() - 30 * 864e5;
-  const items = Object.fromEntries(Object.entries(list).filter(([, v]) => Date.parse((v && v.at) || 0) > cut).slice(-(UH_KEEP - 1)));
+  const items = Object.fromEntries(Object.entries(unhappyItems(base)).filter(([, v]) => Date.parse((v && v.at) || 0) > cut).slice(-(UH_KEEP - 1)));
   items[person] = { at: fresh ? prev.at : new Date().toISOString(), alerted: alerted ? new Date().toISOString() : null, card: card || null, channel, message_id: String(msgId || "").slice(0, 120) };
   // v469 (PREMIUM 13b) one line per alert, kept 70 days, so "Unhappy customers looked after" can count the month's alerts
   const lcut = Date.now() - UH_LOG_DAYS * 864e5;
-  const log = (Array.isArray(cur.value && cur.value.log) ? cur.value.log : []).filter((x) => x && Date.parse(x.at || 0) > lcut).slice(-(UH_LOG_KEEP - 1));
+  const log = (Array.isArray(base.value && base.value.log) ? base.value.log : []).filter((x) => x && Date.parse(x.at || 0) > lcut).slice(-(UH_LOG_KEEP - 1));
   if (!fresh) log.push({ at: new Date().toISOString(), card: card || null, channel });
-  await secPut(env, UH_KEY, { items, log }).catch(() => false);
+  const put = () => secPut(env, UH_KEY, { items, log }).catch(() => false);
+  if (!base.ok || ((await put()) === false && (await put()) === false)) console.error("unhappy customer record: this alert couldn't be saved, so their next message may alert again");
   if (card && !fresh && typeof askTy === "function") { const [row] = await select(env, "team_actions", "id=eq." + card + "&select=*&limit=1").catch(() => []); if (row) await inboxRemember(env, row, await askTy(env, row, { urgent: true, settings }).catch(() => null)).catch(() => {}); }
   if (!card && !fresh) return { alerted, card: null, none: why };
   return { handled: !!card && !fresh, alerted, card, ...(fresh ? { retried: true } : {}) };
