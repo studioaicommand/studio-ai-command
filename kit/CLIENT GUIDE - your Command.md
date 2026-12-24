@@ -18,6 +18,30 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 - **Approvals:** every draft shows the exact words. Tap **Approve**, **Change it**, or **Reply in my words**. Nothing goes out until you say so.
 - **Ask Command anything:** type or talk in the app, for example "who hasn't paid?", "draft a reply to Mia" or "what's on tomorrow?"
 
+## Messages Command writes to your customers
+Command spots the moments below and writes the message for you, in your name. You get one card each, in Command and on Telegram, showing who it's for, why, and the exact words. **Nothing goes until you tap Approve.** Tap **Reject** and it isn't sent.
+- These cards are never in an Approve all: you read each one.
+- Command never starts a conversation with anyone who has asked not to be contacted.
+- Everyday replies, **Follow-ups until they book** and the score question below go without your tap only if you choose **Auto-send** or switch Autopilot on for them. To stop them, choose **Off** in **Settings › Autopilot › Message replies**.
+- After any change in Message replies, tap **Save replies**.
+
+### On every plan
+- **How did we go?** After a visit or job is marked done, Command asks for a score from 1 to 5. Everyone gets your Google review request once, whatever they answer. That request is the one message here that can go without a card: it usually goes from your GoHighLevel's own review workflow. To stop only the question, untick **Ask how it went first**. To stop review requests too, set **Google review requests** to **Off**. Both are in **Settings › Autopilot › Message replies**.
+- **Unhappy customers.** If someone is upset in a message or on a call your phone receptionist took, or gives a score of 1 to 3, you get one Telegram straight away, at any hour, with what they said and the number to ring. A private "can we make it right?" message is ready on a card. It's never sent on its own, even with Auto-send on. There's no switch for this one: tap **Reject** if you'd rather ring them.
+- **Google review replies.** Command writes a reply to each new Google review. It never posts it: tap **Copy reply**, then **Reply on Google**. For a review of 1 to 3 stars, if Command can tell which customer wrote it, it also writes them a private message. That goes only when you tap **Send private message**.
+- **Urgent words.** In **Settings › Brand & features › Urgent words**, list words that mean "now", like "flooded". A message with one in it pings you straight away. This only tells you: it sends nothing to the customer.
+
+### On Growth and Multi-location
+- **Missed appointments.** When someone doesn't show or cancels, Command writes a kind text with two free times. To stop it, untick **Rebook missed appointments** in **Settings › Autopilot › Message replies**.
+- **Freed spots.** When a cancellation leaves a time free, Command picks up to 5 people who might like it and writes each a text. The first yes gets a booking card, and nothing is booked until you approve that too. There's no switch for this yet: tap **Reject**, or ask Studio Flow.
+- **Due for their next visit.** On Mondays, up to 10 customers who are due back each get a short nudge for you to approve. How long is "due" comes from **Usual gap** in **Settings › Brand & features › Offers and prices**. Write **none** as an offer's usual gap to stop nudges for it.
+- **Quote follow-ups.** Off until you switch it on. When a quote has been quiet for 2, 5 and 10 days, Command writes a short check-in that never changes the price. Tick **Quote follow-ups** in **Settings › Autopilot › Message replies** and choose the stage that means "quote sent". Untick it to stop.
+- **Invoice reminders.** Off until you switch it on. When a GoHighLevel invoice is overdue by 1, 7 and 14 days (you can change the days), Command writes a friendly reminder with the amount owing. If the invoice has been paid by the time you approve, nothing goes. Tick **Invoice reminders** in **Settings › Autopilot › Message replies**. Untick it to stop.
+- **Win back past customers.** On from the start. Every Monday at 10am you get one card with a list of people whose last visit was 3 to 12 months ago, and one personal note. Approving that one card sends the note to everyone on the list, a few an hour. Change the months or the size of the list, or tap **Turn off win-back**, in **Settings › Brand & features › Win back past customers**. Turning it off also stops a list that is still going out.
+- **Calls and messages that could have been money.** On Mondays Command lists people who asked about something you sell but didn't book, and writes follow-ups for you to approve. To stop the ones for messages, set **Follow-ups until they book** to **Off**.
+
+**Value** shows what came of these: who booked again, which quotes were won and which invoices were paid.
+
 ## Ideal clients
 - Command researches real people and organisations who fit your ideal client. For each one it shows how well they fit and why, the page it saw, and a short personal hello.
 - **Social messages** (LinkedIn, Instagram, Facebook): tap **Copy & open**, send it yourself, then tap **I sent it**.
