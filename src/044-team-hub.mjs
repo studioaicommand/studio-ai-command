@@ -893,7 +893,7 @@ async function inboxRoute(request, rawEnv, ctx) {
   }
   let body = {};
   try { body = await request.json(); } catch {}
-  const job = inboxHandle(env, body).catch((e) => ({ error: String(e.message).slice(0, 300) })).then(async (r) => {
+  const job = inboxTake(env, body).catch((e) => ({ error: String(e.message).slice(0, 300) })).then(async (r) => {
     if (env.INBOX_DEBUG) console.log("inbox:", JSON.stringify(r));
     // Keep the last 15 outcomes so Ty (and Claude) can see what happened to each message.
     try {
@@ -1090,10 +1090,12 @@ async function inboxSweep(env, { force = false } = {}) {
     checked++;
     const prevSeen199 = st.seen[c.id];
     st.seen[c.id] = at;
-    const out = await inboxHandle(env, { contact_id: c.contactId, event: "sweep" }).catch((e) => ({ error: String(e.message).slice(0, 160) }));
+    const out = await inboxTake(env, { contact_id: c.contactId, event: "sweep" }).catch((e) => ({ error: String(e.message).slice(0, 160) }));
     // v199 the AI is paused (out of credit or monthly allowance): keep the message for the next sweep instead of
     // marking it seen, so it's drafted once the AI is back, and don't try the rest this round.
     if (out && /^AI paused/.test(String(out.error || ""))) { if (prevSeen199) st.seen[c.id] = prevSeen199; else delete st.seen[c.id]; results.push({ contact: c.contactName || c.fullName || c.contactId, result: out }); break; }
+    // v471 (R43) the webhook is on this message right now: look again next sweep, so it isn't lost if that run fails
+    if (out && out.busy) { if (prevSeen199) st.seen[c.id] = prevSeen199; else delete st.seen[c.id]; results.push({ contact: c.contactName || c.fullName || c.contactId, result: out }); continue; }
     // v212 any other error (GoHighLevel read failed, database write failed, bad data): keep the message for the next
     // sweep instead of losing it. After 3 failed tries it's marked seen and the owner is told, so it can't loop forever.
     if (out && (out.error || (out.history_error && !out.queued && !out.sent && !out.handoff))) {
@@ -1146,7 +1148,37 @@ async function inboxOptOut(env, contactId, text, channel) {
   await notify(env, "\u{1F6AB} <b>" + esc2(who) + " asked not to be contacted</b> (" + esc2(channel) + "): \u201C" + esc2(String(text).slice(0, 160)) + "\u201D\nI've stopped all outreach to them and cancelled anything waiting. Nothing to do.").catch(() => {});
   return { skipped: "opt-out", recorded: true, prospects: prs.length };
 }
-async function inboxHandle(env, body) {
+// v471 (red team R43) one message, one reply. The webhook and the sweep (or two webhooks) can carry the same customer
+// message at the same moment, and both used to pass the "already answered?" check before either had saved its card.
+// A claim is one team_settings row, made with an insert that does nothing when it's already there. It's held while the
+// message is being handled and taken off again afterwards (the saved card is what stops a later copy). A claim left
+// behind by a run that died is taken over after 10 minutes, by one taker only. claimTake answers the claim, null when
+// someone else is on it, and throws when the database can't say.
+var CLAIM_STALE_MS = 10 * 6e4;
+async function claimTake(env, key) {
+  const at = Date.now(), token = crypto.randomUUID(), value = { token, at: new Date(at).toISOString() }, k = encodeURIComponent(key);
+  const won = await insertIgnore(env, 'team_settings', [{ key, value, updated_at: value.at }], 'key');
+  if (Array.isArray(won) && won.length) return { key, token };
+  const rows = await select(env, 'team_settings', 'key=eq.' + k + '&select=value&limit=1');
+  if (!Array.isArray(rows)) throw new Error("the claim couldn't be read");
+  const held = rows[0] && rows[0].value;
+  if (!held || !held.token || at - (Date.parse(held.at || '') || 0) < CLAIM_STALE_MS) return null;
+  const took = await update(env, 'team_settings', 'key=eq.' + k + '&value->>token=eq.' + encodeURIComponent(held.token), { value, updated_at: value.at });
+  return Array.isArray(took) && took.length ? { key, token } : null;
+}
+async function claimFree(env, claim) {
+  if (claim && claim.key) await remove(env, 'team_settings', 'key=eq.' + encodeURIComponent(claim.key) + '&value->>token=eq.' + encodeURIComponent(claim.token)).catch((e) => console.error('claim not released:', String((e && e.message) || e).slice(0, 150)));
+}
+// The words, not the message id, name the claim: a webhook whose history read failed carries a stand-in id (v291).
+async function inboxClaimKey(contactId, text) {
+  return 'inbox_claim:' + String(contactId).slice(0, 80) + ':' + (await sha(String(text || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 1000))).slice(0, 24);
+}
+// The way in for the webhook and the sweep: whatever happens in inboxHandle, its claim is let go at the end.
+async function inboxTake(env, body) {
+  const hold = {};
+  try { return await inboxHandle(env, body, hold); } finally { await claimFree(env, hold.claim); }
+}
+async function inboxHandle(env, body, hold = {}) {
   if (!enabled(env)) return { skipped: 'ghl not connected' };
   { const ev = emailEvName(body); if (ev) return emailEventRecord(env, body, ev); }
   if (/^(call|phone|voice)/i.test(String(body.event || body.customData?.event || ''))) {
@@ -1205,6 +1237,9 @@ async function inboxHandle(env, body) {
   if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
   if (isAutoReply(text, inbound.subject || inbound.meta?.email?.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));
+  // v471 (R43) claimed before anything is alerted, drafted or sent; a copy arriving meanwhile stops here (the sweep looks again later)
+  hold.claim = await claimTake(env, await inboxClaimKey(contactId, text));
+  if (!hold.claim) return { skipped: 'being answered right now', busy: true };
   // v423 (PREMIUM 4a) a message with one of the owner's urgent words alerts them straight away (once per conversation); the inbox carries on as normal
   if (typeof urgentInbox === 'function') await urgentInbox(env, { settings, channel, contactId, conversationId: hist.conversationId, text, msgId }).then((u) => { if (u && u.error) console.error('urgent words:', u.error); }).catch((e) => console.error('urgent words:', String((e && e.message) || e).slice(0, 150)));
   if (body.event === 'sweep') { const lq = (await v101Get(env, 'inbox_quiet').catch(() => null)) || { items: [] }; if ((lq.items || []).some((x) => x.message_id === msgId)) return { skipped: 'already seen' }; }

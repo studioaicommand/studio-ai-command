@@ -11,6 +11,8 @@
 //   replies on Auto-send, and never in Approve all or Autopilot (kind make_it_right, src/063-autopilot.mjs).
 // - Once per person per 3 days: a second unhappy message or call in that time is answered as usual, with no alert and
 //   no card. An alert that couldn't reach the owner is tried again on their next message (the card isn't made twice).
+//   v471 (red team R43) that holds when two arrive at once too: the person is claimed (uh_claim:<person>) before the
+//   record is read, so only one of them alerts and makes the card; the other is their next message.
 // - Not when urgent words (v423/v424) or a low "how did we go?" answer (v445) already alerted for the same message.
 // - A calm complaint, a price check, a happy or neutral customer, a label the AI didn't give: nothing changes.
 // - Studio's own Command is unchanged. No extra AI ask: the label already comes back with the draft or the call label.
@@ -48,13 +50,21 @@ async function unhappyAlreadyAlerted(env, { contactId, msgId }) {
 }
 // The alert and the card for one unhappy complaint. Returns null when it doesn't apply (the caller carries on as
 // usual), or { handled, alerted, card } when it made the card (the caller then makes no other card for it).
-async function unhappyAlert(env, { settings, channel, contactId, contact, who, phone, text, msgId, label, draft }) {
+async function unhappyAlert(env, o) {
+  const { channel, contactId, contact, phone, msgId, label } = o;
   if (!unhappyLabel(label)) return null;
   const inst = await instGet(env).catch(() => null);
   if (!inst || !inst.custom) return null;
   const person = unhappyPerson(contactId, phone || (contact && contact.phone));
   if (!person) return null;
   if (await unhappyAlreadyAlerted(env, { contactId, msgId })) return null;
+  let claim = null;
+  // a claim that can't be saved doesn't stop the alert: an extra one is better than an angry customer nobody hears about
+  try { claim = await claimTake(env, "uh_claim:" + person); if (!claim) return null; }
+  catch (e) { console.error("unhappy customer claim (alerting anyway):", String((e && e.message) || e).slice(0, 150)); }
+  try { return await unhappyAlertOnce(env, { ...o, inst, person }); } finally { await claimFree(env, claim); }
+}
+async function unhappyAlertOnce(env, { settings, channel, contactId, contact, who, phone, text, msgId, label, draft, inst, person }) {
   const cur = await secGetStrict(env, UH_KEY);
   if (!cur.ok) return null; // can't tell whether they were alerted: answered as usual, never twice
   const list = cur.value && typeof cur.value === "object" && cur.value.items && typeof cur.value.items === "object" ? cur.value.items : {};
