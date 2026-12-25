@@ -1649,7 +1649,7 @@ async function inboxTelegramReply(env, m) {
   const exact = text.match(/^(send|exact(?:ly)?)\s*[:\-]\s*([\s\S]+)$/i);
   if (exact) {
     // v481 (R46) say why it didn't go; a failure here used to fall through, which could turn the waiting card down
-    try { await approveAction(env, a.id, { message: exact[2].trim().slice(0, 1600), handoff: false }); } catch (e) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u26A0\uFE0F ' + String(e.message).slice(0, 300) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
+    try { await approveAction(env, a.id, { message: exact[2].trim().slice(0, 1600), handoff: false }); } catch (e) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u26A0\uFE0F ' + String(e.message).slice(0, 300), ...(e.putBack ? { reply_markup: { inline_keyboard: putBackButtons(e.putBack) } } : {}) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
     await tg(env, 'sendMessage', { chat_id: chat, text: '\u2705 Sent to ' + name + ' on ' + label + ', word for word.' }).catch(() => {});
     return { handled: true, sent: true };
   }

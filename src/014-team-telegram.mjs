@@ -179,7 +179,7 @@ async function tgPromptReply(env, m, ctx) {
       const done = await approveAction(env, a.id, { [field]: words, ...(["ghl_reply", "ghl_followup"].includes(a.type) ? { handoff: false } : {}) });
       await audit(env, { actor: "Ty (Telegram)", action: "approved_own_words", target_type: a.type, target_id: a.id, summary: a.title }).catch(() => {});
       await tg(env, "sendMessage", { chat_id: chat, text: "✅ Done, in your words: " + (done?.title || a.title) }).catch(() => {});
-    } catch (e) { await tg(env, "sendMessage", { chat_id: chat, text: "⚠️ " + String(e.message).slice(0, 300) }).catch(() => {}); }
+    } catch (e) { await tg(env, "sendMessage", { chat_id: chat, text: "⚠️ " + String(e.message).slice(0, 300), ...(e.putBack ? { reply_markup: { inline_keyboard: putBackButtons(e.putBack) } } : {}) }).catch(() => {}); }
     return { handled: true, sent: true };
   }
   // change it: inbox replies are rewritten on the spot; everything else goes back to its department with the note
@@ -347,6 +347,10 @@ async function handleUpdate(env, u, deps) {
       } else if (kind === "rj") {
         const a = await deps.rejectAction(env, id, "Rejected on Telegram");
         note = `\u2716 Rejected: ${a.title}`;
+      } else if (kind === "pb") { // v482 (SHOULD 105) they've looked in Conversations and it isn't there: the card waits again, nothing is sent
+        const a = await putBackAction(env, id);
+        note = "\u21A9\uFE0F Back to waiting. Nothing has been sent again: tap Approve to send it.";
+        markup = { inline_keyboard: approvalButtons(id, a) };
       } else if (kind === "rw" || kind === "rn") {
         const say = await tgAsk(env, chatId, id, kind);
         await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: say.slice(0, 190) }).catch(() => {});
@@ -355,6 +359,7 @@ async function handleUpdate(env, u, deps) {
     } catch (e) {
       note = `\u26A0\uFE0F ${e.message}`.slice(0, 190);
       // v481 (R46) nothing was sent and the card is still waiting: the buttons come back, so "try again" can be done right here
+      if (e.putBack) markup = { inline_keyboard: putBackButtons(e.putBack) }; // v482 GoHighLevel didn't take or confirm the send
       if (kind === "ap" && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w) }; }
     }
     await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.slice(0, 190) }).catch(() => {

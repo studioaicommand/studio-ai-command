@@ -222,7 +222,7 @@ async function route2(request, env, url, ctx) {
     const rows402 = await select(env, "team_actions", q2);
     return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerCard402(a)) : rows402 });
   }
-  if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject") && m === "POST") {
+  if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject" || seg[2] === "put-back") && m === "POST") {
     let c402;
     try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
     if (c402.some(ownerCard402)) return json({ ok: false, error: "Only the owner can decide the portfolio report." }, 403);
@@ -248,6 +248,14 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "actions" && seg[1] && seg[2] === "approve" && m === "POST") {
     try {
       return json({ ok: true, action: await approveAction(env, seg[1], body.params) });
+    } catch (e) {
+      return json({ ok: false, error: e.message, ...(e.putBack ? { put_back: e.putBack } : {}) }, 400);
+    }
+  }
+  // v482 (SHOULD 105) after a send GoHighLevel didn't take or confirm, the owner has looked and puts the card back to waiting
+  if (seg[0] === "actions" && seg[1] && seg[2] === "put-back" && m === "POST") {
+    try {
+      return json({ ok: true, action: await putBackAction(env, seg[1]) });
     } catch (e) {
       return json({ ok: false, error: e.message }, 400);
     }

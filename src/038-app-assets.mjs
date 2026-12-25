@@ -99,7 +99,7 @@ var APP = { "v": "8d227734d8", "js": `// Studio AI Intelligence: command centre 
     if (k !== KEY) throw new Error("Command centre was locked.");
     const d = await r.json().catch(() => ({ ok: false, error: "Unexpected response (HTTP " + r.status + ")." }));
     if (r.status === 401) { if (!$("#app").hidden) lock(d.two_step ? "Your secure session ended. Enter your key and we'll send a new code." : "Your session ended. Enter your key again."); throw new Error(d.error || "Unauthorised."); }
-    if (!r.ok || d.ok === false) throw new Error(d.error || "Request failed (HTTP " + r.status + ").");
+    if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || "Request failed (HTTP " + r.status + ")."), { data: d });
     return d;
   }
   const team = (p, o) => req("/api/v1/team" + p, o);
@@ -878,6 +878,13 @@ ${STUDIO_APP_BUSINESS}
   const TYPE_NAMES = { mac_task: "Use your Mac", support_reply: "Support reply", finder_email: "Email (ideal client)", ghl_invoice: "Invoice (GHL)", ghl_reply: "Message reply", ghl_followup: "Follow-up", ghl_sms: "SMS", ghl_email: "Email", ghl_note: "CRM note", ghl_task: "CRM task", ghl_tags: "CRM tags", ghl_opportunity_status: "Pipeline update", owner_task: "Your task", campaign_enrol: "Outreach", outreach_email: "Outreach email", stripe_draft_invoice: "Invoice" };
   const LABEL = { message: "What Command will send (edit before approving)", follow_up_1: "email 02 (follow-up)", follow_up_2: "email 03 (final)", body: "body", subject: "subject" };
   const PREVIEW = { ghl_email: false, outreach_email: true };
+  // v482 (SHOULD 105) a send GoHighLevel didn't take or confirm: once the owner has looked, the card can wait again
+  const PUTBACK = (id) => '<div class="acts"><button class="btn" data-putback="' + esc(id) + '">I\u2019ve looked: put it back</button></div>';
+  const wirePutBack = (root) => $$("[data-putback]", root).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await team("/actions/" + b.dataset.putback + "/put-back", { method: "POST", body: {} }); toast("Back to waiting. Nothing has been sent again.", "ok"); apprHistory = false; bust("pending", "summary"); refreshBadges(true); render(); }
+    catch (e) { toast(e.message, "bad"); b.disabled = false; }
+  }));
   const KIND = (t) => (t === "campaign_enrol" || t === "outreach_email" ? "outreach" : /^ghl_(email|sms|reply|followup)/.test(t) ? "messages" : /stripe|invoice/.test(t) ? "money" : /task/.test(t) ? "tasks" : "other");
   let apprFilter = "all", apprHistory = false;
   VIEWS.approvals = async (el) => {
@@ -906,8 +913,9 @@ ${STUDIO_APP_BUSINESS}
       const held = a.result && a.result.held ? '<p class="xs" style="color:' + (a.result.approved ? '#86efac' : '#fde68a') + ';margin-top:6px">' + (a.result.approved ? '\u2705 Approved. Waiting for room under today\u2019s email limit, then it sends by itself (no need to tap again).' : 'Held back: ' + esc(a.result.held)) + "</p>" : "";
       const err = apprHistory && a.result && a.result.error ? '<p class="xs" style="color:#fecdd3;margin-top:6px">' + esc(a.result.error) + "</p>" : "";
       return '<div class="item card" style="--d:' + Math.min(i, 8) * 40 + 'ms;border-left:3px solid ' + (d.color || "var(--c)") + '" data-id="' + esc(a.id) + '"><div class="meta"><span>' + (d.icon || "") + " " + esc(d.short || a.department) + "</span><span>\xB7</span><span>" + esc(TYPE_NAMES[a.type] || a.type.replace(/_/g, " ")) + '</span><span class="grow"></span><span>' + ago(a.created_at) + "</span>" + status + "</div><h4>" + esc(a.title) + "</h4>" + (a.reason ? '<p class="mu sm">' + esc(a.reason) + "</p>" : "") + extra + fields + held + err +
-        (apprHistory ? "" : '<div class="acts"><button class="btn ok" data-do="approve">' + ic("check") + (a.type === "owner_task" ? "Mark done" : "Approve") + '</button>' + (a.type in PREVIEW ? '<button class="btn" data-preview>' + ic("eye") + "Preview email</button>" : "") + '<button class="btn bad" data-do="reject">Reject\u2026</button></div>') + "</div>";
+        (apprHistory ? (a.status === "failed" && a.result && a.result.put_back === true ? PUTBACK(a.id) : "") : '<div class="acts"><button class="btn ok" data-do="approve">' + ic("check") + (a.type === "owner_task" ? "Mark done" : "Approve") + '</button>' + (a.type in PREVIEW ? '<button class="btn" data-preview>' + ic("eye") + "Preview email</button>" : "") + '<button class="btn bad" data-do="reject">Reject\u2026</button></div>') + "</div>";
     }).join("");
+    wirePutBack(box);
     $$("[data-preview]", box).forEach((b) => (b.onclick = async () => {
       const item = b.closest("[data-id]"), a = actions.find((x) => x.id === item.dataset.id), p = a.params || {};
       const v = (k) => ($('[data-k="' + k + '"]', item) || {}).value ?? p[k] ?? "";
@@ -944,6 +952,9 @@ ${STUDIO_APP_BUSINESS}
       bust("pending", "summary", "campaign", "prospects"); refreshBadges(true);
     } catch (e) {
       toast(e.message, "bad");
+      // v482 the card has been decided and isn't waiting any more, so Approve and Reject give way to what to do now
+      const acts = e.data && e.data.put_back && $(".acts", item);
+      if (acts) { acts.outerHTML = '<p class="xs" style="color:#fecdd3;margin-top:6px">' + esc(e.message) + "</p>" + PUTBACK(e.data.put_back); $$("[data-k]", item).forEach((x) => (x.disabled = true)); wirePutBack(item); bust("pending", "summary"); refreshBadges(true); return; }
       $$("button", item).forEach((x) => (x.disabled = false));
     }
   }

@@ -723,8 +723,14 @@ var HUB_PANEL = `
         if (a.type === "stripe_draft_invoice") extra = '<div class="st-mu">' + esc(p.customer_name || "") + " &lt;" + esc(p.customer_email) + "&gt;</div><ul>" + (p.lines || []).map((l) => "<li>" + esc(l.description) + " \u2014 $" + Number(l.amount_aud).toFixed(2) + "</li>").join("") + '</ul><div class="st-mu">Created as a DRAFT in Stripe. You review and send it there.</div>';
         const st = HISTORY ? '<span class="st-status ' + a.status + '">' + a.status + "</span>" + (a.auto ? ' <span class="st-status auto">autopilot</span>' : "") + (a.result?.error ? ' <span class="st-mu">' + esc(a.result.error) + "</span>" : "") : "";
         return '<div class="st-item st-act" style="--hc:' + (d.color || "var(--c)") + '" data-id="' + a.id + '"><div class="st-k">' + esc(d.short || a.department) + " \xB7 " + esc(TYPE_NAMES[a.type] || a.type.replace(/_/g, " ")) + '<span class="st-mu" style="float:right;letter-spacing:0;text-transform:none">' + ago(a.created_at) + st + "</span></div><h4>" + esc(a.title) + "</h4>" + (a.reason ? '<div class="st-mu">' + esc(a.reason) + "</div>" : "") + extra + fields +
-          (HISTORY ? "" : '<div class="st-btns"><button class="b st-ok" data-do="approve">' + (a.type === "owner_task" ? "Mark done" : "Approve") + '</button><button class="b st-no" data-do="reject">Reject</button></div>') + "</div>";
+          (HISTORY ? (a.status === "failed" && a.result && a.result.put_back === true ? '<div class="st-btns"><button class="b" data-putback="' + esc(a.id) + '">I\u2019ve looked: put it back</button></div>' : "") : '<div class="st-btns"><button class="b st-ok" data-do="approve">' + (a.type === "owner_task" ? "Mark done" : "Approve") + '</button><button class="b st-no" data-do="reject">Reject</button></div>') + "</div>";
       }).join("");
+      // v482 (SHOULD 105) a send GoHighLevel didn't take or confirm waits again once the owner has looked
+      list.querySelectorAll("[data-putback]").forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        try { await api("/actions/" + b.dataset.putback + "/put-back", { method: "POST", body: {} }); toast("Back to waiting. Nothing has been sent again."); HISTORY = false; renderApprovals(); loadSummary(); }
+        catch (e) { toast(e.message); b.disabled = false; }
+      }));
       list.querySelectorAll("[data-do]").forEach((b) => (b.onclick = async () => {
         const item = b.closest(".st-act"), params = {};
         item.querySelectorAll("[data-k]").forEach((f) => (params[f.dataset.k] = f.value));

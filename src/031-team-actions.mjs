@@ -779,6 +779,41 @@ async function dmRoute(p, m, body, env) {
   }
   return null;
 }
+// v482 (SHOULD 105) A customer message that failed on the send itself. When GoHighLevel didn't confirm it, it may have gone, so
+// it is never sent again by itself: the owner is told to look in Conversations, and can put the card back to waiting once
+// they've looked (putBackAction). Turned down: nothing went, with GoHighLevel's own reason. Too busy, or stopped before
+// GoHighLevel was asked: nothing went, so the card simply keeps waiting. Only cards that send one message and nothing else,
+// and never one an hourly job would pick up again by itself once it's waiting (demo follow-ups, Studio's automatic emails).
+var PUT_BACK_TYPES = new Set(["ghl_reply", "ghl_followup", "ghl_email", "ghl_sms", "support_reply"]);
+function putBackOk(a, params) { const p = params || (a && a.params) || {}; return !!a && PUT_BACK_TYPES.has(a.type) && p.source !== "demo_followup" && !p.auto; }
+function sendFailWords(e, back) {
+  if (e.ghlSend !== "refused") return "GoHighLevel didn't confirm this went. Look in Conversations before sending it again." + (back ? " If it isn't there, put it back from Approvals, Past decisions." : "");
+  const said = String(e.ghlSaid || "").replace(/\s+/g, " ").trim().replace(/[.!]+$/, "");
+  const why = e.ghlStatus === 401 || e.ghlStatus === 403 ? "Command's key isn't being accepted" : /^[A-Za-z][A-Za-z0-9 ,'()-]{3,59}$/.test(said) ? said : "";
+  return "GoHighLevel turned this down, so it didn't go" + (why ? " (" + why + ")" : "") + "." + (back ? " Once that's sorted, put it back from Approvals, Past decisions." : "");
+}
+function sendFailed(action, params, e) {
+  if (!e || !e.ghlSend || !PUT_BACK_TYPES.has(action.type)) return e;
+  const back = putBackOk(action, params);
+  if (!back && e.ghlSend !== "unsure" && e.ghlSend !== "refused") return e;
+  if (e.ghlSend === "held") return checkLater(e.message);
+  if (e.ghlSend === "busy") return checkLater("GoHighLevel is too busy to take this just now, so nothing was sent. Try approving again in a minute.");
+  return Object.assign(new Error(sendFailWords(e, back)), { putBack: back ? action.id : null, sendState: e.ghlSend, detail: String(e.message || "").slice(0, 300) });
+}
+var putBackButtons = (id) => [[{ text: "\u21A9\uFE0F I've looked: put it back", callback_data: "pb:" + id }]];
+// The owner has looked in Conversations and wants the card back. This only makes it wait again: nothing is sent until they
+// approve it, with every check made again, and nothing sends it by itself (not on autopilot, not in the hourly run).
+async function putBackAction(env, id) {
+  const blip = () => Object.assign(new Error("Couldn't put that back just now, so nothing changed. Try again in a minute."), { putBack: id });
+  const [a] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,title,status,params,result&limit=1").catch(() => { throw blip(); });
+  if (!a) throw new Error("I can't find that card.");
+  if (a.status === "pending") throw new Error("This card is already back in Approvals, waiting for you.");
+  if (a.status !== "failed" || !a.result || a.result.put_back !== true || !putBackOk(a)) throw new Error("This card can't be put back.");
+  const rows = await update(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&status=eq.failed", { status: "pending", decided_at: null, auto: false, result: { held: "you put this back after looking in Conversations. Nothing has been sent again. Approve it when you're ready.", put_back_at: now() } }).catch(() => { throw blip(); });
+  if (!rows.length) throw new Error("This card is already back in Approvals, waiting for you.");
+  await audit(env, { actor: "Owner", action: "put_back", target_type: a.type, target_id: id, summary: a.title + ": put back to waiting after a send GoHighLevel didn't take or confirm" });
+  return rows[0];
+}
 async function approveAction(env, id, editedParams) {
   const claimed = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, { status: "running", decided_at: now() });
   if (!claimed.length) throw new Error("This action isn't pending any more.");
@@ -796,11 +831,14 @@ async function approveAction(env, id, editedParams) {
     if (!action.auto) await apRecord(env, action, edits.length ? "edited" : "approved").catch(() => {});
     await audit(env, { actor: action.auto ? "autopilot" : "Ty", action: "approved", target_type: action.type, target_id: id, summary: `${action.title}${edits.length ? " (edited first)" : ""}`, details: edits.length ? { edits } : null });
     return row;
-  } catch (e) {
+  } catch (e0) {
+    const e = sendFailed(action, params, e0), sendState = e !== e0 && e.sendState;
     if (e.retryable) await update(env, "team_actions", `id=eq.${id}`, { status: "pending", decided_at: null, params, result: { held: String(e.message).slice(0, 500), approved: action.type === "campaign_enrol", approved_at: now() } });
-    else await update(env, "team_actions", `id=eq.${id}`, { status: "failed", params, result: { error: String(e.message).slice(0, 500) } });
+    else await update(env, "team_actions", `id=eq.${id}`, { status: "failed", params, result: { error: String(e.message).slice(0, 500), ...(sendState ? { put_back: !!e.putBack, send: sendState, detail: e.detail } : {}) } });
     await audit(env, { actor: "safety check", action: e.retryable ? "held" : "refused", target_type: action.type, target_id: id, summary: `${action.title}: ${String(e.message).slice(0, 300)}` });
     e.waiting = !!e.retryable && action.type !== "campaign_enrol"; // v481 (R46) the card is still there for the owner to approve again
+    // v482 a message that was going by itself (Auto-send, autopilot) has nobody watching: tell the owner, once
+    if (e.putBack && sendState && action.auto) await notify(env, "\u26A0\uFE0F <b>" + esc2(action.title) + "</b>\nThis was going by itself. " + esc2(e.message) + (params?.message || params?.body ? "\n\n<i>" + esc2(String(params.message || params.body).slice(0, 500)) + "</i>" : ""), { buttons: putBackButtons(id), urgent: true }).catch(() => {});
     throw e;
   }
 }

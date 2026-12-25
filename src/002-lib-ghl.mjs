@@ -48,7 +48,7 @@ async function req(env, method, path, body, version = "2021-07-28") {
   body = tyStrip(body);
   if (path === "/conversations/messages" && body && typeof body === "object" && typeof instGet === "function") { const i128 = await instGet(env).catch(() => null);
     // v299 (R23d) a client copy whose profile can't be read right now never sends Studio's names: hold the message
-    if ((!i128 || i128.unread) && !(typeof sfStudioHost === "function" && sfStudioHost(env)) && ["subject", "html", "message"].some((k) => typeof body[k] === "string" && /Studio Flow|Studio AI|\bTy\b/.test(body[k]))) throw new Error("Not sent: Command couldn't read this business's profile just now, so the message could have gone out with the wrong business name. Try again in a minute.");
+    if ((!i128 || i128.unread) && !(typeof sfStudioHost === "function" && sfStudioHost(env)) && ["subject", "html", "message"].some((k) => typeof body[k] === "string" && /Studio Flow|Studio AI|\bTy\b/.test(body[k]))) throw Object.assign(new Error("Not sent: Command couldn't read this business's profile just now, so the message could have gone out with the wrong business name. Try again in a minute."), { ghlSend: "held" });
     if (i128 && i128.custom) { body = { ...body }; for (const k of ["subject", "html", "message"]) if (typeof body[k] === "string") body[k] = instRewriteOut(body[k], i128); } }
   const where = path.split("?")[0];
   const read = method === "GET" || (method === "POST" && /^\/contacts\/search(\/|$)/.test(where));
@@ -75,15 +75,25 @@ async function req(env, method, path, body, version = "2021-07-28") {
     const flaky = !!err || (!!res && res.status >= 500);
     const again = !troubled() && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
     if (again) { await ghlWait(ghlRetryDelay(res, attempt)); continue; }
-    if (err) { if (read || attempt > 1) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS; throw err; }
+    if (err) { if (read || attempt > 1) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS; throw ghlSendTag(err, method, where, 0); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (busy || flaky) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS;
-      throw new Error(`GHL ${method} ${where} ${res.status}: ${JSON.stringify(data).slice(0, 300)}`);
+      throw ghlSendTag(new Error(`GHL ${method} ${where} ${res.status}: ${JSON.stringify(data).slice(0, 300)}`), method, where, res.status, data);
     }
     if (attempt > 1) delete GHL_TROUBLE[key];
     return data;
   }
+}
+// v482 (SHOULD 105) what a failed message send means, so the owner is told in plain words: "refused" GoHighLevel answered no
+// (nothing went), "busy" it turned every try away (429, nothing went), anything else (a 5xx, a timeout, no answer) is
+// "unsure": it may have gone. "held" is Command's own check above, before anything was asked of GoHighLevel.
+var GHL_REFUSED = new Set([400, 401, 402, 403, 404, 410, 422]);
+function ghlSendTag(err, method, where, status, data) {
+  if (method !== "POST" || where !== "/conversations/messages") return err;
+  const e = err && typeof err === "object" ? err : new Error(String(err));
+  try { e.ghlSend = status === 429 ? "busy" : GHL_REFUSED.has(status) ? "refused" : "unsure"; e.ghlStatus = status; e.ghlSaid = data && typeof data.message === "string" ? data.message : ""; } catch { return Object.assign(new Error(String((err && err.message) || err)), { ghlSend: "unsure" }); }
+  return e;
 }
 var enabled = (env) => Boolean(env.GHL_TOKEN && env.GHL_LOCATION_ID);
 // v481 (R46) a check before an approved message goes that GoHighLevel couldn't answer: nothing was sent, so approveAction
