@@ -1631,8 +1631,9 @@ function inboxParse(raw, channel) {
 // v481 (R46) an Auto-send message whose last check GoHighLevel couldn't answer is still waiting: ask the owner, so it isn't
 // left unseen in Approvals. From here it is theirs to approve, like any other card.
 async function inboxAutoHeld(env, row, e, settings) {
-  await update(env, 'team_actions', 'id=eq.' + row.id + '&status=eq.pending', { auto: false }).catch(() => {});
-  await inboxRemember(env, row, await askTy(env, { ...row, reason: 'This was on Auto-send but has not gone. ' + String((e && e.message) || '').slice(0, 220) + (row.reason ? '\n' + row.reason : '') }, { settings }).catch(() => null));
+  const un = e && e.unsaved; // v484 (SHOULD 107) the database couldn't take it: off its autopilot timer too, now the owner is asked
+  await update(env, 'team_actions', 'id=eq.' + row.id + '&status=eq.pending', { auto: false, ...(un && row.result && row.result.auto_at ? { result: { ...row.result, auto_at: null } } : {}) }).catch(() => {});
+  await inboxRemember(env, row, await askTy(env, { ...row, reason: 'This was on Auto-send but has not gone. ' + (un ? "Command couldn't save it just now, so nothing was sent. Approve it below to send it." : String((e && e.message) || '')).slice(0, 220) + (row.reason ? '\n' + row.reason : '') }, { settings, again: un }).catch(() => null));
 }
 async function inboxRemember(env, row, sent) {
   if (!row || !sent?.message_id) return;

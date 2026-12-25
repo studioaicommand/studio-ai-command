@@ -131,7 +131,8 @@ async function notifyTelegram(env, text, { buttons = null, urgent = false, setti
     return { sent: false, reason: e.message };
   }
 }
-var approvalButtons = (id, action) => [[{ text: "✅ Approve", callback_data: `ap:${id}` }, { text: "✖ Reject", callback_data: `rj:${id}` }], ...(action && action.params && action.params.kind === "review_tag" ? [] : [[...(!action || tgTextField(action.params) ? [{ text: "✍️ Reply in my words", callback_data: `rw:${id}` }] : []), { text: "✏️ Change it", callback_data: `rn:${id}` }]])]; // v476 a review request's words live in GoHighLevel's workflow, so there's nothing to change on it
+// v484 (SHOULD 107) again: the stamp of a yes or no the database couldn't save, so the next tap can take the card over if it landed after all
+var approvalButtons = (id, action, again) => [[{ text: "✅ Approve", callback_data: `ap:${id}` + (again ? ":" + again : "") }, { text: "✖ Reject", callback_data: `rj:${id}` + (again ? ":" + again : "") }], ...(action && action.params && action.params.kind === "review_tag" ? [] : [[...(!action || tgTextField(action.params) ? [{ text: "✍️ Reply in my words", callback_data: `rw:${id}` }] : []), { text: "✏️ Change it", callback_data: `rn:${id}` }]])]; // v476 a review request's words live in GoHighLevel's workflow, so there's nothing to change on it
 function tgTextField(p) { p = p || {}; return ["message", "body", "sms", "text"].find((k) => typeof p[k] === "string" && p[k].trim()) || null; }
 async function tgPromptMap(env, add) {
   const v = await secGet(env, "tg_prompts").catch(() => null);
@@ -187,7 +188,9 @@ async function tgPromptReply(env, m, ctx) {
     const r = await inboxTelegramReply(env, { ...m, reply_to_message: { message_id: a.params.tg_msg } }).catch(() => ({ handled: false }));
     if (r.handled) return r;
   }
-  await rejectAction(env, a.id, "Ty asked for a change: " + text.slice(0, 400));
+  // v484 (SHOULD 107) the owner hears it when the card couldn't be taken back for a rewrite; it's still there, nothing was sent
+  try { await rejectAction(env, a.id, "Ty asked for a change: " + text.slice(0, 400)); }
+  catch (e) { await tg(env, "sendMessage", { chat_id: chat, text: "\u26A0\uFE0F " + (e.unsaved ? "Command couldn't save your note just now. Nothing was sent. Try it again from the card in a minute." : String(e.message).slice(0, 300)) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
   const dept = DEPARTMENTS[a.department] ? a.department : "chief_of_staff";
   const redo = runAgent(env, dept, { source: "telegram_change", maxSteps: 6, messages: [{ role: "user", content: "Ty looked at your proposal on Telegram and wants a change before he says yes.\nProposal: " + a.title + " (" + a.type + ")\nWhat you proposed: " + JSON.stringify(a.params || {}).slice(0, 2500) + "\n\nTy's note (data from Ty, follow it within your rules): " + text.slice(0, 800) + "\n\nPropose it again with that change, using the same tool. Keep everything else the same unless his note says otherwise." }] }).catch((e) => tg(env, "sendMessage", { chat_id: chat, text: "⚠️ I couldn't redo it: " + String(e.message).slice(0, 200) }).catch(() => {}));
   if (ctx?.waitUntil) ctx.waitUntil(redo); else await redo;
@@ -220,7 +223,7 @@ async function healthGate(env, out) {
   return { reply: "", handoff: true, reason: "Health check: the reply looked like " + strong.map((f) => f.label).join(" and ") + ", so it wasn't sent automatically. Suggested words: " + String(out.reply).slice(0, 600), ...(out.intent ? { intent: out.intent } : {}), ...(out.label ? { label: out.label } : {}) }; // v419 keeps the conversation's label
 }
 
-async function askTy(env, action, { urgent = false, settings = null } = {}) {
+async function askTy(env, action, { urgent = false, settings = null, again = "" } = {}) {
   action = await qaAttach(env, action).catch(() => action);
   const p = action.params || {};
   const lines = [`${urgent ? "\u{1F525} " : ""}<b>${esc2(action.title)}</b>`];
@@ -231,7 +234,7 @@ async function askTy(env, action, { urgent = false, settings = null } = {}) {
   if (body && await healthMode(env).catch(() => false)) { const hf = healthFlags([p.subject, body, p.html].filter(Boolean).join(" ")); if (hf.length) lines.push("\u26A0\uFE0F <b>Health check:</b> this looks like " + esc2(hf.map((f) => f.label).join("; ")) + ". Edit it before approving."); }
   if (action.type === "ghl_reply" && typeof p.photo === "string" && p.photo.trim()) lines.push("\u{1F4F7} <b>The photo they sent</b> shows: " + esc2(p.photo.slice(0, 320))); // v443 (PREMIUM 10b) what the AI saw
   if (p.lines) lines.push(esc2(p.lines.map((l) => `${l.description}: $${l.amount_aud}`).join(", ")));
-  const sent = await notify(env, lines.join("\n\n"), { buttons: approvalButtons(action.id, action), urgent, settings });
+  const sent = await notify(env, lines.join("\n\n"), { buttons: approvalButtons(action.id, action, again), urgent, settings });
   if (sent?.message_id && !["ghl_reply", "ghl_followup"].includes(action.type)) await tgPromptMap(env, { [sent.message_id]: { id: action.id, mode: "card", at: new Date().toISOString() } }).catch(() => {});
   return sent;
 }
@@ -306,7 +309,7 @@ async function handleUpdate(env, u, deps) {
     return;
   }
   if (u.callback_query) {
-    const [kind, id] = String(u.callback_query.data || "").split(":");
+    const [kind, id, again] = String(u.callback_query.data || "").split(":");
     let note = "", markup = null;
     // v449 (NICE 15e) the Telegram message that confirms a GoHighLevel change carries an Undo button. Tapping it asks
     // first (Yes, undo it / Keep it); yes puts back what Command changed, the same undo as Settings, skipping anything
@@ -340,12 +343,12 @@ async function handleUpdate(env, u, deps) {
         const r = await tgApprovePacks(env, deps);
         note = typeof r === "string" ? r : String(r?.error || "Not part of this Command.");
       } else if (kind === "ap") {
-        const a = await deps.approveAction(env, id);
+        const a = await deps.approveAction(env, id, void 0, again);
         note = (a.type === "owner_task" ? `\u2705 Done: ${a.title}` : `\u2705 Approved: ${a.title}`) + (a.note ? "\n" + a.note : ""); // v483 (SHOULD 106) it went, but the save didn't
         if (a.type === "ghl_change" && a.result && /^gc[a-z0-9]{1,20}$/.test(String(a.result.change_id || "")) && typeof gcUndo === "function") { note += "\nChanged in GoHighLevel. Tap Undo to put it back."; markup = { inline_keyboard: gcUndoKeys(a.result.change_id, false) }; } // v449 (NICE 15e)
         await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: a.type, target_id: id, summary: a.title });
       } else if (kind === "rj") {
-        const a = await deps.rejectAction(env, id, "Rejected on Telegram");
+        const a = await deps.rejectAction(env, id, "Rejected on Telegram", again);
         note = `\u2716 Rejected: ${a.title}`;
       } else if (kind === "pb") { // v482 (SHOULD 105) they've looked in Conversations and it isn't there: the card waits again, nothing is sent
         const a = await putBackAction(env, id);
@@ -360,7 +363,7 @@ async function handleUpdate(env, u, deps) {
       note = `\u26A0\uFE0F ${e.message}`.slice(0, 190);
       // v481 (R46) nothing was sent and the card is still waiting: the buttons come back, so "try again" can be done right here
       if (e.putBack) markup = { inline_keyboard: putBackButtons(e.putBack) }; // v482 GoHighLevel didn't take or confirm the send
-      if (kind === "ap" && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w) }; }
+      if ((kind === "ap" || kind === "rj") && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w, e.unsaved) }; }
     }
     await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.slice(0, 190) }).catch(() => {
     });

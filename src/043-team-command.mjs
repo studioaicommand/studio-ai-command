@@ -520,7 +520,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     const intent = { ids: pick.map((r) => r.id).sort() };
     if (!await codeOk(env, "clear_approvals", intent, args.confirm_code)) return { ok: true, needs_confirmation: true, matched: pick.length, confirm_code: await changeCode(env, "clear_approvals", intent), read_back: `Reject ${pick.length} waiting item(s): ` + pick.slice(0, 12).map((r) => r.title).join("; ") + (pick.length > 12 ? `; and ${pick.length - 12} more` : ""), say: "Read the count and a few titles to Ty. Only after a clear yes, call clear_approvals again with the same filters and this confirm_code." };
     let done = 0;
-    for (const r of pick) { try { await rejectAction(env, r.id, args.reason || "Cleared in bulk by Ty"); done++; } catch {} }
+    for (const r of pick) { try { await rejectAction(env, r.id, args.reason || "Cleared in bulk by Ty"); done++; } catch (e) { if (e && e.unsaved) break; } } // v484 the database isn't taking anything: the rest stay waiting
     return { ok: true, done: `Rejected ${done} of ${pick.length}.` };
   }
   if (name === "decide_approval") {

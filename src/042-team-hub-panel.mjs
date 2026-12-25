@@ -245,7 +245,7 @@ var HUB_PANEL = `
     });
     const d = await r.json().catch(() => ({ ok: false, error: "Unexpected response (HTTP " + r.status + ")." }));
     if (k !== key()) throw new Error("Command centre was locked.");
-    if (!r.ok || d.ok === false) throw new Error(d.error || "Request failed.");
+    if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || "Request failed."), { data: d });
     return d;
   }
 
@@ -736,13 +736,14 @@ var HUB_PANEL = `
         item.querySelectorAll("[data-k]").forEach((f) => (params[f.dataset.k] = f.value));
         item.querySelectorAll("button").forEach((x) => (x.disabled = true));
         try {
-          const r = await api("/actions/" + item.dataset.id + "/" + b.dataset.do, { method: "POST", body: b.dataset.do === "approve" ? { params } : {}, long: true });
+          const r = await api("/actions/" + item.dataset.id + "/" + b.dataset.do, { method: "POST", body: { ...(b.dataset.do === "approve" ? { params } : {}), ...(item._again ? { again: item._again } : {}) }, long: true });
           toast(r && r.note ? r.note : b.dataset.do === "approve" ? "Done \u2713" : "Rejected");
           item.remove();
           if (!list.querySelector(".st-act")) renderApprovals();
           loadSummary();
         } catch (e) {
           toast(e.message);
+          item._again = (e.data && e.data.again) || item._again; // v484 (SHOULD 107) a yes or no that couldn't be saved
           item.querySelectorAll("button").forEach((x) => (x.disabled = false));
         }
       }));

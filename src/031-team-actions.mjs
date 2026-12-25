@@ -840,11 +840,46 @@ function endingLost(a) {
   if (!a || a.status !== "running" || !at || Date.now() - at < ENDING_LOST_MS) return null;
   return { ...a, status: "not saved", result: { error: "Command couldn't save how this ended. " + (PUT_BACK_TYPES.has(a.type) ? "It may have gone: look in Conversations before sending anything again." : "It may have been done: check before doing it again.") } };
 }
-async function approveAction(env, id, editedParams) {
-  const claim = now();
-  const claimed = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, { status: "running", decided_at: claim });
-  if (!claimed.length) throw new Error("This action isn't pending any more.");
-  const action = claimed[0];
+// v484 (SHOULD 107) The first save of a yes or a no: it takes the card for this decision alone, and nothing is sent before it's
+// known to have landed. A database blip is tried again, up to three times. A try that landed without answering is recognised by
+// its own time stamp (to the microsecond, the last three digits random, so no two decisions share one) and carried on with, so
+// the message goes once and the card isn't left stuck. If it still can't be saved, nothing is sent, the owner hears it in plain
+// words, and that decision is over for good. Its stamp goes back with the Approve and Reject buttons (e.unsaved): should the
+// save have landed after all, the card reads "running" with a stamp nothing is working on, and the next tap takes it over, once.
+// A stamp is given out only by a decision that ended without sending, so a card that is being sent can't be taken over this way.
+var stampKey = (us) => us.toString(36).padStart(10, "0");
+var stampTime = (us) => new Date(Math.floor(us / 1e3)).toISOString().replace("Z", String(us % 1e3).padStart(3, "0") + "Z");
+function stampOf(t) { const f = ((/\.(\d+)/.exec(String(t || "")) || [])[1] || "").padEnd(6, "0"); return Date.parse(String(t || "").replace(/\.\d+/, "")) * 1e3 + +f.slice(0, 6); }
+async function claimCard(env, id, patch, again) {
+  const t0 = Date.now(), us = t0 * 1e3 + Math.floor(Math.random() * 1e3), at = stampTime(us), no = patch.status === "rejected";
+  const card = "id=eq." + enc(id), mine = { ...patch, decided_at: at }, gone = () => new Error("This action isn't pending any more.");
+  const unsaved = (stamps) => Object.assign(new Error(no ? "Command couldn't save your no just now. Nothing was sent. Try again in a minute." : "Command couldn't save your yes just now, so nothing was sent. Try again in a minute."), { unsaved: stamps, waiting: true });
+  let from = "status=eq.pending", lost = "";
+  if (/^([0-9a-z]{10}){1,2}$/.test(String(again || ""))) {
+    let row;
+    try { [row] = await select(env, "team_actions", card + "&limit=1"); } catch { throw unsaved(again); } // nothing new was tried, so the same stamps still hold
+    const key = row && row.decided_at ? stampKey(stampOf(row.decided_at)) : "", known = !!key && String(again).match(/.{10}/g).includes(key);
+    if (known && no && row.status === "rejected") return { row, at }; // the no they're giving again did land
+    if (known && row.status === "running") { lost = key; from = "status=eq.running&decided_at=eq." + stampTime(parseInt(key, 36)); mine.auto = false; }
+  }
+  for (let n = 1; ; n++) {
+    let row;
+    try {
+      [row] = await update(env, "team_actions", card + "&" + from, mine);
+      if (!row && n > 1) [row] = await select(env, "team_actions", `${card}&status=eq.${patch.status}&decided_at=eq.${at}&limit=1`); // an earlier try landed and its answer was lost
+    } catch (err) {
+      console.error("decision not saved (try " + n + "):", id, String((err && err.message) || err).slice(0, 150));
+      const refused = /^Supabase \S+ \S+ 4(?!08|29)\d\d:/.test(String(err && err.message)); // asking again won't change its mind
+      if (refused || n >= 3 || Date.now() - t0 > 2e4) throw unsaved(lost + stampKey(us));
+      await dbWait(n === 1 ? 300 : 900);
+      continue;
+    }
+    if (!row) throw gone();
+    return { row, at };
+  }
+}
+async function approveAction(env, id, editedParams, again) {
+  const { row: action, at: claim } = await claimCard(env, id, { status: "running" }, again);
   const params = action.params?.source === "demo_followup" ? action.params : editedParams && typeof editedParams === "object" ? { ...action.params, ...editedParams } : action.params;
   const edits = editedParams && typeof editedParams === "object" ? editSummary(action.params, editedParams) : [];
   if (edits.length) {
@@ -855,6 +890,8 @@ async function approveAction(env, id, editedParams) {
   try {
     result = await execute(env, action.type, params);
   } catch (e0) {
+    // v484 approving Claude's suggestion couldn't save the yes on the card it points to: nothing was sent, so the suggestion waits too
+    if (e0 && e0.unsaved) e0 = checkLater(e0.message);
     let e = sendFailed(action, params, e0);
     const sendState = e !== e0 && e.sendState;
     const saved = e.retryable ? await saveEnding(env, action, claim, { status: "pending", decided_at: null, params, result: { held: String(e.message).slice(0, 500), approved: action.type === "campaign_enrol", approved_at: now() } })
@@ -882,14 +919,8 @@ async function approveAction(env, id, editedParams) {
   } catch (e) { console.error("after an approved card:", id, String((e && e.message) || e).slice(0, 150)); }
   return row;
 }
-async function rejectAction(env, id, note) {
-  const rows = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, {
-    status: "rejected",
-    decided_at: now(),
-    result: note ? { owner_note: String(note).slice(0, 500) } : null
-  });
-  if (!rows.length) throw new Error("This action isn't pending any more.");
-  const a = rows[0];
+async function rejectAction(env, id, note, again) {
+  const { row: a } = await claimCard(env, id, { status: "rejected", result: note ? { owner_note: String(note).slice(0, 500) } : null }, again);
   await apRecord(env, a, "rejected").catch(() => {});
   if (EX_SCOPE[a.type]) await exSave(env, { kind: "rejected", type: a.type, dept: a.department, title: a.title, text: brainDraftText(a), note: note && !/^Rejected (on Telegram|in Command)$/i.test(String(note).trim()) ? String(note).replace(/^Ty asked for a change:\s*/i, "") : "" }).catch(() => {});
   await audit(env, { actor: "Ty", action: "rejected", target_type: a.type, target_id: id, summary: `${a.title}${note ? `: ${String(note).slice(0, 200)}` : ""}` });

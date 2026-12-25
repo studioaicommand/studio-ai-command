@@ -242,16 +242,17 @@ async function route2(request, env, url, ctx) {
         results.push({ id: r.id, ok: true });
       } catch (e) {
         results.push({ id: r.id, ok: false, error: e.message });
+        if (e.unsaved) break; // v484 the database isn't taking anything: the rest stay waiting
       }
     }
     return json({ ok: true, approved: results.filter((x) => x.ok).length, results });
   }
   if (seg[0] === "actions" && seg[1] && seg[2] === "approve" && m === "POST") {
     try {
-      const done = await approveAction(env, seg[1], body.params);
+      const done = await approveAction(env, seg[1], body.params, body.again);
       return json({ ok: true, action: done, ...(done?.note ? { note: done.note } : {}) }); // v483 (SHOULD 106) it went, but the save didn't
     } catch (e) {
-      return json({ ok: false, error: e.message, ...(e.putBack ? { put_back: e.putBack } : {}) }, 400);
+      return json({ ok: false, error: e.message, ...(e.putBack ? { put_back: e.putBack } : {}), ...(e.unsaved ? { again: e.unsaved } : {}) }, 400); // v484 (SHOULD 107) the yes couldn't be saved: the next tap sends "again" back
     }
   }
   // v482 (SHOULD 105) after a send GoHighLevel didn't take or confirm, the owner has looked and puts the card back to waiting
@@ -264,13 +265,13 @@ async function route2(request, env, url, ctx) {
   }
   if (seg[0] === "actions" && seg[1] && seg[2] === "reject" && m === "POST") {
     try {
-      const action = await rejectAction(env, seg[1], body.note);
+      const action = await rejectAction(env, seg[1], body.note, body.again);
       const who192 = typeof instGet === "function" ? await instGet(env).catch(() => null) : null; const ownr192 = who192 && who192.custom ? (who192.owner_first || who192.owner_name || "The owner") : "Ty";
       if (body.note) await insert(env, "team_memory", [{ fact: `${ownr192} rejected "${action.title}" (${action.type}, from ${action.department}). Their reason: ${String(body.note).slice(0, 400)}`, category: "feedback", department: "owner" }]).catch(() => {
       });
       return json({ ok: true, action });
     } catch (e) {
-      return json({ ok: false, error: e.message }, 400);
+      return json({ ok: false, error: e.message, ...(e.unsaved ? { again: e.unsaved } : {}) }, 400);
     }
   }
   if (p === "/reports" && m === "GET") {

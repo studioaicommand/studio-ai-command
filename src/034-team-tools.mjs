@@ -2327,7 +2327,7 @@ async function heldApprovedTick(env, { force = false } = {}) {
   let sent = 0;
   for (const r of ready.slice(0, 12)) {
     try { await approveAction(env, r.id); sent++; }
-    catch (e) { if (/Daily enrolment limit|isn't ready|sending/i.test(e.message)) break; }
+    catch (e) { if (e.unsaved || /Daily enrolment limit|isn't ready|sending/i.test(e.message)) break; }
   }
   return { sent, waiting: ready.length - sent };
 }

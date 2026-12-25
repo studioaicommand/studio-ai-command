@@ -139,7 +139,7 @@ async function apDecisionList(env) {
 // Telegram "Approve all" on a decision list.
 async function apApproveList(env) {
   const l = (await secGet(env, "ap_list").catch(() => null)) || { ids: [] };
-  let ok = 0, held = 0, unsure = 0; // v482 (SHOULD 105) sends GoHighLevel didn't take or confirm
+  let ok = 0, held = 0, unsure = 0, unsaved = false; // v482 (SHOULD 105) sends GoHighLevel didn't take or confirm
   const client = (await apCfg(env).catch(() => ({}))).client;
   let rows = [];
   if (client && (l.ids || []).length) {
@@ -154,9 +154,9 @@ async function apApproveList(env) {
     if (!Array.isArray(rows)) rows = [];
   }
   const skip = new Set((rows || []).filter((a) => apNeverBulk(a) || (client && !apBulkOk(a))).map((a) => a.id));
-  for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch (e) { if (e && e.putBack) unsure++; else held++; } }
-  await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() });
-  return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "") + (unsure ? "\n⚠️ " + unsure + " GoHighLevel didn't take or confirm. Look in Conversations, then Approvals, Past decisions." : "");
+  for (const id of l.ids || []) { if (skip.has(id)) { held++; continue; } try { await approveAction(env, id); ok++; } catch (e) { if (e && e.unsaved) { unsaved = true; break; } if (e && e.putBack) unsure++; else held++; } }
+  await secPut(env, "ap_list", { ids: [], at: new Date().toISOString() }).catch(() => {}); // v484 what was approved stands; a card is only ever approved once
+  return "✅ Approved " + ok + (held ? " (" + held + " already done or held back by the safety checks)" : "") + (unsure ? "\n⚠️ " + unsure + " GoHighLevel didn't take or confirm. Look in Conversations, then Approvals, Past decisions." : "") + (unsaved ? "\n⚠️ Command couldn't save the rest just now, so nothing was sent for them. They're still in Approvals: try again in a minute." : "");
 }
 function apSummaryText(c) {
   const ks = Object.entries(c.kinds).sort((a, b) => (b[1].streak || 0) - (a[1].streak || 0));

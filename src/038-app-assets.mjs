@@ -943,6 +943,7 @@ ${STUDIO_APP_BUSINESS}
     }));
   };
   async function decide(item, id, what, body) {
+    if (item._again) body = { ...body, again: item._again }; // v484 (SHOULD 107) the last yes or no on this card couldn't be saved
     $$("button", item).forEach((x) => (x.disabled = true));
     try {
       const r = await team("/actions/" + id + "/" + what, { method: "POST", body, long: true });
@@ -952,6 +953,7 @@ ${STUDIO_APP_BUSINESS}
       bust("pending", "summary", "campaign", "prospects"); refreshBadges(true);
     } catch (e) {
       toast(e.message, "bad");
+      item._again = (e.data && e.data.again) || item._again;
       // v482 the card has been decided and isn't waiting any more, so Approve and Reject give way to what to do now
       const acts = e.data && e.data.put_back && $(".acts", item);
       if (acts) { acts.outerHTML = '<p class="xs" style="color:#fecdd3;margin-top:6px">' + esc(e.message) + "</p>" + PUTBACK(e.data.put_back); $$("[data-k]", item).forEach((x) => (x.disabled = true)); wirePutBack(item); bust("pending", "summary"); refreshBadges(true); return; }
