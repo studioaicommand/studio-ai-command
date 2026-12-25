@@ -17,6 +17,8 @@
 //   off (inboxReview). Auto-send tags straight away, as before. One card a person, ever: its id is made from the
 //   contact, so two webhooks at once can't make two. Approving re-reads the person first (opted out, already asked or
 //   already left a review: no tag; can't be read, or GoHighLevel down: the card stays waiting).
+// - v485 (SHOULD 108) on Auto-send, a question or link that couldn't go because GoHighLevel couldn't be asked, or the
+//   database couldn't save it, waits as a card and the owner is asked once on Telegram; nothing tries it again by itself.
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -229,7 +231,7 @@ async function reviewFirstAsk(env, contactId, settings) {
   if (!row) return { error: "could not save" };
   const s = await rfState(env).catch(() => null);
   if (s) { s.people[cid] = { asked: new Date().toISOString(), card: row.id }; await rfSave(env, s).catch(() => {}); }
-  if (cfg.reviews === "auto") { await update(env, "team_actions", "id=eq." + row.id, { auto: true }).catch(() => {}); await approveAction(env, row.id); return { sent: true, review: true, ask_first: true }; }
+  if (cfg.reviews === "auto") return { ...(await inboxAutoReview(env, row, settings)), ask_first: true }; // v485 (SHOULD 108) held by a blip: the owner is asked, once
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true, review: true, ask_first: true };
 }
@@ -263,7 +265,7 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
   const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Review link to " + name).slice(0, 200), reason, params: { kind: "review_link", answered: !!answered, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, ...(msgId ? { message_id: msgId } : {}), ...(answered ? { inbound: String(text || "").slice(0, 1000) } : {}) }, status: "pending" }]).catch(() => []);
   if (!row) return { error: "could not save" };
   s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
-  if (cfg.reviews === "auto") { await update(env, "team_actions", "id=eq." + row.id, { auto: true }).catch(() => {}); try { await approveAction(env, row.id); } catch (e) { return { error: String(e.message || e).slice(0, 160) }; } return { sent: true }; }
+  if (cfg.reviews === "auto") return inboxAutoReview(env, row, settings); // v485 (SHOULD 108) held by a blip: the owner has the card, so it counts as made, like Approve first
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true };
 }

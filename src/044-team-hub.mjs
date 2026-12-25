@@ -1635,6 +1635,18 @@ async function inboxAutoHeld(env, row, e, settings) {
   await update(env, 'team_actions', 'id=eq.' + row.id + '&status=eq.pending', { auto: false, ...(un && row.result && row.result.auto_at ? { result: { ...row.result, auto_at: null } } : {}) }).catch(() => {});
   await inboxRemember(env, row, await askTy(env, { ...row, reason: 'This was on Auto-send but has not gone. ' + (un ? "Command couldn't save it just now, so nothing was sent. Approve it below to send it." : String((e && e.message) || '')).slice(0, 220) + (row.reason ? '\n' + row.reason : '') }, { settings, again: un }).catch(() => null));
 }
+// v485 (SHOULD 108) a review message on Auto-send (the request, "how did we go, 1 to 5?", the review link) goes by itself.
+// If GoHighLevel couldn't be asked, or the database couldn't save it, nothing went and the card is still waiting: the
+// owner is asked once, like any other Auto-send message. It is never tried again by itself.
+async function inboxAutoReview(env, row, settings) {
+  await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {});
+  try { await approveAction(env, row.id); return { sent: true, review: true }; } catch (e) {
+    console.error('review message:', String((e && e.message) || e).slice(0, 150));
+    if (!e || !e.waiting) return { error: String((e && e.message) || e).slice(0, 200) };
+    await inboxAutoHeld(env, row, e, settings);
+    return { queued: true, review: true, held: true };
+  }
+}
 async function inboxRemember(env, row, sent) {
   if (!row || !sent?.message_id) return;
   await update(env, 'team_actions', 'id=eq.' + row.id, { params: { ...(row.params || {}), tg_msg: sent.message_id } }).catch(() => {});
@@ -2085,7 +2097,7 @@ async function inboxReview(env, contactId, settings) {
   if (!message.includes(cfg.review_link)) message += '\n\n' + cfg.review_link;
   const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_followup', title: ('Review request to ' + name).slice(0, 200), reason: 'Job or call marked done in GHL.', params: { kind: 'review', contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: 'pending' }]);
   if (!row) return { error: 'could not save' };
-  if (cfg.reviews === 'auto') { await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {}); await approveAction(env, row.id); return { sent: true, review: true }; }
+  if (cfg.reviews === 'auto') return inboxAutoReview(env, row, settings); // v485 (SHOULD 108)
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true, review: true };
 }
