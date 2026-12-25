@@ -141,12 +141,12 @@ X.inbox = true; await hourly(); fix(); const unread = to("ct31").length + cards(
 assert(!unread && kept === 1 && !to("ct31").length && !cards("ct31").length && !notes("ct31").length, "review requests switched off since: never asked, also when the settings can't be read (" + unread + ", " + kept + ")");
 
 // 6. Still down after 2 days: the owner is told once, and nothing goes later
-goTo(10); tg.length = 0; X.contact = true; await done("ct32"); await done("ct33"); await hourly(acad, env, 24 * H); const early = gaveUp().length;
+goTo(16); tg.length = 0; X.contact = true; await done("ct32"); /* v494 the 2 days end at 5pm there */ await done("ct33"); await hourly(acad, env, 24 * H); const early = gaveUp().length;
 X.contact = true; X.tgDown = true; await hourly(acad, env, 25 * H); X.tgDown = false; await hourly(); fix(); await hourly(); await done("ct40"); await hourly(acad, env, 24 * H);
 q = gaveUp();
 assert(!early && q.length === 1 && /2 review requests couldn't be made/.test(q[0].text) && /contacts\/detail\/ct32/.test(q[0].text) && /contacts\/detail\/ct33/.test(q[0].text) && /Nothing was sent/.test(q[0].text) && !/Supabase|GHL |\b50\d\b/.test(q[0].text), "after 2 days the owner is told once, with a link to each person, also when Telegram was down the first time (" + early + ", " + q.length + ": " + String(q[0]?.text || "").replace(/\s+/g, " ").slice(0, 260) + ")");
 assert(!to("ct32").length && !to("ct33").length && !notes("ct32").length && !notes("ct33").length && to("ct40").length === 1, "...and nothing goes to them once it's back; the next job is asked as usual");
-goTo(10); settings(WAYS["Auto-send, GoHighLevel's review workflow"][0]); tg.length = 0; X.tag = "down"; await done("ct34"); await hourly(acad, env, 24 * H); X.contact = true; await hourly(acad, env, 25 * H); fix();
+goTo(16); settings(WAYS["Auto-send, GoHighLevel's review workflow"][0]); tg.length = 0; X.tag = "down"; await done("ct34"); await hourly(acad, env, 24 * H); X.contact = true; await hourly(acad, env, 25 * H); fix();
 assert(gaveUp().length === 1 && /look in Conversations before you ask/.test(gaveUp()[0].text) && !/Nothing was sent/.test(gaveUp()[0].text), "a tag that may have been taken: the owner is told to look first");
 
 // 7. The database not answering at all: it can't be noted, so the owner hears straight away

@@ -2087,13 +2087,14 @@ async function inboxReviewAsk(env, contactId, settings, again) {
     if (cfg.reviews !== 'auto' && typeof reviewTagAsk === 'function' && await apIsClient(env)) return reviewTagAsk(env, { cid: String(contactId), settings, again, why: () => 'Job or visit marked done in GoHighLevel.' });
     if (again) { // the tag may have been taken the first time without GoHighLevel saying so
       let ct = null;
-      try { ct = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; }
-      if (!ct) return { error: "couldn't read the contact", retry: true, why: 'contact' };
+      let said = '';
+      try { ct = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; said = rvWhy(e); }
+      if (!ct) return { error: "couldn't read the contact", retry: true, why: 'contact', said };
       if (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT)) return { skipped: 'already asked for a review' };
     }
     try { await addTags(env, contactId, [REVIEW_TAG]); } catch (e) {
       console.error('review tag:', String((e && e.message) || e).slice(0, 150));
-      return ghlGone(e) ? { skipped: "that contact isn't in GoHighLevel any more" } : { error: "GoHighLevel didn't take the " + REVIEW_TAG + ' tag', retry: true, why: 'tag' };
+      return ghlGone(e) ? { skipped: "that contact isn't in GoHighLevel any more" } : { error: "GoHighLevel didn't take the " + REVIEW_TAG + ' tag', retry: true, why: 'tag', said: rvWhy(e) };
     }
     await audit(env, { actor: 'Command', action: 'review_asked', target_type: 'contact', target_id: contactId, summary: 'Tagged ' + REVIEW_TAG + ' so the GHL review workflow sends the branded ask' }).catch(() => {});
     return { tagged: REVIEW_TAG, note: 'The GHL review workflow sends the ask; Command watches for the review and chases once after 9 days.' };
@@ -2103,9 +2104,9 @@ async function inboxReviewAsk(env, contactId, settings, again) {
   const prior = await select(env, 'team_actions', 'type=eq.ghl_followup&params->>kind=eq.review&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id&limit=1').catch(() => null);
   if (!Array.isArray(prior)) return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)", retry: true, why: 'db' };
   if (prior.length) return (again && await reviewLost(env, { type: 'ghl_followup', id: await reviewCardId('review_ask', String(contactId)), settings })) || { skipped: 'already asked for a review' };
-  let contact = null;
-  try { contact = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; }
-  if (!contact) return { error: "couldn't read the contact", retry: true, why: 'contact' };
+  let contact = null, said = '';
+  try { contact = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; said = rvWhy(e); }
+  if (!contact) return { error: "couldn't read the contact", retry: true, why: 'contact', said };
   if (contact.dnd) return { skipped: 'do not disturb' };
   const channel = contact.phone && cfg.sms_live && cfg.sms !== 'off' ? 'sms' : contact.email ? 'email' : null;
   if (!channel) return { skipped: 'no phone or email' };

@@ -166,7 +166,7 @@ goTo(10); a = await waiting("ct16", SGHL); X.tag = "down"; x = await approve(a);
 assert(!no16 && tags("ct16") === 1 && !asked("ct16") && a.status === "skipped" && /didn't take the Google review request either: Command keeps trying for 2 days\.$/.test(s16) && s16.length <= 185, "a refused tag goes on in the hourly run, once (" + s16 + ")");
 goTo(10); a = await waiting("ct17", SGHL); X.tag = "late"; await approve(a); fix(); await hourly(); await hourly(acad, env, 24 * H);
 assert(tags("ct17") === 1 && !gaveUp().length, "a tag taken without saying so isn't put on again (" + tags("ct17") + ")");
-goTo(10); a = await waiting("ct18", SGHL); X.tag = "down"; await approve(a); for (let k = 0; k < 52; k++) await hourly(acad, env, H); const g = gaveUp(); fix(); await hourly(acad, env, 24 * H);
+goTo(10); a = await waiting("ct18", SGHL); X.tag = "down"; await approve(a); for (let k = 0; k < 56; k++) await hourly(acad, env, H); const g = gaveUp(); fix(); await hourly(acad, env, 24 * H);
 assert(g.length === 1 && /Cust18/.test(g[0].text) && /was due a Google review request/.test(g[0].text) && !/asked how it went/.test(g[0].text) && gaveUp().length === 1 && !tags("ct18"), "refused for 2 days: the owner is told once, and it doesn't say they were asked how it went (" + g.length + ")");
 goTo(10); a = await waiting("ct19", SGHL); X.tag = "down"; X.state = true; x = await approve(a); fix(); const kept19 = a.status; settings(ON); X.tag = "late"; settings(OFF); shift += 7e4; await approve(a); fix(); await hourly();
 assert(x.s === 400 && kept19 === "pending" && tags("ct19") === 1 && !asked("ct19"), "refused, and Command can't note it either: the card stays for another go (" + kept19 + ", " + tags("ct19") + ")");

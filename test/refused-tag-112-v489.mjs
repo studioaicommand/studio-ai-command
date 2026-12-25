@@ -3,6 +3,7 @@
 // hourly run tried until the question was 14 days old, then stopped, and nobody was told. Now it tries for 2 days, then the owner
 // gets one plain note with a link to each person, and nothing more is tried, also when Command's own record couldn't be saved.
 // Client Command (Test Academy, Sydney). Everything mocked in memory. Fails on v488.
+// v494 (SHOULD 116) the 2 days end at 5pm there, so the clock in 1 and 4 now reaches 5pm before it looks; every check is unchanged.
 import "./noon.mjs"; // 1pm in Sydney
 import crypto from "node:crypto";
 import { setPlan } from "./lib/plan.mjs";
@@ -89,7 +90,7 @@ const PLAIN = /Supabase|GHL |PATCH|POST|token|\{|\b[45]\d\d\b/;
 const text = (x) => String(x?.text || "").replace(/https?:\S+/g, "");
 
 // 1. Refused for days after an answer: 2 days of tries, one note, then nothing, whatever happens later
-goTo(10); await ask("ct1"); X.tag = 403; await answer("ct1", "5!"); const first = triesOf("ct1");
+goTo(15); await ask("ct1"); X.tag = 403; await answer("ct1", "5!"); const first = triesOf("ct1");
 await hours(24); X.tag = 403; const day1 = gaveUp().length, t1 = triesOf("ct1"); await hours(22); const day2 = gaveUp().length; await hours(4);
 let q = gaveUp(); const t2 = triesOf("ct1");
 assert(first === 1 && t1 > 5 && !day1 && !day2, "refused after \"5!\": tried again in working hours, and no note in the first 2 days (" + [t1, day1, day2].join(", ") + ")");
@@ -116,9 +117,9 @@ q = gaveUp();
 assert(!wait && q.length === 1 && /2 review requests couldn't be made/.test(q[0].text) && /detail\/ct5/.test(q[0].text) && /detail\/ct6/.test(q[0].text) && !tags("ct5") && !tags("ct6"), "no answer from two people: one note names both (" + wait + ", " + q.length + ")");
 
 // 4. Said once, also when Telegram is down, or when Command's record of it can't be saved
-goTo(10); tg.length = 0; await ask("ct7"); X.tag = 403; await answer("ct7", "5!"); await hours(24); X.tgDown = true; await hours(28); const t7 = triesOf("ct7"); X.tgDown = false; fix(); await hours(26);
+goTo(10); tg.length = 0; await ask("ct7"); X.tag = 403; await answer("ct7", "5!"); await hours(24); X.tgDown = true; await hours(32); const t7 = triesOf("ct7"); X.tgDown = false; fix(); await hours(26);
 assert(gaveUp().length === 1 && !tags("ct7") && triesOf("ct7") === t7, "Telegram down when it was due: told once later, and the tag isn't tried meanwhile (" + gaveUp().length + ", " + tags("ct7") + ")");
-goTo(10); tg.length = 0; await ask("ct8"); X.tag = 403; await answer("ct8", "5!"); await hours(6); shift += 42 * H; X.state = true; await hours(1); const said = gaveUp().length; await hours(2); fix(); X.told = true; await hours(1); const blind = tags("ct8"); fix(); await hours(26);
+goTo(16); tg.length = 0; await ask("ct8"); X.tag = 403; await answer("ct8", "5!"); await hours(6); shift += 42 * H; X.state = true; await hours(1); const said = gaveUp().length; await hours(18); fix(); X.told = true; await hours(1); const blind = tags("ct8"); fix(); await hours(26);
 assert(said === 1 && gaveUp().length === 1 && !blind && !tags("ct8"), "told, but Command's record couldn't be saved: not told twice, and never tagged after that (" + [said, gaveUp().length, tags("ct8")].join(", ") + ")");
 
 // 5. What changed meanwhile counts: opted out, already reviewed, deleted, switched off
