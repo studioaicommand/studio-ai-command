@@ -102,7 +102,7 @@ async function apTick(env) {
     if (!a.result || !a.result.auto_at || !apEligible(a)) continue;
     const lv = c.kinds[apKind(a)];
     if (!c.on || !lv || lv.level !== "auto") { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { result: { ...a.result, auto_at: null } }).catch(() => {}); continue; }
-    try { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { auto: true }); await approveAction(env, a.id); sent++; } catch {}
+    try { await update(env, "team_actions", "id=eq." + encodeURIComponent(a.id), { auto: true }); await approveAction(env, a.id); sent++; } catch (e) { if (e && e.waiting && a.params?.source !== "demo_followup") await inboxAutoHeld(env, a, e); } // v481 (R46) GoHighLevel couldn't be asked: the owner is, once (demo follow-ups have their own timer)
   }
   if (sent) out.autopilot_sent = sent;
   const slot = bn.date + "@" + bn.hour;

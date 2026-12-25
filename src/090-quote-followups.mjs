@@ -206,21 +206,21 @@ async function quoteScan(env, { force = false } = {}) {
 async function quoteStillWanted(env, p) {
   if (!p || p.kind !== "quote" || !p.contact_id) return;
   const sorry = "Couldn't check the quote in GoHighLevel just now, so nothing was sent. Try again in a minute.";
-  if (!QF_ID.test(String(p.opportunity_id || ""))) throw new Error(sorry);
+  if (!QF_ID.test(String(p.opportunity_id || ""))) throw new Error("There's no quote on this card, so nothing was sent.");
   let d;
-  try { d = await req(env, "GET", "/opportunities/" + encodeURIComponent(p.opportunity_id)); } catch { throw new Error(sorry); }
+  try { d = await req(env, "GET", "/opportunities/" + encodeURIComponent(p.opportunity_id)); } catch (err) { throw ghlGone(err) ? new Error("That quote isn't in GoHighLevel any more, so nothing was sent.") : checkLater(sorry); } // v481 (R46) the card stays waiting
   const o = d && (d.opportunity || d);
-  if (!o || String(o.id || "") !== String(p.opportunity_id)) throw new Error(sorry);
+  if (!o || String(o.id || "") !== String(p.opportunity_id)) throw checkLater(sorry);
   if (o.status && String(o.status).toLowerCase() !== "open") throw new Error("That quote is marked " + String(o.status).toLowerCase().slice(0, 20) + " now, so nothing was sent.");
   if ((o.pipelineStageId && p.stage_id && o.pipelineStageId !== p.stage_id) || (o.pipelineId && p.pipeline_id && o.pipelineId !== p.pipeline_id)) throw new Error("That quote has moved to another stage, so nothing was sent.");
   const since = Date.parse(p.quiet_since || 0) || 0;
   if (qfQuietSince(o) > since + 6e4) throw new Error("That quote has been updated since, so nothing was sent.");
   let booked; try { booked = await qfBooked(env, p.contact_id, since); } catch { booked = null; }
-  if (booked === null) throw new Error("Couldn't check your calendar just now, so nothing was sent. Try again in a minute.");
+  if (booked === null) throw checkLater("Couldn't check your calendar just now, so nothing was sent. Try again in a minute.");
   if (booked) throw new Error("They've booked since, so nothing was sent.");
   // v440 (9b1) not after they've answered: the owner replies to them instead
   let s;
-  try { s = await qfState(env); } catch { throw new Error(sorry); }
+  try { s = await qfState(env); } catch { throw checkLater(sorry); }
   const mem = s.opps[String(p.opportunity_id)];
   if (mem && mem.replied_since === p.quiet_since && (Date.parse(mem.replied_at || 0) || 0) >= (Date.parse(p.drafted_at || 0) || 0)) throw new Error("They've replied since, so nothing was sent. Their message is in your replies.");
 }
@@ -304,9 +304,9 @@ async function quoteWonOk(env, p) {
   if (!p || p.source !== "quote_reply") return;
   if (!QF_ID.test(String(p.opportunity_id || ""))) throw new Error("Couldn't find that deal, so nothing was changed.");
   let d;
-  try { d = await req(env, "GET", "/opportunities/" + encodeURIComponent(p.opportunity_id)); } catch { throw new Error("Couldn't check the deal in GoHighLevel just now, so nothing was changed. Try again in a minute."); }
+  try { d = await req(env, "GET", "/opportunities/" + encodeURIComponent(p.opportunity_id)); } catch (err) { throw ghlGone(err) ? new Error("That deal isn't in GoHighLevel any more, so nothing was changed.") : checkLater("Couldn't check the deal in GoHighLevel just now, so nothing was changed. Try again in a minute."); }
   const o = d && (d.opportunity || d);
-  if (!o || String(o.id || "") !== String(p.opportunity_id)) throw new Error("Couldn't check the deal in GoHighLevel just now, so nothing was changed. Try again in a minute.");
+  if (!o || String(o.id || "") !== String(p.opportunity_id)) throw checkLater("Couldn't check the deal in GoHighLevel just now, so nothing was changed. Try again in a minute.");
   if (o.status && String(o.status).toLowerCase() !== "open") throw new Error("That deal is already marked " + String(o.status).toLowerCase().slice(0, 20) + ", so nothing was changed.");
 }
 // v441 (PREMIUM 9b2) "Quotes won after follow-up" for the value report (Value, the report on the 1st and its email).

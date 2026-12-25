@@ -1325,7 +1325,10 @@ async function inboxHandle(env, body, hold = {}) {
   }
   if (mode === 'auto' && !voice94) {
     await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {});
-    try { await approveAction(env, row.id); return { sent: true }; } catch (e) { return { error: String(e.message).slice(0, 200) }; }
+    try { await approveAction(env, row.id); return { sent: true }; } catch (e) {
+      if (e.waiting) await inboxAutoHeld(env, row, e, settings); // v481 (R46)
+      return { error: String(e.message).slice(0, 200) };
+    }
   }
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true };
@@ -1625,6 +1628,12 @@ function inboxParse(raw, channel) {
   return { reply: o.handoff ? '' : reply, handoff: !!o.handoff || !reply, reason: String(o.reason || '').slice(0, 200), intent, ...(label ? { label } : {}), ...(facts && facts.length ? { facts: facts.slice(0, 8) } : {}) };
 }
 
+// v481 (R46) an Auto-send message whose last check GoHighLevel couldn't answer is still waiting: ask the owner, so it isn't
+// left unseen in Approvals. From here it is theirs to approve, like any other card.
+async function inboxAutoHeld(env, row, e, settings) {
+  await update(env, 'team_actions', 'id=eq.' + row.id + '&status=eq.pending', { auto: false }).catch(() => {});
+  await inboxRemember(env, row, await askTy(env, { ...row, reason: 'This was on Auto-send but has not gone. ' + String((e && e.message) || '').slice(0, 220) + (row.reason ? '\n' + row.reason : '') }, { settings }).catch(() => null));
+}
 async function inboxRemember(env, row, sent) {
   if (!row || !sent?.message_id) return;
   await update(env, 'team_actions', 'id=eq.' + row.id, { params: { ...(row.params || {}), tg_msg: sent.message_id } }).catch(() => {});
@@ -1639,7 +1648,8 @@ async function inboxTelegramReply(env, m) {
   const p = a.params || {}, name = p.contact_name || 'them', label = INBOX_CHANNELS[p.channel]?.label || 'chat', chat = m.chat.id;
   const exact = text.match(/^(send|exact(?:ly)?)\s*[:\-]\s*([\s\S]+)$/i);
   if (exact) {
-    await approveAction(env, a.id, { message: exact[2].trim().slice(0, 1600), handoff: false });
+    // v481 (R46) say why it didn't go; a failure here used to fall through, which could turn the waiting card down
+    try { await approveAction(env, a.id, { message: exact[2].trim().slice(0, 1600), handoff: false }); } catch (e) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u26A0\uFE0F ' + String(e.message).slice(0, 300) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
     await tg(env, 'sendMessage', { chat_id: chat, text: '\u2705 Sent to ' + name + ' on ' + label + ', word for word.' }).catch(() => {});
     return { handled: true, sent: true };
   }
@@ -1740,7 +1750,7 @@ async function inboxFollowups(env, now = new Date()) {
     const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_followup', title: ('Follow-up ' + (step + 1) + ' to ' + name + ' on ' + label).slice(0, 200), reason: ('No reply since ' + new Date(startAt).toLocaleDateString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short' }) + '. ' + (p.inbound ? 'They first wrote: "' + String(p.inbound).slice(0, 200) + '"' : '')).slice(0, 500), params: { kind: 'followup', step: step + 1, contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: 'pending' }]).catch(() => []);
     if (!row) continue;
     made++;
-    if (cfg.followup === 'auto') { await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {}); await approveAction(env, row.id).catch((e) => console.error('follow-up send:', String(e.message).slice(0, 150))); }
+    if (cfg.followup === 'auto') { await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {}); await approveAction(env, row.id).catch(async (e) => { console.error('follow-up send:', String(e.message).slice(0, 150)); if (e.waiting) await inboxAutoHeld(env, row, e, settings); }); }
     else await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   }
   return { made };

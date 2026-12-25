@@ -17,8 +17,8 @@ async function clStillWanted(env, p, ch, opts) {
   const who = fromClaude ? "Claude drafted this" : "this was drafted";
   if (!p?.contact_id) throw new Error("There's no contact on this card, so nothing was sent.");
   let ct = null;
-  try { ct = typeof getContact === "function" ? (await getContact(env, p.contact_id))?.contact : null; } catch { ct = null; }
-  if (!ct || typeof ct !== "object" || typeof wbCanContact !== "function") throw new Error("Not sent: couldn't read this contact in GoHighLevel to check they still want " + word + ". Try approving again in a minute.");
+  try { ct = typeof getContact === "function" ? (await getContact(env, p.contact_id))?.contact : null; } catch (err) { if (ghlGone(err)) throw new Error("Not sent: this contact isn't in GoHighLevel any more."); ct = null; }
+  if (!ct || typeof ct !== "object" || typeof wbCanContact !== "function") throw checkLater("Not sent: couldn't read this contact in GoHighLevel to check they still want " + word + ". Try approving again in a minute.");
   const key = CL_DND_KEYS[ch];
   const chanDnd = key && key !== "SMS" && key !== "Email" && String(ct.dndSettings?.[key]?.status || "").toLowerCase() === "active";
   if (chanDnd || !(ch === "email" || ch === "sms" ? wbCanContact(ct, ch) : wbCanContact({ ...ct, dndSettings: {} }, "sms"))) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb for " + (ch === "sms" ? "texts" : ch === "email" ? "email" : "these messages") + " since " + who + ". Nothing went to them.");
@@ -800,6 +800,7 @@ async function approveAction(env, id, editedParams) {
     if (e.retryable) await update(env, "team_actions", `id=eq.${id}`, { status: "pending", decided_at: null, params, result: { held: String(e.message).slice(0, 500), approved: action.type === "campaign_enrol", approved_at: now() } });
     else await update(env, "team_actions", `id=eq.${id}`, { status: "failed", params, result: { error: String(e.message).slice(0, 500) } });
     await audit(env, { actor: "safety check", action: e.retryable ? "held" : "refused", target_type: action.type, target_id: id, summary: `${action.title}: ${String(e.message).slice(0, 300)}` });
+    e.waiting = !!e.retryable && action.type !== "campaign_enrol"; // v481 (R46) the card is still there for the owner to approve again
     throw e;
   }
 }

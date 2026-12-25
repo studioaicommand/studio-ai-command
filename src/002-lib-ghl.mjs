@@ -86,6 +86,11 @@ async function req(env, method, path, body, version = "2021-07-28") {
   }
 }
 var enabled = (env) => Boolean(env.GHL_TOKEN && env.GHL_LOCATION_ID);
+// v481 (R46) a check before an approved message goes that GoHighLevel couldn't answer: nothing was sent, so approveAction
+// keeps the card waiting (retryable) and "try again" is true. Never used once a send has been tried: that might have gone.
+var checkLater = (msg) => Object.assign(new Error(msg), { retryable: true });
+// GoHighLevel answered, and the thing asked for isn't there any more: trying again would never help
+var ghlGone = (err) => { const m = String((err && err.message) || err || ""); return / (404|410): /.test(m) || / (400|422): .*not ?found/i.test(m); };
 var q = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== void 0 && v !== null && v !== "")).toString();
 async function upsertContact(env, { email, firstName, tags = [], source = "Instagram DM agent" }) {
   const data = await req(env, "POST", "/contacts/upsert", {

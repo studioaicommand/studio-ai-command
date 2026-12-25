@@ -226,7 +226,7 @@ async function spotStillOpen(env, p) {
     const tz = (await localNow(env).catch(() => ({}))).tz || (await localTz(env));
     free = await spotFree(env, p.calendar_id, st - 36e5, st + 36e5, tz);
     evs = ((await listEvents(env, st - 6e4, st + 6e4, p.calendar_id)) || {}).events || [];
-  } catch { throw new Error("Couldn't check the spot is still free on your calendar, so nothing was sent. Try again in a minute."); }
+  } catch { throw checkLater("Couldn't check the spot is still free on your calendar, so nothing was sent. Try again in a minute."); }
   if (!free.has(st)) throw new Error("That spot has been taken since, so nothing was sent.");
   if (evs.some((e) => spotLive(e) && spotStart(e) === st && String(e.contactId || "") === String(p.contact_id))) throw new Error("They're already booked into that time, so nothing was sent.");
 }

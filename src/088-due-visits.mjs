@@ -215,7 +215,7 @@ async function dueScan(env, { force = false } = {}) {
 async function dueStillWanted(env, p) {
   if (!p || p.kind !== "due" || !p.contact_id) return;
   let booked;
-  try { booked = await rbBookedSince(env, p.contact_id, Date.parse(p.last_visit_at || 0) || 0, Date.parse(p.drafted_at || 0) || 0); } catch { throw new Error("Couldn't check your calendar just now, so nothing was sent. Try again in a minute."); }
+  try { booked = await rbBookedSince(env, p.contact_id, Date.parse(p.last_visit_at || 0) || 0, Date.parse(p.drafted_at || 0) || 0); } catch { throw checkLater("Couldn't check your calendar just now, so nothing was sent. Try again in a minute."); }
   if (booked) throw new Error("They've booked since, so nothing was sent.");
 }
 // v433 (PREMIUM 7b2) "Came back when due" for the value report (Value, the report on the 1st and its email): how many

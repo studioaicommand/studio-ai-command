@@ -354,6 +354,8 @@ async function handleUpdate(env, u, deps) {
       }
     } catch (e) {
       note = `\u26A0\uFE0F ${e.message}`.slice(0, 190);
+      // v481 (R46) nothing was sent and the card is still waiting: the buttons come back, so "try again" can be done right here
+      if (kind === "ap" && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w) }; }
     }
     await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.slice(0, 190) }).catch(() => {
     });

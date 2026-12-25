@@ -184,15 +184,17 @@ async function invoiceScan(env, { force = false } = {}) {
   return out;
 }
 // Approving an invoice reminder: only while the invoice is still open and still owes the same amount.
+// v481 (R46) when GoHighLevel can't be asked the card stays waiting (it was marked failed and lost, though the owner
+// was told to try again); paid, closed, changed or deleted is still final.
 async function invoiceStillOwed(env, p) {
   if (!p || p.source !== "invoice_reminders") return;
   const sorry = "Couldn't check the invoice in GoHighLevel just now, so nothing was sent. Try again in a minute.";
-  if (!IR_ID.test(String(p.invoice_id || ""))) throw new Error(sorry);
+  if (!IR_ID.test(String(p.invoice_id || ""))) throw new Error("There's no invoice on this card, so nothing was sent.");
   let d;
-  try { d = await req(env, "GET", "/invoices/" + encodeURIComponent(p.invoice_id) + "?" + q({ altId: env.GHL_LOCATION_ID, altType: "location" }), null, "2021-07-28"); } catch { throw new Error(sorry); }
+  try { d = await req(env, "GET", "/invoices/" + encodeURIComponent(p.invoice_id) + "?" + q({ altId: env.GHL_LOCATION_ID, altType: "location" }), null, "2021-07-28"); } catch (err) { throw ghlGone(err) ? new Error("That invoice isn't in GoHighLevel any more, so nothing was sent.") : checkLater(sorry); }
   const raw = d && (d.invoice || d);
   const i = raw && typeof raw === "object" ? irMap(raw) : null;
-  if (!i || i.id !== String(p.invoice_id)) throw new Error(sorry);
+  if (!i || i.id !== String(p.invoice_id)) throw checkLater(sorry);
   if (IR_CLOSED.test(i.status) || !(i.due > 0)) throw new Error("That invoice has already been paid or closed, so nothing was sent.");
   if (Math.abs(i.due - (+p.amount_due || 0)) >= 0.01) throw new Error("The amount owing on that invoice has changed since (" + irMoney(i.due, i.currency) + " now), so nothing was sent.");
 }
