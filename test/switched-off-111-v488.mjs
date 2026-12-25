@@ -63,7 +63,7 @@ const M = "Settings › Autopilot", B = "Settings › Brand & features";
 // 1. Every card Command starts by itself, with its own switch
 const KINDS = [
   ["review", "Ava", "ghl_followup", { kind: "review" }, { reviews: "off" }, "Google review requests are"],
-  ["ask", "Ben", "ghl_followup", { kind: "review", ask_first: true }, { review_first: "off" }, "Ask how it went first is"],
+  ["ask", "Ben", "ghl_followup", { kind: "review", ask_first: true }, { review_first: "off", review_flow: "command" }, "Ask how it went first is"], // v492 no review link set, so no plain request can take its place (test/plain-review-114-v492.mjs has when one can)
   ["askr", "Cleo", "ghl_followup", { kind: "review", ask_first: true }, { reviews: "off" }, "Google review requests are"],
   ["tag", "Dev", "ghl_tags", { kind: "review_tag", add: ["ask-for-review"] }, { reviews: "off" }, "Google review requests are"],
   ["link", "Eve", "ghl_followup", { kind: "review_link", answered: true }, { reviews: "off" }, "Google review requests are"],

@@ -218,7 +218,7 @@ async function route2(request, env, url, ctx) {
   const ownerCard402 = (a) => typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a);
   if (p === "/actions" && m === "GET") {
     const status = url.searchParams.get("status") || "pending";
-    const q2 = status === "history" ? "status=in.(done,failed,rejected,running)&order=decided_at.desc&limit=50" : `status=eq.${enc3(status)}&order=created_at.asc&limit=100`;
+    const q2 = status === "history" ? "status=in.(done,failed,rejected,running,skipped)&order=decided_at.desc&limit=50" : `status=eq.${enc3(status)}&order=created_at.asc&limit=100`;
     let rows402 = await select(env, "team_actions", q2);
     if (status === "history" && Array.isArray(rows402)) rows402 = rows402.map((a) => a.status === "running" ? endingLost(a) : a).filter(Boolean); // v483 (SHOULD 106) a card whose ending never saved is still shown
     return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerCard402(a)) : rows402 });
@@ -250,7 +250,7 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "actions" && seg[1] && seg[2] === "approve" && m === "POST") {
     try {
       const done = await approveAction(env, seg[1], body.params, body.again);
-      return json({ ok: true, action: done, ...(done?.note ? { note: done.note } : {}) }); // v483 (SHOULD 106) it went, but the save didn't
+      return json({ ok: true, action: done, ...(done?.note ? { note: done.note } : {}), ...(done?.not_sent ? { not_sent: true } : {}) }); // v483 (SHOULD 106) it went, but the save didn't
     } catch (e) {
       return json({ ok: false, error: e.message, ...(e.putBack ? { put_back: e.putBack } : {}), ...(e.unsaved ? { again: e.unsaved } : {}) }, 400); // v484 (SHOULD 107) the yes couldn't be saved: the next tap sends "again" back
     }

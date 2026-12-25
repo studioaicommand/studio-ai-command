@@ -739,7 +739,7 @@ var HUB_PANEL = `
           const r = await api("/actions/" + item.dataset.id + "/" + b.dataset.do, { method: "POST", body: { ...(b.dataset.do === "approve" ? { params } : {}), ...(item._again ? { again: item._again } : {}) }, long: true });
           toast(r && r.note ? r.note : b.dataset.do === "approve" ? "Done \u2713" : "Rejected");
           item.remove();
-          if (!list.querySelector(".st-act")) renderApprovals();
+          if (!list.querySelector(".st-act") || (r && r.not_sent)) renderApprovals(); // v492 (SHOULD 114) show the card that took its place
           loadSummary();
         } catch (e) {
           toast(e.message);

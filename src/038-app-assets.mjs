@@ -951,6 +951,7 @@ ${STUDIO_APP_BUSINESS}
       item.style.transition = "opacity .3s,transform .3s"; item.style.opacity = "0"; item.style.transform = "translateX(20px)";
       setTimeout(() => { item.remove(); if (!$("#aList [data-id]")) render(); }, 300);
       bust("pending", "summary", "campaign", "prospects"); refreshBadges(true);
+      if (r && r.not_sent) setTimeout(render, 350); // v492 (SHOULD 114) show the card that took its place
     } catch (e) {
       toast(e.message, "bad");
       item._again = (e.data && e.data.again) || item._again;

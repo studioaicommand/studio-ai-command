@@ -29,6 +29,8 @@ async function clStillWanted(env, p, ch, opts) {
 // The switch is read fresh at the tap; if the database can't answer, nothing is sent either. What goes to someone who wrote
 // in or said yes is not held: replies, make-it-right messages, "that spot has gone" and the booking they asked for.
 // Kept under 185 characters, the most Telegram shows above the card.
+// v492 (SHOULD 114) one exception: with only "Ask how it went first" off, a waiting 1 to 5 question gives way to the plain
+// review request (reviewFirstInstead in 092), so the customer still gets their one ask. Returns { instead: what happened }.
 var SWITCH_NAMES = { reviews: "Google review requests are", review_first: "Ask how it went first is", spots: "Fill freed spots is", due: "Next-visit nudges are", rebook: "Rebook missed appointments is", quotes: "Quote follow-ups are", invoices: "Invoice reminders are", followup: "Follow-ups are" };
 function switchesFor(type, p) {
   if (type === "ghl_tags") return p.kind === "review_tag" ? ["reviews"] : [];
@@ -45,12 +47,15 @@ async function stillSwitchedOn(env, type, p) {
     if (winback) off = (await wbSwitchOff(env)) ? "Win back past customers is" : "";
     else for (const k of keys) if (!off && await inboxSwitchOff(env, k)) off = SWITCH_NAMES[k];
   } catch { throw checkLater("Couldn't check your settings just now, so nothing was sent. Try approving again in a minute."); }
+  if (off === SWITCH_NAMES.review_first && typeof reviewFirstInstead === "function") { const r = await reviewFirstInstead(env, p); if (r) return r; }
+  if (!off && p && p.ask_first && p.plain_tried) return reviewInsteadMade(env, p);
   if (off) throw checkLater(off + " switched off, so nothing was sent. Switch " + (/ are$/.test(off) ? "them" : "it") + " back on in Settings \u203A " + (winback ? "Brand & features" : "Autopilot") + " and approve again, or tap Reject.");
 }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);
-  await stillSwitchedOn(env, type, p); // v488 (SHOULD 111)
+  const instead = await stillSwitchedOn(env, type, p); // v488 (SHOULD 111)
+  if (instead) return instead; // v492 (SHOULD 114) this card wasn't sent and is over
   switch (type) {
     case "mac_task": { // v362 (58b8b17) 059-mac is a stub on a client copy: its answer is a failure, never a done card
       const r = await macApprove(env, p);
@@ -928,6 +933,14 @@ async function approveAction(env, id, editedParams, again) {
     // v482 a message that was going by itself (Auto-send, autopilot) has nobody watching: tell the owner, once
     if ((e.putBack || !saved) && sendState && action.auto) await notify(env, "\u26A0\uFE0F <b>" + esc2(action.title) + "</b>\nThis was going by itself. " + esc2(e.message) + (params?.message || params?.body ? "\n\n<i>" + esc2(String(params.message || params.body).slice(0, 500)) + "</i>" : ""), { ...(e.putBack ? { buttons: putBackButtons(id) } : {}), urgent: true }).catch(() => {});
     throw e;
+  }
+  // v492 (SHOULD 114) not sent, and over: something else took its place (the owner hears what). Never "done", so nothing
+  // treats the question as asked.
+  if (result && result.instead) {
+    const over = { status: "skipped", params, result: { error: result.instead } };
+    const kept = await saveEnding(env, action, claim, over);
+    await audit(env, { actor: "Command", action: "replaced", target_type: action.type, target_id: id, summary: `${action.title}: ${result.instead}` }).catch(() => {});
+    return { ...action, ...over, ...(kept || {}), note: result.instead, not_sent: true };
   }
   // From here it has been done: nothing below may make it read as failed, or do it again.
   const ending = { status: "done", params, result: trim(result) };
