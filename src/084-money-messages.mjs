@@ -89,6 +89,10 @@ async function moneyMessages(env, { days = 7, exclude = [], make = false } = {})
     const c = st.card;
     out.push({ id: a.id, kind: "message", at: a.created_at, who: String(p.contact_name || "Someone"), contact_id: cid, channel: String(p.channel || ""), channel_word: MM_CH_WORD[p.channel] || "Message", service: String(l.service || ""), type: String(l.type || ""), word: String(l.word || ""), mood: String(l.mood || ""), state: st.state, state_words: MM_STATE_WORDS[st.state], ...(c ? { text_back: { id: c.id, status: c.status, message: String((c.params && c.params.message) || ""), subject: String((c.params && c.params.subject) || "") } } : {}) });
   }
+  // v493 (SHOULD 115) the follow-up is approved from this list too, so it says when follow-ups are switched off
+  const wait = out.filter((m) => m.state === "waiting" && m.text_back);
+  const noted = wait.length ? await switchNotes(env, wait.map((m) => ({ type: "ghl_followup", params: (fups.find((f) => f.id === m.text_back.id) || { params: { kind: "followup" } }).params }))) : [];
+  noted.forEach((a, i) => { if (a.switched_off) wait[i].text_back.switched_off = a.switched_off; });
   return { total: list.length + Math.max(0, picked.length - MM_MAX), open: out.filter((m) => MM_OPEN.has(m.state)).length, messages: out, drafted };
 }
 // One follow-up card for a money message. Never sent here.

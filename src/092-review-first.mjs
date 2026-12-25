@@ -434,6 +434,7 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
 // Null: nothing can take its place (no review link set, or review requests are off), so the card is held as before.
 var RF_OFF = "Ask how it went first is switched off, so ";
 const rfInsteadWhy = (nm) => "Ask how it went first is switched off, so this is the plain Google review request for " + (nm === "them" ? "this customer" : nm) + ", in place of the 1 to 5 question.";
+const rfPlainReady = (cfg) => cfg.reviews !== "off" && (cfg.review_flow !== "command" || !!cfg.review_link); // can the plain request take its place?
 async function reviewFirstInstead(env, p) {
   const cid = String((p && p.contact_id) || "");
   const hold = (why, tried) => { if (tried) p.plain_tried = new Date().toISOString(); return checkLater(RF_OFF + "nothing was sent. " + why + " Try approving again in a minute."); };
@@ -444,7 +445,7 @@ async function reviewFirstInstead(env, p) {
   const rd = await secGetStrict(env, "inbox"); // the owner's real settings: a failed read must never turn "Approve first" into anything else
   if (!rd.ok) throw checkLater("Couldn't check your settings just now, so nothing was sent. Try approving again in a minute.");
   const settings = { ...(await getSettings(env)), inbox: rd.value || {} }, cfg = inboxSettings(settings);
-  if (cfg.reviews === "off" || (cfg.review_flow === "command" && !cfg.review_link)) return null;
+  if (!rfPlainReady(cfg)) return null;
   const s = await rfState(env).catch(() => null);
   if (!s) throw hold("Couldn't check their earlier requests just now.");
   const at = new Date().toISOString(), me = s.people[cid] || {};

@@ -156,6 +156,12 @@ function spotMessage({ first, owner, biz, svc, when }) {
 // answer throws (no cards this time) instead of looking like "on". Cards already waiting stay, but
 // approving one sends nothing until the switch is back on (v488, stillSwitchedOn in 031);
 // a customer's yes to a spot they were already offered still gets its booking card.
+// v493 (SHOULD 115) every switch from one read, for the cards waiting in Approvals (switchNotes in 031)
+async function inboxSwitches(env) {
+  const rows = await select(env, "team_settings", "key=eq.inbox&select=value&limit=1");
+  if (!Array.isArray(rows)) throw new Error("no answer");
+  return inboxSettings({ inbox: (rows[0] && rows[0].value) || {} });
+}
 async function inboxSwitchOff(env, key) {
   const rows = await select(env, "team_settings", "key=eq.inbox&select=value&limit=1");
   if (!Array.isArray(rows)) throw new Error("no answer");

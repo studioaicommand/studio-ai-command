@@ -221,6 +221,7 @@ async function route2(request, env, url, ctx) {
     const q2 = status === "history" ? "status=in.(done,failed,rejected,running,skipped)&order=decided_at.desc&limit=50" : `status=eq.${enc3(status)}&order=created_at.asc&limit=100`;
     let rows402 = await select(env, "team_actions", q2);
     if (status === "history" && Array.isArray(rows402)) rows402 = rows402.map((a) => a.status === "running" ? endingLost(a) : a).filter(Boolean); // v483 (SHOULD 106) a card whose ending never saved is still shown
+    if (status === "pending") rows402 = await switchNotes(env, rows402); // v493 (SHOULD 115) a waiting card says its feature is switched off
     return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerCard402(a)) : rows402 });
   }
   if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject" || seg[2] === "put-back") && m === "POST") {

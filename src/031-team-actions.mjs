@@ -51,6 +51,33 @@ async function stillSwitchedOn(env, type, p) {
   if (!off && p && p.ask_first && p.plain_tried) return reviewInsteadMade(env, p);
   if (off) throw checkLater(off + " switched off, so nothing was sent. Switch " + (/ are$/.test(off) ? "them" : "it") + " back on in Settings \u203A " + (winback ? "Brand & features" : "Autopilot") + " and approve again, or tap Reject.");
 }
+// v493 (SHOULD 115) the same switches on a card that is still waiting, so the owner sees it before tapping Approve: each card
+// whose feature is off comes back with switched_off, one plain line. It only reads (each settings row once, and only when a card
+// has a switch) and changes nothing about Approve or Reject, which still check for themselves. Settings that can't be read: no
+// line, never a guess. The words an earlier tap left on the card ("... switched off, so nothing was sent") go once the line says
+// it instead, or once the switch is back on and they'd be wrong.
+var SWITCH_HELD = / switched off, so nothing was sent\./;
+function switchLine(off, where) { const many = / are$/.test(off); return off + " switched off: this won't send until " + (many ? "they're" : "it's") + " back on (Settings \u203A " + where + ")."; }
+async function switchNotes(env, rows) {
+  if (!Array.isArray(rows)) return rows;
+  const wb = (a) => a.type === "winback_campaign", keys = rows.map((a) => (a && !wb(a) ? switchesFor(a.type, a.params || {}) : []));
+  let cfg = null, wbOff = null, inst = null;
+  if (keys.some((k) => k.length)) cfg = await inboxSwitches(env).catch(() => null);
+  if (rows.some((a) => a && wb(a))) wbOff = await wbSwitchOff(env).catch(() => null);
+  return Promise.all(rows.map(async (a, i) => {
+    if (!a || (wb(a) ? wbOff === null : !keys[i].length || !cfg)) return a;
+    const k = wb(a) ? "" : keys[i].find((x) => cfg[x] === "off");
+    let line = wb(a) ? (wbOff ? switchLine("Win back past customers is", "Brand & features") : "") : k ? switchLine(SWITCH_NAMES[k], "Autopilot") : "";
+    // v492 approving a 1 to 5 question whose own switch is off gives them the plain review request instead, so the card says that
+    if (k === "review_first" && typeof rfPlainReady === "function" && rfPlainReady(cfg)) {
+      inst = inst || (await instGet(env).catch(() => null)) || {};
+      if (inst.custom && !inst.unread) line = SWITCH_NAMES[k] + " switched off, so this question won't go. Approve " + (cfg.reviews === "auto" ? "sends them your plain Google review request instead." : "puts your plain Google review request here instead, for your OK.");
+    }
+    const held = String((a.result && a.result.held) || ""), stale = SWITCH_HELD.test(held) && (!line || /back on in Settings/.test(held));
+    const { held: _, ...rest } = a.result || {};
+    return { ...a, ...(stale ? { result: rest } : {}), ...(line ? { switched_off: line } : {}) };
+  }));
+}
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);
