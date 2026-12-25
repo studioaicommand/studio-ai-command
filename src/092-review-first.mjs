@@ -25,6 +25,8 @@
 //   answered: the owner has the one note, and the inbox's usual reply doesn't go out as well. The same when GoHighLevel
 //   didn't confirm the review tag: the hourly run tries the tag again, reading the contact first. The same answer coming
 //   back under another id (the webhook's stand-in id, then the hourly sweep's real one) isn't a new message.
+// - v489 (SHOULD 112) a tag GoHighLevel keeps refusing is tried for 2 days, then the owner is told once who wasn't asked
+//   and nothing more is tried (rfTagTell below).
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -292,9 +294,9 @@ async function reviewLater(env, cid, r, settings) {
   await notify(env, reviewLaterText(env, [{ cid, why: r.why, tag: r.why === "tag" }], true), { urgent: true, alert: true, settings }).catch(() => null); // it can't even be noted: say so now
   return false;
 }
+const reviewWho = (env, people) => people.slice(0, 10).map((p) => "\u2022 " + esc2(p.name || "A customer") + (typeof qfGhlLink === "function" && qfGhlLink(env, p.cid) ? ": " + qfGhlLink(env, p.cid) : "")).join("\n") + (people.length > 10 ? "\n\u2022 and " + (people.length - 10) + " more" : "");
 function reviewLaterText(env, people, now) {
-  const one = people.length === 1, tag = people.some((p) => p.tag);
-  const who = people.slice(0, 10).map((p) => "\u2022 " + esc2(p.name || "A customer") + (typeof qfGhlLink === "function" && qfGhlLink(env, p.cid) ? ": " + qfGhlLink(env, p.cid) : "")).join("\n") + (people.length > 10 ? "\n\u2022 and " + (people.length - 10) + " more" : "");
+  const one = people.length === 1, tag = people.some((p) => p.tag), who = reviewWho(env, people);
   return "\u2B50 <b>" + (one ? "A review request" : people.length + " review requests") + " couldn't be made</b>\n" + (one ? "A job was" : "Jobs were") + " marked done, but " +
     (now ? "Command's database isn't answering, so it can't ask them how it went or try again later." : "GoHighLevel or Command's database didn't answer when it was time to ask how it went. Command tried for 2 days and has stopped.") + "\n\n" + who + "\n\n" +
     (tag ? "GoHighLevel may still have sent its own review request, so look in Conversations before you ask them yourself." : "Nothing was sent. If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.");
@@ -364,17 +366,19 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
   }
   if (cfg.review_flow !== "command") {
     const me = s.people[cid] || {}, over = (how, skipped) => { s.people[cid] = { ...me, linked: new Date().toISOString(), how, ...(msgId ? { msg: msgId } : {}) }; return { skipped }; };
+    if (me.tag_over) return { error: "the review tag was refused for 2 days", later: true }; // v489 stopped: the owner is being told
     // v487 (SHOULD 110) an earlier try wasn't confirmed: it may have been taken, so look before putting it on again
     if (me.tag_try) {
       let ct = null;
       try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { if (ghlGone(e)) return over("gone", "that contact isn't in GoHighLevel any more"); }
-      if (!ct) return { error: "couldn't read the contact", later: true };
+      if (!ct) { s.people[cid] = { ...me, tag_first: me.tag_first || me.tag_try, tag_try: new Date().toISOString() }; return { error: "couldn't read the contact", later: true }; }
       if (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT)) return over("tag", "already asked for a review");
     }
     try { await addTags(env, cid, [REVIEW_TAG]); } catch (e) {
       console.error("review tag:", String((e && e.message) || e).slice(0, 150));
       if (ghlGone(e)) return over("gone", "that contact isn't in GoHighLevel any more");
-      s.people[cid] = { ...me, tag_try: new Date().toISOString() };
+      const at = new Date().toISOString();
+      s.people[cid] = { ...me, tag_first: me.tag_first || me.tag_try || at, tag_try: at }; // v489 tag_first: when the 2 days began
       return { error: "GoHighLevel didn't take the " + REVIEW_TAG + " tag", later: true };
     }
     await audit(env, { actor: "Command", action: "review_asked", target_type: "contact", target_id: cid, summary: "Tagged " + REVIEW_TAG + " after how-did-we-go" + (answered ? " (they answered)" : " (no answer in " + RF_WAIT_DAYS + " days)") + ", so the GHL review workflow sends the ask" }).catch(() => {});
@@ -463,6 +467,43 @@ async function reviewFirstDrafted(env, { contactId, settings, text, msgId, hando
   await rfSave(env, s).catch(() => {});
   return { added: true };
 }
+// v489 (SHOULD 112) GoHighLevel's own review workflow on Auto-send: when GoHighLevel keeps refusing the review tag, the hourly
+// run used to try until the question was 14 days old and then stop, with nobody told. Now it tries for 2 days (RL_HOURS, as
+// reviewLater does); if the last try fails too, that person is over (tag_over: no more tries, ever) and the owner gets one
+// plain note with a link to them. Said once: a row a person (rf_told:<contact>) is claimed first, so a review_first record
+// that couldn't be saved, or was saved over by someone's answer, never says it twice or tags them after the owner was told.
+// A note that couldn't reach the owner is tried again hourly, without touching the tag.
+const rfToldKey = (cid) => "rf_told:" + String(cid).slice(0, 80);
+const rfTold = async (env, cid) => {
+  const rows = await select(env, "team_settings", "key=eq." + encodeURIComponent(rfToldKey(cid)) + "&select=key&limit=1");
+  if (!Array.isArray(rows)) throw new Error("couldn't read whether the owner was told");
+  return rows.length > 0;
+};
+function rfTagText(env, people) {
+  const one = people.length === 1;
+  return "\u2B50 <b>" + (one ? "A review request" : people.length + " review requests") + " couldn't be made</b>\n" + (one ? "This customer was" : "These customers were") + " asked how it went, but GoHighLevel wouldn't take the " + REVIEW_TAG + " tag that starts your Google review request. Command tried for 2 days and has stopped.\n\n" + reviewWho(env, people) +
+    "\n\nGoHighLevel may still have sent its own review request, so look in Conversations before you ask them yourself.";
+}
+async function rfTagTell(env, { cids, s, settings }) {
+  const end = (cid, how) => { s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how }; };
+  const unclaim = (cid) => remove(env, "team_settings", "key=eq." + encodeURIComponent(rfToldKey(cid))).catch((e) => console.error("review note not cleared:", String((e && e.message) || e).slice(0, 150)));
+  const tell = [];
+  let named = true;
+  for (const cid of cids) {
+    let ct = null;
+    if (named && tell.length < 10) { try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { if (ghlGone(e)) { end(cid, "gone"); continue; } named = false; } }
+    if (ct && (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT))) { end(cid, "tag"); continue; } // it was taken after all
+    if (ct && !reviewCanReach(ct)) { end(cid, "unreachable"); continue; }
+    let won = null;
+    try { won = await insertIgnore(env, "team_settings", [{ key: rfToldKey(cid), value: { cid, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], "key"); } catch { await unclaim(cid); continue; }
+    if (!Array.isArray(won) || !won.length) { end(cid, "told"); continue; }
+    tell.push({ cid, name: ct && rfName(ct) !== "them" ? rfName(ct) : "" });
+  }
+  if (!tell.length) return 0;
+  const r = await notify(env, rfTagText(env, tell), { alert: true, settings }).catch(() => null);
+  for (const { cid } of tell) if (r && r.sent) end(cid, "told"); else await unclaim(cid);
+  return r && r.sent ? tell.length : 0;
+}
 // Hourly: the link for anyone who didn't answer in 2 days (or whose answer didn't get it), 9am to 6pm on the client's clock.
 async function reviewFirstTick(env, { force = false } = {}) {
   const inst = await instGet(env).catch(() => null);
@@ -476,22 +517,38 @@ async function reviewFirstTick(env, { force = false } = {}) {
   const asks = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review&status=eq.done&decided_at=gte." + encodeURIComponent(new Date(T - RF_ANSWER_DAYS * 864e5).toISOString()) + "&select=id,params,created_at,decided_at&order=decided_at.desc&limit=300");
   if (!Array.isArray(asks)) throw new Error("review cards couldn't be read");
   const mine = asks.filter((a) => a && a.params && a.params.ask_first && a.params.contact_id);
+  const s = await rfState(env), of = (a) => s.people[String(a.params.contact_id)] || {};
+  // v489 a refused tag is followed to its end also when the question itself is over 14 days old by then
+  const known = new Set(mine.map((a) => String(a.params.contact_id)));
+  for (const [cid, p] of Object.entries(s.people)) if (p && p.tag_first && !p.linked && !known.has(cid)) mine.push({ id: null, params: { contact_id: cid }, decided_at: p.asked || p.tag_first });
   if (!mine.length) return { ok: true, due: 0, linked: 0 };
-  const s = await rfState(env);
-  const out = { ok: true, due: 0, linked: 0 };
+  // v489 alerts and notes still owed first, then those not tried yet, then the ones tried longest ago, so a few refused tags never hold up the rest
+  const rank = (a) => (of(a).linked ? "2" : of(a).tag_over || (of(a).low && !of(a).low.alerted) ? "0" : "1" + (of(a).tag_try || ""));
+  mine.sort((a, b) => { const x = rank(a), y = rank(b); return x < y ? -1 : x > y ? 1 : 0; });
+  const out = { ok: true, due: 0, linked: 0 }, over = [];
   for (const a of mine) {
     if (out.due >= RF_MAX_RUN) break;
     const cid = String(a.params.contact_id), me = s.people[cid] || {};
     // v445 (11b1) a low answer whose alert couldn't reach the owner is tried again (for 2 days)
-    if (me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score, claim: rfClaimKey(cid, a.id) }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
+    if (a.id && me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score, claim: rfClaimKey(cid, a.id) }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
     if (me.linked) continue;
+    // v489 (SHOULD 112) refused for 2 days: one last try, then the owner is told
+    const tf = Date.parse(me.tag_first || "") || 0, late = !!tf && T - tf >= RL_HOURS * 36e5;
+    if (late) {
+      const told = await rfTold(env, cid).catch(() => null);
+      if (told === null) continue; // can't tell whether it was said: the next hour looks again
+      if (told || T - tf > RF_ANSWER_DAYS * 864e5) { s.people[cid] = { ...me, linked: new Date().toISOString(), how: told ? "told" : "stopped" }; continue; }
+      if (me.tag_over) { over.push(cid); continue; }
+    }
     const sent = Date.parse(a.decided_at || a.created_at || "") || 0;
     const ans = Date.parse(me.answered || "") || 0;
     if (!(ans ? T - ans > 36e5 : T - sent >= RF_WAIT_DAYS * 864e5)) continue;
     out.due++;
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: !!ans, text: "", msgId: null, s }).catch((e) => ({ error: String(e && e.message || e) }));
     if (r && (r.queued || r.sent || r.tagged)) out.linked++;
+    else if (late && r && r.later && !(s.people[cid] || {}).linked) { s.people[cid] = { ...(s.people[cid] || {}), tag_over: new Date().toISOString() }; over.push(cid); }
   }
+  if (over.length) { const n = await rfTagTell(env, { cids: over, s, settings }); if (n) out.told = n; }
   await rfSave(env, s);
   return out;
 }
