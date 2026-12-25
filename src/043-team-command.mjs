@@ -173,11 +173,41 @@ function preview(a, full = false) {
   if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;
   if (a.type === "portfolio_report") return `Email the ${p.label || ""} portfolio report to ${[].concat(p.recipients || []).join(", ") || "nobody"}. Subject: ${p.subject}. ${cut(p.body, 600)}`; // v400 (SHOULD 70d1)
   if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + cut(p.details, 300) : ""}`;
+  // v480 (red team R45) every other card that reaches a customer, or changes something outside a note, reads back its own words too
+  const who480 = String(p.contact_name || p.name || p.org || "").trim() || "contact", subj480 = p.subject ? ` Subject: ${p.subject}.` : "";
+  const on480 = p.send_type || p.channel ? ` by ${String(p.send_type || p.channel) === "SMS" ? "text" : String(p.send_type || p.channel).toLowerCase()}` : "";
+  if (a.type === "ghl_reply") return `Reply to ${who480}${to367}${on480}.${subj480} ${cut(p.message, 300)}`;
+  if (a.type === "ghl_followup") return `Message to ${who480}${to367}${on480}.${subj480} ${cut(p.message, 300)}${p.cta && p.cta.btn ? ` (with a button: ${p.cta.btn})` : ""}`;
+  if (a.type === "support_reply") return `${a.title}, by email.${subj480} ${cut(p.message, 300)}`;
+  if (a.type === "finder_email") return `Cold email to ${who480} (${p.email}).${subj480} ${cut(p.body, 300)}`;
+  if (a.type === "leak_test" || a.type === "dm_reply") return `${a.title}.${subj480} ${cut(p.message, 300)}`;
+  if (a.type === "winback_campaign") { const ppl = (p.people || []).map((x) => x.name || "someone"); return `Win-back message to ${ppl.length} ${ppl.length === 1 ? "person" : "people"} (${full ? ppl.join(", ") : ppl.slice(0, 5).join(", ") + (ppl.length > 5 ? " and " + (ppl.length - 5) + " more" : "")}).${subj480} ${cut(p.message, 300)}${p.booking_link ? ` Booking link: ${p.booking_link}` : ""}`; }
+  if (a.type === "ghl_tags") return `${a.title}.${(p.add || []).length ? " Adds the tag" + (p.add.length > 1 ? "s " : " ") + [].concat(p.add).join(", ") + (p.contact_name ? " to " + p.contact_name : "") + "." : ""}${(p.remove || []).length ? " Removes the tag" + (p.remove.length > 1 ? "s " : " ") + [].concat(p.remove).join(", ") + (p.contact_name ? " from " + p.contact_name : "") + "." : ""}${p.kind === "review_tag" ? " GoHighLevel then sends them your Google review request." : ""}`;
+  if (a.type === "ghl_invoice") return `Send ${p.name || "a client"} (${p.email}) an invoice${p.period_label ? " for " + p.period_label : ""}: ${(p.items || []).map((i) => `${i.name} x${+i.qty || 1} at A$${i.amount}`).join("; ")}${p.total != null ? `. Total A$${p.total}` : ""}.`;
+  if (a.type === "business_update") return `${a.title}. Customers are told: ${cut(p.fact, 300)}${p.starts ? ` From ${p.starts}.` : ""}${p.ends ? ` Until ${p.ends}.` : ""}`;
+  if (a.type === "ghl_opportunity_status") return `${a.title}. Marks the deal${p.opportunity_name ? " " + p.opportunity_name : ""} as ${p.status}.`;
+  // anything else, and any type added later: its title and every word it carries, never the title alone
+  const rest480 = ["subject", "message", "body", "preview", "summary", "details", "task", "rule", "note"].filter((k) => p[k] && !((k === "summary" || k === "note") && p.preview)).map((k) => String(p[k])).filter((v) => !String(a.title).includes(v));
+  if (a.type !== "ghl_appointment_book" && rest480.length) return `${a.title}. ${cut(rest480.join(". "), 300)}`;
   return a.title;
+}
+// v480 (red team R45) what the owner's word alone is enough for in the chat is the same short list "Approve all" allows on a
+// client's Command (apBulkOk: a note, a task, a to-do, a stop-sending or status tag). Every other card (replies, follow-ups, make-it-right,
+// win-backs, review requests, anything added later) needs the full read-back and a yes in the owner's next message.
+function cmdNeedsYes(a) { return !!a && (CONFIRM_TYPES.has(a.type) || !apBulkOk(a) || apNeverBulk(a)); }
+// what a chat edit may change on a card that needs a yes: its words (and, for tags, the tags), all of which are read back.
+// How it goes, why it was made and the checks it gets before it's sent are never changed through the chat.
+var CMD_WORD_KEYS = { ghl_reply: ["subject", "message"], ghl_followup: ["subject", "message"], support_reply: ["subject", "message"], leak_test: ["subject", "message"], dm_reply: ["message"], winback_campaign: ["subject", "message"], finder_email: ["subject", "body"], business_update: ["fact", "starts", "ends"], team_rule: ["rule"] };
+var CMD_FIXED_KEYS = /^(kind|hold|send_type|channel|auto|step)$/i;
+function cmdFixedEdits(a, edits) {
+  const words = CMD_WORD_KEYS[a.type] || (CONFIRM_TYPES.has(a.type) ? null : a.type === "ghl_tags" && a.params?.kind !== "review_tag" ? ["add", "remove"] : []);
+  return Object.keys(edits || {}).filter((k) => CMD_FIXED_KEYS.test(k) || (words && !words.includes(k)));
 }
 // v322 (R30) a suggestion from Claude to approve a card that needs a spoken yes needs one too
 function needsSpokenYes(a) {
-  return CONFIRM_TYPES.has(a.type) || (a.type === "claude_decide" && a.params?.decision !== "skip" && CONFIRM_TYPES.has(a.params?.target_type));
+  // v480 (R45) a suggestion only carries its card's type, so one about a tag card says yes too (decide_approval reads the card itself)
+  if (a.type === "claude_decide") return a.params?.decision !== "skip" && (cmdNeedsYes({ type: a.params?.target_type }) || a.params?.target_type === "ghl_tags");
+  return cmdNeedsYes(a);
 }
 async function resolveAction(env, idOrNumber) {
   const s = String(idOrNumber || "").trim();
@@ -315,7 +345,7 @@ function commandInstructions(snapshot2, mode = "voice", { withSnapshot = true } 
     "You run the team: Chief of Staff, and heads of Marketing, Sales, Finance, Operations, Client Success, and Content & Brand. You know what they're doing through your tools, you give them work with ask_department_head, and you carry out Ty's decisions.",
     "CHAIN OF COMMAND: Ty \u2192 you \u2192 Chief of Staff \u2192 department heads. Cross-team work, plans and anything involving several departments goes to chief_of_staff (it coordinates the heads). A clearly single-department job (e.g. 'Sales, chase Rya') can go straight to that head. Big jobs run with background=true so Ty isn't kept waiting.",
     "HOW TO HELP: lead with what matters most (money, booked calls, anyone waiting on Ty). Be brief and specific, with names and numbers. Offer the next action ('Want me to approve it?' / 'Shall I get Sales on it?'). When Ty decides, do it with your tools immediately and confirm what happened.",
-    "APPROVALS: use command_status or list_approvals and talk about items by number, but always pass the item's id (from the latest list) to decide_approval, since numbers shift as items are cleared. Internal items (notes, tasks, tags, deal status, Ty's to-dos) can be approved on Ty's word. Emails, SMS and invoices: call decide_approval once to get the read-back, read the recipient and every word of the read_back aloud (never a summary: the yes covers exactly those words), ask 'Shall I send it?', and only after a clear yes call again with the confirm_code. Never invent a confirm_code. If Ty wants changes, pass edits. When Ty rejects, ask why in a few words if he hasn't said, and pass it as reason: that's how the team learns his preferences.",
+    "APPROVALS: use command_status or list_approvals and talk about items by number, but always pass the item's id (from the latest list) to decide_approval, since numbers shift as items are cleared. Only items marked needs_spoken_yes false (notes, tasks, Ty's to-dos, stop-sending tags) can be approved on Ty's word. Everything else, every reply, follow-up, email, text, review request, win-back, booking, deal change and invoice: call decide_approval once to get the read-back, read the recipient and every word of the read_back aloud (never a summary: the yes covers exactly those words), ask 'Shall I send it?', and only after a clear yes call again with the confirm_code. Never invent a confirm_code. If Ty wants changes, pass edits. When Ty rejects, ask why in a few words if he hasn't said, and pass it as reason: that's how the team learns his preferences.",
     T("noShows"),
     "ARENA: if Ty asks how good the team's replies are, call system_check (page arena): the nightly score out of 100, its history and the weakest answers with reasons.",
     "YOU RUN THE TEAM: you are in charge of every department and agent. team_control shows and changes the whole team (shifts on/off and times, pausing background AI, lean mode, the rulebook, queued jobs); ask_department, ask_department_head and run_team_shift hand out work; team_jobs and read_report check it; remember_for_team teaches every agent. When Ty asks for something about the team, do it with these tools, reading back changes for his yes.",
@@ -510,7 +540,10 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     // original is read fresh (its live type counts, as does the type saved on the suggestion), the read-back is the original's words
     // and the code is tied to the original's id. A suggestion can't be changed here (that could point it at another card), and if
     // the original can't be read nothing is done. A suggestion to skip sends nothing and needs no code.
-    let conf = CONFIRM_TYPES.has(a.type) ? a : null, lead = "";
+    // v480 (red team R45) the same goes for every card that isn't on the short inside-the-business list (cmdNeedsYes): the replies and
+    // follow-ups the inbox makes every day used to go on the AI's say-so, with words it could rewrite in the same turn. A card is
+    // judged as it is and as it would be with the edits.
+    let conf = a.type !== "claude_decide" && (cmdNeedsYes(a) || (edits && cmdNeedsYes({ ...a, params: { ...a.params, ...edits } }))) ? a : null, lead = "";
     if (a.type === "claude_decide") {
       if (edits) return { ok: false, error: "A suggestion from Claude can't be changed. Change the original card instead, then decide it." };
       if (a.params?.decision !== "skip") {
@@ -518,8 +551,8 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
         const rows = /^[0-9a-f-]{8,40}$/i.test(tid) ? await select(env, "team_actions", "id=eq." + enc(tid) + "&limit=1").catch(() => null) : [];
         if (!Array.isArray(rows)) return { ok: false, error: "I couldn't read the card this suggestion would approve just now, so nothing was done. Try again in a minute." };
         const t = rows[0];
-        if (t && (CONFIRM_TYPES.has(t.type) || CONFIRM_TYPES.has(a.params?.target_type))) { conf = t; lead = "Approving Claude's suggestion does this: "; }
-        else if (!t && CONFIRM_TYPES.has(a.params?.target_type)) return { ok: false, error: "The card this suggestion would approve is gone, so nothing was done." };
+        if (t && (cmdNeedsYes(t) || (a.params?.target_type && cmdNeedsYes({ type: a.params.target_type })))) { conf = t; lead = "Approving Claude's suggestion does this: "; }
+        else if (!t && cmdNeedsYes({ type: a.params?.target_type })) return { ok: false, error: "The card this suggestion would approve is gone, so nothing was done." };
       }
     }
     // v345 (red team R34) the owner's yes covers exactly what was read back: who it goes to can never be changed through the chat,
@@ -528,12 +561,22 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     const badKeys = edits ? Object.keys(edits).filter((k) => CMD_RECIPIENT_KEY.test(k)) : [];
     if (badKeys.length) return { ok: false, error: "Who this goes to can't be changed through the chat (" + badKeys.join(", ") + "). Nothing was sent. To send to someone else, ask for a new draft to them." };
     if (conf) {
+      const fixed = conf === a && edits ? cmdFixedEdits(a, edits) : [];
+      if (fixed.length) return { ok: false, error: "Only the words of this card can be changed through the chat, not " + fixed.join(", ") + ". Nothing was sent. Change the words, or open it in Approvals." };
       const merged = conf === a ? { ...a, params: { ...a.params, ...edits || {} } } : conf;
+      // v480 a card with no words (a call-back handed to the owner) has nothing to send: say so and leave it waiting
+      if ((CMD_WORD_KEYS[conf.type] || []).includes("message") && !String(merged.params?.message || "").trim()) return { ok: false, error: "This card has no message to send" + (merged.params?.handoff ? ": it was handed to the owner to answer themselves" : "") + ". It's still waiting. Ask for the words, then pass them as edits.message, or reject it once it's dealt with." };
       const ckey = conf.id + "|" + (await sha(cmdStableJson(merged.params || {}))).slice(0, 16);
       const code = String(args.confirm_code || "").trim().toLowerCase();
       const valid = code && (code === await confirmCode(env, ckey) || code === await confirmCode(env, ckey, 1));
       if (!valid) {
-        const rb = lead + preview(merged, true);
+        let rb = lead + preview(merged, true);
+        // v480 an edit the read-back doesn't already show in full (a new booking time, say) is read back as well
+        for (const [k, v] of Object.entries(conf === a && edits || {})) {
+          if (v == null || v === "" || Array.isArray(v)) continue; // tags and invoice lines are always in the read-back
+          const t = /^(new_)?start$/.test(k) && Date.parse(v) ? fmtBne(v, merged.params.biz_tz) : typeof v === "string" ? v : JSON.stringify(v);
+          if (!rb.includes(t)) rb += `${/[.!?]$/.test(rb) ? "" : "."} Changed: ${k.replace(/_/g, " ")} is now ${t}.`;
+        }
         if (rb.length > CMD_READBACK_MAX) return { ok: false, error: "This message is too long to read back in full here (" + rb.length + " characters), so nothing was sent. Open it in Approvals to read every word and approve it there." };
         return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: rb, say: "Read all of this back to Ty, every word, and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
       }

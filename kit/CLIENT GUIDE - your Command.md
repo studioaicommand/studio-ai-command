@@ -16,7 +16,7 @@ Your Command is your own AI team. It works in your name, in your colours and on 
 ## Every day
 - **Morning brief (Telegram, 7am your time):** what happened, what's waiting for you and what's next.
 - **Approvals:** every draft shows the exact words. Tap **Approve**, **Change it**, or **Reply in my words**. Nothing goes out until you say so.
-- **Ask Command anything:** type or talk in the app, for example "who hasn't paid?", "draft a reply to Mia" or "what's on tomorrow?"
+- **Ask Command anything:** type or talk in the app, for example "who hasn't paid?", "draft a reply to Mia" or "what's on tomorrow?" Ask it to approve a message and it reads you every word first, then waits for your yes.
 
 ## Messages Command writes to your customers
 Command spots the moments below and writes the message for you, in your name. You get one card each, in Command and on Telegram, showing who it's for, why, and the exact words. **Nothing goes until you tap Approve.** Tap **Reject** and it isn't sent.
