@@ -15,7 +15,7 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Paying clients (Tom onwards): Supabase must be on Pro (daily backups, more than 2 databases). Katia's test is fine on Free.
 
 ## Make their copy (5 minutes)
-- [ ] Double-click **New client Command.command** and answer the questions.
+- [ ] Double-click **New client Command.command** and answer the questions. The last one, optional extras (job queue, Cloudflare AI, browser), is **no** unless you agreed to cover them: they run on your Cloudflare account. What each one does and costs is in HOW TO SET UP A CLIENT.txt.
 - [ ] Copy the **connect code** it prints, then open your Command › Clients › Client Commands › Connect.
 - [ ] Check their card says **Up to date**, and Health shows the last hourly run (and, within 10 minutes, the voice call check: their second, 5-minute schedule).
 - [ ] Move the private details from "Client setups" into Apple Passwords, then delete the file.
@@ -70,4 +70,4 @@ Each client gets their own sealed copy: their own database, keys, web address an
 - [ ] Their card › set the monthly price, so your margin shows.
 
 ## Updating every client
-Deploy your own Command first, then run **Update all clients.command**. It updates your test client first, checks it, then does the rest. Any client whose check fails is put straight back on its old version.
+Deploy your own Command first, then run **Update all clients.command**. It updates your test client first, checks it, then does the rest. Any client whose check fails is put straight back on its old version. Keys, settings and extras (job queue, Cloudflare AI, browser) stay on; if Cloudflare ever drops one, the update stops and names it.

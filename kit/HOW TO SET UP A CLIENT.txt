@@ -24,6 +24,8 @@ Before the first one (once only):
        Zone     > DNS             > Edit
        Zone     > Zone            > Read
      Zone Resources: Include > Specific zone > studioflowandsystems.app
+     Making a job queue (one of the optional extras) should work with these. If the kit says Cloudflare wouldn't allow it,
+     add  Account > Queues > Edit  to the same token.
   Keep both tokens in Apple Passwords. You paste them into the setup window each time (they are never saved).
 
 Each new client:
@@ -35,6 +37,7 @@ Each new client:
      the owner's email for urgent alerts when Telegram is down (optional; needs their GHL to send),
      and optionally their GHL sub-account token (the permissions to tick are listed in the SOP, under
      GoHighLevel) + location ID, Telegram bot token and Stripe read key.
+     The last question is about optional extras (Enter for no). See "Optional extras" below.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
      15 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, instant
      replies webhook, email, Instagram and Facebook DMs, Google, Stripe, phone, website chat, first goal,
@@ -49,6 +52,21 @@ Each new client:
      GitHub), using this Mac's GitHub CLI sign-in ("gh", once: brew install gh, then gh auth login). Without it the
      kit prints the exact line to add by hand (GitHub > studio-ai-command > Settings > Secrets and variables >
      Actions > Variables > CLIENT_ORIGINS). It only ever adds; it never removes anyone.
+
+Optional extras (v479): the kit's last question adds three Cloudflare extras to this client. Their Command works without them.
+  Job queue       jobs the owner hands the team start straight away. Without it they wait for the hourly run, 2 an hour.
+  Cloudflare AI   extra voices, and a cheaper model for short jobs.
+  Browser         reads websites that only show their words once loaded, when learning about the business.
+  They run on YOUR Cloudflare account, so you pay for them. Cloudflare's paid Workers plan includes, across everything on
+  the account, 1 million queue steps and 10 browser hours a month, and 10,000 AI units a day. Past that (Cloudflare's
+  prices, Dec 2026): US$0.40 a million queue steps, US$0.09 a browser hour, US$0.011 per 1,000 AI units.
+  If Cloudflare says no to one, the kit says why and carries on without it. "Update all clients" keeps every extra.
+  To add them later while "Client setups/<name> keys (KEEP PRIVATE).txt" is still on this Mac: run the kit again with the
+  same web name and answer yes. Otherwise add them in Cloudflare:
+    1. Storage & databases > Queues > Create, named command-<name>-jobs. Open it and add their worker (command-<name>) as
+       its consumer, batch size 1. Do this before step 2: a queue nobody reads holds jobs for good.
+    2. Workers > command-<name> > Settings > Bindings > Add: Queue, name COMMAND_QUEUE, that queue. Then Workers AI, name AI.
+       Then Browser, name BROWSER. The names must be exactly those.
 
 Free trial (v156): on their card in Clients > Client Commands, tap "Start free trial" (30 days, the offer they move onto,
 and the payment link for the "Keep Command" button). Reminders go to them and to you at 7 days and 2 days left. If it ends
@@ -80,7 +98,7 @@ Update every client to the newest version:
      (so each client's database gets any new tables or columns before its new code; Enter skips it).
   3. It updates Test Academy (command-test-academy) first, checks it, then asks. No Test Academy yet?
      Double-click "New Test Academy.command" first (or set CANARY to the client to try first). Then it asks
-     before doing the rest. Every client keeps its own keys. If a check fails, that client is put back
+     before doing the rest. Every client keeps its own keys and any Cloudflare extras (job queue, AI, browser). If a check fails, that client is put back
      on its old version straight away and nobody else is touched. Backups go in "Client setups/backups".
 
 Give a client their OWN web address (e.g. command.harbourphysio.com.au):

@@ -82,8 +82,22 @@ GHL="$(asks 'Their GHL sub-account private token (optional)')"
 GHL_LOC=""; [ -n "$GHL" ] && GHL_LOC="$(ask 'Their GHL location ID')"
 STRIPE="$(asks 'Their Stripe restricted read key (optional)')"
 
+# v479 (SHOULD 104) optional Cloudflare extras, off unless the answer is yes. Asked last; Command works without them.
+say "Optional extras (Enter for no)"
+echo "  Three Cloudflare extras for this client. Their Command works without them:"
+echo "    Job queue: jobs the owner hands the team start straight away (without it they wait for the hourly run, 2 an hour)"
+echo "    Cloudflare AI: extra voices, and a cheaper model for short jobs"
+echo "    Browser: reads websites that only show their words once loaded, when learning about the business"
+echo "  They run on Studio's Cloudflare account, so Studio pays. Cloudflare's paid Workers plan includes, across everything on"
+echo "  the account: 1 million queue steps and 10 browser hours a month, and 10,000 AI units a day. Past that (Dec 2026 prices):"
+echo "  US\$0.40 a million queue steps, US\$0.09 a browser hour, US\$0.011 per 1,000 AI units."
+EXTRAS="$(ask 'Add the extras? yes or no [no]' | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+case "$EXTRAS" in y|yes) EXTRAS=yes ;; *) EXTRAS=no ;; esac
+
 sb() { curl -sS -f -H "Authorization: Bearer $SBT" -H "Content-Type: application/json" "$@"; }
 cf() { curl -sS -H "Authorization: Bearer $CFT" "$@"; }
+cfwhy() { echo "$1" | jq -r '[.errors[]?.message] | join("; ") | if . == "" then "no reason given" else . end' 2>/dev/null || echo "no answer"; }
+cfyes() { echo "$1" | jq -e '.success == true' >/dev/null 2>&1; }
 cfok() { echo "$1" | jq -e '.success == true' >/dev/null || die "Cloudflare said: $(echo "$1" | jq -r '[.errors[]?.message] | join("; ")' 2>/dev/null)"; }
 
 say "Your live Command version"
@@ -119,7 +133,9 @@ ok "Copying version ${LIVEV:-unknown} (the same one you run)"
 mkdir -p "$ROOT/Client setups"
 KEYS_FILE="$ROOT/Client setups/$SLUG keys (KEEP PRIVATE).txt"
 keyline() { sed -n "s/^$1=//p" "$KEYS_FILE" | head -1 | tr -d '[:space:]'; }
+RERUN=""
 if [ -f "$KEYS_FILE" ]; then
+  RERUN=1
   KEY="$(keyline KEY)"; SEAL="$(keyline SEAL_KEY)"; SETUP="$(keyline SETUP_TOKEN)"; FLEET="$(keyline FLEET_TOKEN)"; DBPASS="$(keyline DB_PASSWORD)"
   for v in "$KEY" "$SEAL" "$SETUP" "$FLEET"; do [[ "$v" =~ ^[0-9a-f]{48,64}$ ]] || die "The saved keys in \"Client setups/$SLUG keys (KEEP PRIVATE).txt\" can't be read. Don't delete it: ask Claude to look at it."; done
   [[ "$DBPASS" =~ ^[A-Za-z0-9]{16,64}$ ]] || DBPASS="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
@@ -168,15 +184,64 @@ say "2/5 Their Command"
 HOST="$SLUG.$ZONE_NAME"; BASE="${CLIENT_URL_BASE:-https://$HOST}"
 # A brand-new web address can take a while to reach this Mac's DNS, so ask Cloudflare's DNS directly.
 DOH=(); [ -z "${CLIENT_URL_BASE:-}" ] && DOH=(--doh-url https://cloudflare-dns.com/dns-query)
-META="$(jq -n --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$SETUP" --arg u "$SB_URL" --arg sv "$SVC" --arg a "$ANTH" --arg oa "$OPENAI" --arg tg "$TG" --arg g "$GHL" --arg gl "$GHL_LOC" --arg sr "$STRIPE" --arg fl "$FLEET" --arg ae "$AEMAIL" --arg ta "${TEST_ACADEMY:-}" '
+# v479 (SHOULD 104) an upload drops every kind of binding it doesn't name, so a run again reads what their Command has
+# and keeps it: the extras (job queue, Cloudflare AI, browser or anything else added by hand) whatever was answered above,
+# and an optional key left empty this time. A key typed this time replaces the one that was there.
+HAVE='[]'; KEEPK='[]'
+if [ -n "$RERUN" ]; then
+  HC="$(cf -o "$TMP/settings.json" -w '%{http_code}' "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG/settings" 2>/dev/null || true)"
+  case "$HC" in
+    200) HAVE="$(jq -c '[.result.bindings[]? | select(.type != "secret_text" and .type != "plain_text") | {type, name}]' "$TMP/settings.json" 2>/dev/null)" && KEEPK="$(echo "$HAVE" | jq -c '["plain_text","secret_text"] + map(.type) | unique')" || die "Couldn't read what's already on command-$SLUG in Cloudflare, so nothing was changed there. Try again in a minute." ;;
+    404) ;;
+    *) die "Couldn't read what's already on command-$SLUG in Cloudflare (${HC:-no answer}), so nothing was changed there. Try again in a minute." ;;
+  esac
+fi
+META="$(jq -n --argjson keep "$KEEPK" --arg o "https://$HOST" --arg k "$KEY" --arg s "$SEAL" --arg st "$SETUP" --arg u "$SB_URL" --arg sv "$SVC" --arg a "$ANTH" --arg oa "$OPENAI" --arg tg "$TG" --arg g "$GHL" --arg gl "$GHL_LOC" --arg sr "$STRIPE" --arg fl "$FLEET" --arg ae "$AEMAIL" --arg ta "${TEST_ACADEMY:-}" '
   def sec($n; $v): if $v == "" then empty else {type:"secret_text", name:$n, text:$v} end;
   {main_module:"worker.mjs", compatibility_date:"2026-11-01",
-   bindings: [ {type:"plain_text", name:"PUBLIC_ORIGIN", text:$o}, sec("STUDIO_TEST_KEY";$k), sec("SEAL_KEY";$s), sec("SETUP_TOKEN";$st), sec("FLEET_TOKEN";$fl), sec("SUPABASE_URL";$u), sec("SUPABASE_SECRET_KEY";$sv), sec("ANTHROPIC_API_KEY";$a), sec("OPENAI_API_KEY";$oa), sec("TELEGRAM_BOT_TOKEN";$tg), sec("GHL_TOKEN";$g), (if $gl == "" then empty else {type:"plain_text", name:"GHL_LOCATION_ID", text:$gl} end), sec("STRIPE_READ_KEY";$sr), sec("ALERT_EMAIL";$ae), (if $ta == "1" then {type:"plain_text", name:"COMMAND_2FA", text:"off"} else empty end) ] }')"
+   bindings: [ {type:"plain_text", name:"PUBLIC_ORIGIN", text:$o}, sec("STUDIO_TEST_KEY";$k), sec("SEAL_KEY";$s), sec("SETUP_TOKEN";$st), sec("FLEET_TOKEN";$fl), sec("SUPABASE_URL";$u), sec("SUPABASE_SECRET_KEY";$sv), sec("ANTHROPIC_API_KEY";$a), sec("OPENAI_API_KEY";$oa), sec("TELEGRAM_BOT_TOKEN";$tg), sec("GHL_TOKEN";$g), (if $gl == "" then empty else {type:"plain_text", name:"GHL_LOCATION_ID", text:$gl} end), sec("STRIPE_READ_KEY";$sr), sec("ALERT_EMAIL";$ae), (if $ta == "1" then {type:"plain_text", name:"COMMAND_2FA", text:"off"} else empty end) ] }
+  + (if ($keep|length) > 0 then {keep_bindings:$keep} else {} end)')"
 printf '%s' "$META" > "$TMP/metadata.json"; cp "$WORKER" "$TMP/worker.mjs"
 R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG" -F "metadata=@$TMP/metadata.json;type=application/json" -F "worker.mjs=@$TMP/worker.mjs;type=application/javascript+module")"; cfok "$R"
 ok "Command uploaded as command-$SLUG with its own keys"
 R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG/schedules" -H "Content-Type: application/json" -d '[{"cron":"0 * * * *"},{"cron":"5,10,15,20,25,30,35,40,45,50,55 * * * *"}]')"; cfok "$R"
 ok "Hourly team schedule on, plus the 5-minute voice call check"
+# v479 (SHOULD 104) the extras go on in their own step, after their Command is up without them, so a "no" from Cloudflare
+# never stops the setup. The queue is only attached once something reads it: a queue nobody reads would hold jobs for good.
+has_extra() { echo "$HAVE" | jq -e --arg n "$1" 'any(.[]; .name == $n)' >/dev/null; }
+queue_on() {
+  local q="command-$SLUG-jobs" id r
+  r="$(cf "$CF_API/accounts/$ACC/queues?name=$q" || true)"
+  id="$(echo "$r" | jq -r --arg q "$q" '[.result[]? | select(.queue_name == $q)][0].queue_id // empty' 2>/dev/null || true)"
+  if [ -z "$id" ]; then
+    r="$(cf -X POST "$CF_API/accounts/$ACC/queues" -H "Content-Type: application/json" -d "$(jq -n --arg q "$q" '{queue_name:$q}')" || true)"
+    id="$(echo "$r" | jq -r 'select(.success == true) | .result.queue_id // empty' 2>/dev/null || true)"
+    [ -n "$id" ] || { WHY="$(cfwhy "$r")"; return 1; }
+  fi
+  r="$(cf "$CF_API/accounts/$ACC/queues/$id/consumers" || true)"
+  echo "$r" | jq -e --arg s "command-$SLUG" 'any(.result[]?; (.script_name // .script // .service) == $s)' >/dev/null 2>&1 && return 0
+  r="$(cf -X POST "$CF_API/accounts/$ACC/queues/$id/consumers" -H "Content-Type: application/json" -d "$(jq -n --arg s "command-$SLUG" '{type:"worker", script_name:$s, settings:{batch_size:1, max_retries:3}}')" || true)"
+  cfyes "$r" || { WHY="$(cfwhy "$r")"; return 1; }
+}
+EXTRAS_ON="$(echo "$HAVE" | jq -r '[.[] | select(.type == "queue" or .type == "ai" or .type == "browser") | if .type == "queue" then "job queue" elif .type == "ai" then "Cloudflare AI" else "browser" end] | unique | join(", ")')"
+[ -n "$EXTRAS_ON" ] && ok "Kept the extras already on their Command: $EXTRAS_ON"
+if [ "$EXTRAS" = yes ]; then
+  ADD='[]'; WHY=""
+  has_extra AI || ADD="$(echo "$ADD" | jq -c '. + [{type:"ai", name:"AI"}]')"
+  has_extra BROWSER || ADD="$(echo "$ADD" | jq -c '. + [{type:"browser", name:"BROWSER"}]')"
+  if ! has_extra COMMAND_QUEUE; then
+    if queue_on; then ADD="$(echo "$ADD" | jq -c --arg q "command-$SLUG-jobs" '. + [{type:"queue", name:"COMMAND_QUEUE", queue_name:$q}]')"
+    else warn "No job queue: Cloudflare said \"$WHY\". Jobs wait for the hourly run instead. If it's about permission, add Account > Queues > Edit to your Cloudflare token, then run this again."; fi
+  fi
+  if [ "$ADD" != '[]' ]; then
+    jq -n --argjson have "$HAVE" --argjson add "$ADD" '{main_module:"worker.mjs", compatibility_date:"2026-11-01", keep_bindings:((["secret_text","plain_text"] + ($have|map(.type)))|unique), bindings:$add}' > "$TMP/extras.json"
+    R="$(cf -X PUT "$CF_API/accounts/$ACC/workers/scripts/command-$SLUG" -F "metadata=@$TMP/extras.json;type=application/json" -F "worker.mjs=@$TMP/worker.mjs;type=application/javascript+module" || true)"
+    if cfyes "$R"; then
+      EXTRAS_ON="$(jq -rn --argjson b "$(echo "$HAVE" | jq -c --argjson add "$ADD" '. + $add')" '[$b[] | if .type == "queue" then "job queue" elif .type == "ai" then "Cloudflare AI" elif .type == "browser" then "browser" else empty end] | unique | join(", ")')"
+      ok "Extras on: $EXTRAS_ON"
+    else warn "The extras aren't on: Cloudflare said \"$(cfwhy "$R")\". Their Command works without them; run this again to try once more."; fi
+  fi
+fi
 
 say "3/5 Web address"
 ZONE="$(cf "$CF_API/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')"; [ -n "$ZONE" ] || die "Couldn't find $ZONE_NAME in your Cloudflare account."
@@ -258,6 +323,7 @@ OUT="$ROOT/Client setups/$SLUG (KEEP PRIVATE).txt"
   echo "Alert email:        ${AEMAIL:-none (alerts go to their Telegram only; add ALERT_EMAIL in Cloudflare later)}"
   echo "Time zone:          $CTZ (morning brief at 7am their time; change it in their Settings › Brand & features)"
   echo "Outside watch:      $WATCH_NOTE"
+  echo "Cloudflare extras:  ${EXTRAS_ON:-none (HOW TO SET UP A CLIENT.txt says how to add them later)}"
   echo
   echo "Sign-in links (Face ID / passkey, each works once, 7 days):"
   echo "$R" | jq -r '.invites[] | "  \(.name) (\(.role)): \(.link)"'

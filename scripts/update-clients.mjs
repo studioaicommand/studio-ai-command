@@ -1,6 +1,6 @@
 // Safe update of every client Command (Workers named command-<name>) to a new build.
 // 1) A canary first: the client named in CANARY, or "command-test-academy". It never picks a real client by itself.
-// 2) Each client: backup downloaded first (stops that client if it can't), code-only upload (keys and settings stay),
+// 2) Each client: backup downloaded first (stops that client if it can't), code-only upload (keys, settings and extras like a job queue stay),
 //    then a real health check: the new version is live AND /api/v1/instance/health says the database answers.
 // 3) A client that fails is put straight back on its backup, and the rollout stops so no one else is touched.
 // 4) Every backup is kept in BACKUP_DIR, and `--rollback <name>` puts a client back on its newest backup any time later.
@@ -19,13 +19,23 @@ export async function run(o = {}) {
   if (!TOKEN || !ACC) throw new Error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are needed.");
   const hostBase = (h) => (o.hostOverride ? o.hostOverride + "/" + h : "https://" + h);
   const cf = async (p, init = {}) => { const r = await fetch(API + p, { ...init, headers: { ...H, ...(init.headers || {}) } }); return r; };
+  // v479 (SHOULD 104) an upload drops every kind of binding it doesn't name in keep_bindings, so what a client has is read
+  // first and every kind of it is named: extras added by the kit or by hand (job queue, Cloudflare AI, browser, storage)
+  // stay. If it can't be read, every kind Cloudflare lists is named. Reading never shows a key's value.
+  const KEEP = ["secret_text", "plain_text", "secret_key", "json"];
+  const ALL_KINDS = [...KEEP, "queue", "ai", "browser", "vectorize", "kv_namespace", "r2_bucket", "d1", "hyperdrive", "analytics_engine", "durable_object_namespace", "service", "version_metadata"];
+  const attached = async (name) => { try { const r = await cf(`/accounts/${ACC}/workers/scripts/${name}/settings`); const j = await r.json(); return r.ok && j.success !== false && Array.isArray(j.result?.bindings) ? j.result.bindings.filter((b) => b && b.name && b.type) : null; } catch { return null; } };
   const upload = async (name, src) => {
+    const had = await attached(name), keep = had ? [...new Set([...KEEP, ...had.map((b) => b.type)])] : ALL_KINDS;
     const form = new FormData();
-    form.append("metadata", new Blob([JSON.stringify({ main_module: "worker.mjs", compatibility_date: "2026-11-01", keep_bindings: ["secret_text", "plain_text", "secret_key"] })], { type: "application/json" }));
+    form.append("metadata", new Blob([JSON.stringify({ main_module: "worker.mjs", compatibility_date: "2026-11-01", keep_bindings: keep })], { type: "application/json" }));
     form.append("worker.mjs", new Blob([src], { type: "application/javascript+module" }), "worker.mjs");
     const j = await (await cf(`/accounts/${ACC}/workers/scripts/${name}`, { method: "PUT", body: form })).json().catch(() => ({}));
     if (!j.success) throw new Error("Cloudflare refused it: " + ((j.errors || []).map((e) => e.message).join("; ") || "no reason given"));
+    return had;
   };
+  // What a client had before the upload and doesn't have after it (names only). Empty when either can't be read.
+  const lost = async (name, had) => { const now = had && await attached(name); return now ? had.filter((b) => !now.some((x) => x.name === b.name)).map((b) => b.name) : []; };
   const download = async (name) => {
     const r = await cf(`/accounts/${ACC}/workers/scripts/${name}/content/v2`);
     let t = "";
@@ -100,10 +110,15 @@ export async function run(o = {}) {
     fs.writeFileSync(path.join(dir, n + ".mjs"), backup);
     try { const mg = await migrate(n); if (mg.ok) { out.migrated.push(n); log("✔ " + n + ": database brought up to date"); } else if (mg.missing) log("! " + n + ": no Supabase project called " + n + ", so its database wasn't updated"); }
     catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". It wasn't touched. Stopping."); break; }
-    try { await upload(n, code); } catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". Stopping."); break; }
+    let had = null;
+    try { had = await upload(n, code); } catch (e) { out.failed = n; log("✖ " + n + ": " + e.message + ". Stopping."); break; }
     let ok = !h;
     for (let t = 0; t < TRIES && !ok; t++) { if (t) await sleep(POLL); const hc = await health(h); ok = hc.ok && hc.version === NEWV; }
-    if (ok) { out.updated.push(n); log("✔ " + n + " updated and healthy" + (h ? "" : " (no web address to check)")); if ((await voiceCron(n)) === "added") (out.voice_cron = out.voice_cron || []).push(n); }
+    if (ok) { out.updated.push(n); log("✔ " + n + " updated and healthy" + (h ? "" : " (no web address to check)")); if ((await voiceCron(n)) === "added") (out.voice_cron = out.voice_cron || []).push(n);
+      if (!had) log("! " + n + ": couldn't read what's attached to it in Cloudflare, so every kind was kept but that couldn't be checked");
+      const gone = await lost(n, had);
+      if (gone.length) { out.failed = n; out.lost = gone; log("✖ " + n + " is updated and working, but Cloudflare dropped " + gone.join(", ") + " from it. Add " + (gone.length > 1 ? "them" : "it") + " back in Cloudflare › Workers › " + n + " › Settings › Bindings. Stopping, so no one else is touched."); break; }
+    }
     else {
       out.failed = n; log("✖ " + n + " failed its health check after updating. Putting it back.");
       try { await upload(n, backup); out.rolled_back.push(n); log("✔ " + n + " restored to its previous version."); } catch (e) { log("✖ " + n + ": restore failed (" + e.message + "). Upload " + path.join(dir, n + ".mjs") + " in Cloudflare now."); }
