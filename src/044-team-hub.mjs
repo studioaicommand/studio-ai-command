@@ -1258,7 +1258,7 @@ async function inboxHandle(env, body, hold = {}) {
   if (typeof quoteReply === 'function') { const qr = await quoteReply(env, { contactId, text, channel, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (qr && qr.error) console.error('quote reply:', qr.error); }
   // v444 (PREMIUM 11a) an answer to "how did we go?": a short one gets the thank-you with the review link, a longer one the usual draft with the link added
   let rf444 = null;
-  if (typeof reviewFirstReply === 'function') { rf444 = await reviewFirstReply(env, { contactId, text, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (rf444 && rf444.error) { console.error('review first:', rf444.error); rf444 = null; } else if (rf444 && rf444.handled) return { review_first: rf444 }; }
+  if (typeof reviewFirstReply === 'function') { rf444 = await reviewFirstReply(env, { contactId, text, msgId, settings }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) })); if (rf444 && rf444.hold) return { error: 'review first: ' + rf444.error }; /* v490 (SHOULD 113) a short message that may be their answer, and the database can't say: kept for the next sweep */ if (rf444 && rf444.error) { console.error('review first:', rf444.error); rf444 = null; } else if (rf444 && rf444.handled) return { review_first: rf444 }; }
 
   // Never handle the same message twice; cap volume.
   // v245 (48) fail closed: if the database can't say whether this message was already answered (or today's count),

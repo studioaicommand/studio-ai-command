@@ -27,6 +27,10 @@
 //   back under another id (the webhook's stand-in id, then the hourly sweep's real one) isn't a new message.
 // - v489 (SHOULD 112) a tag GoHighLevel keeps refusing is tried for 2 days, then the owner is told once who wasn't asked
 //   and nothing more is tried (rfTagTell below).
+// - v490 (SHOULD 113) a short answer whose link can't be made just now (GoHighLevel can't be read, or the database can't be
+//   read or can't save the card) counts as answered too: no usual reply, and the thank-you with the link goes in the hourly
+//   run. When the database can't even say whether they were asked, or can't take the answer, the message is kept and the
+//   next sweep looks again (rfHold), like any message that couldn't be handled. A long answer or a question still gets its reply.
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -355,12 +359,19 @@ async function reviewLaterTick(env) {
 // The thank-you with the review link (or, with the GoHighLevel review workflow, the review tag). Once per person.
 async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s }) {
   let links;
-  try { links = await rfLinkCards(env, cid); } catch (e) { return { error: String(e.message || e) }; }
+  try { links = await rfLinkCards(env, cid); } catch (e) { return { error: String(e.message || e), wait: true }; }
+  // v490 a card whose save landed without answering: the owner hasn't seen it yet
+  const lost = async () => {
+    const r = await reviewLost(env, { type: "ghl_followup", id: await reviewCardId("review_link", cid), settings });
+    if (r && !r.error) s.people[cid] = { ...(s.people[cid] || {}), linked: s.people[cid]?.linked || new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
+    return r && r.error ? { ...r, wait: true } : r;
+  };
+  if (links.length) { const r = await lost(); if (r) return r; }
   if (msgId && links.some((a) => a.params && a.params.message_id === msgId)) return { duplicate: true };
   if (links.length) { s.people[cid] = { ...(s.people[cid] || {}), linked: s.people[cid]?.linked || new Date().toISOString() }; return { skipped: "already sent the review link" }; }
   if (cfg.review_flow !== "command" && cfg.reviews !== "auto") {
     const r = await reviewTagAsk(env, { cid, settings, msgId, retry: true, why: (nm) => answered ? nm + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"." : ".") : nm + " didn't answer how did we go in " + RF_WAIT_DAYS + " days." });
-    if (r.error) return r;
+    if (r.error) return { ...r, wait: true };
     s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: r.queued ? "tag_card" : "skipped", ...(msgId ? { msg: msgId } : {}) };
     return r;
   }
@@ -387,15 +398,23 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
   }
   if (!cfg.review_link) return { skipped: "no review link set" };
   let ct = null;
-  try { ct = (await getContact(env, cid))?.contact || null; } catch { return { error: "couldn't read the contact" }; }
+  try { ct = (await getContact(env, cid))?.contact || null; } catch (e) {
+    if (!ghlGone(e)) return { error: "couldn't read the contact", wait: true };
+    s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "gone" };
+    return { skipped: "that contact isn't in GoHighLevel any more" };
+  }
+  if (!ct) return { error: "couldn't read the contact", wait: true };
   const channel = rfChannel(ct, cfg);
   if (!channel) { s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "unreachable" }; return { skipped: "can't be contacted" }; }
   const { owner, biz } = rfWho(inst);
   const first = rfFirst(ct), name = rfName(ct);
   const { subject, message } = rfLinkMessage({ channel, first, owner, biz, link: cfg.review_link, answered });
   const reason = ((answered ? name + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"" : ".") : name + " didn't answer how did we go in " + RF_WAIT_DAYS + " days.") + " Everyone gets the Google review link once, whatever they said." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
-  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Review link to " + name).slice(0, 200), reason, params: { kind: "review_link", answered: !!answered, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, ...(msgId ? { message_id: msgId } : {}), ...(answered ? { inbound: String(text || "").slice(0, 1000) } : {}) }, status: "pending" }]).catch(() => []);
-  if (!row) return { error: "could not save" };
+  let made;
+  try { made = await insertIgnore(env, "team_actions", [{ id: await reviewCardId("review_link", cid), department: "head_of_sales", type: "ghl_followup", title: ("Review link to " + name).slice(0, 200), reason, params: { kind: "review_link", answered: !!answered, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, ...(msgId ? { message_id: msgId } : {}), ...(answered ? { inbound: String(text || "").slice(0, 1000) } : {}) }, status: "pending" }], "id"); }
+  catch { return { error: "could not save", wait: true }; } // it may have landed: the hourly run looks before it makes another
+  const row = Array.isArray(made) && made[0];
+  if (!row) return (await lost()) || { skipped: "already sent the review link" };
   s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
   if (cfg.reviews === "auto") return inboxAutoReview(env, row, settings); // v485 (SHOULD 108) held by a blip: the owner has the card, so it counts as made, like Approve first
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
@@ -403,7 +422,8 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
 }
 // v487 (SHOULD 110) has their answer been dealt with? Yes when the link or tag is made or sent, when its send was tried and
 // the owner was told (told), and when the hourly run will put the tag on (later).
-const rfMade = (r) => !r.error || !!r.told || !!r.later;
+// v490 (SHOULD 113) or, for a short answer, when it couldn't be made just now and the hourly run will make it (wait).
+const rfMade = (r, short) => !r.error || !!r.told || !!r.later || (!!short && !!r.wait);
 // v487 the same message again: the same id, or the same words when either id is the webhook's stand-in ("p-...", used when
 // GoHighLevel's history couldn't be read; the sweep comes back later with the real one)
 const rfSaid = async (text) => (await sha(String(text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 1000))).slice(0, 16);
@@ -413,18 +433,27 @@ const rfSame = (was, msgId, said) => !!was && !!msgId && (was.msg === msgId || (
 async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
   const cid = String(contactId || "");
   if (!cid) return null;
+  // v490 (SHOULD 113) what can't be read or saved now: a short message is kept for the next sweep (hold: it may be their
+  // answer, and a usual reply now plus the link later would be two messages for it); anything longer is answered as usual
+  const short = rfShortAnswer(text), rfHold = (why) => ({ error: why, ...(short ? { hold: true } : {}) });
   const asks = await rfAskCards(env, cid).catch(() => null);
-  if (!asks) return null;
+  if (!asks) { const i = short ? await instGet(env).catch(() => null) : null; return short && (!i || i.unread || i.custom) ? rfHold("couldn't read whether they were asked how it went") : null; }
   const T = Date.now(), at = (a) => Date.parse(a.decided_at || a.created_at || "") || 0;
   const ask = asks.filter((a) => a && a.params && a.params.ask_first && a.status === "done" && at(a) <= T && T - at(a) < RF_ANSWER_DAYS * 864e5).sort((a, b) => at(b) - at(a))[0];
   if (!ask) return null;
   const inst = await instGet(env).catch(() => null);
-  if (!inst || !inst.custom) return null;
+  if (!inst || inst.unread) return rfHold("couldn't read this business's profile");
+  if (!inst.custom) return null;
+  // the owner's real settings: a failed read must never turn "Auto-send" or their own link into the defaults
+  const rd = await secGetStrict(env, "inbox");
+  if (!rd.ok && short) return rfHold("couldn't read the review settings");
+  if (rd.ok) settings = { ...settings, inbox: rd.value || {} };
   const cfg = inboxSettings(settings);
   if (cfg.reviews === "off") return null;
   const s = await rfState(env).catch(() => null);
-  if (!s) return { error: "couldn't read who was asked" };
-  const me = s.people[cid] || {}, said = await rfSaid(text);
+  if (!s) return rfHold("couldn't read who was asked");
+  let me = s.people[cid] || {};
+  const said = await rfSaid(text);
   if (me.low && rfSame({ msg: me.low.msg, said: me.said }, msgId, said)) return { handled: true, skipped: "duplicate" };
   if (me.linked) return rfSame(me, msgId, said) ? { handled: true, skipped: "duplicate" } : null;
   if (me.low) return null; // v445 their next message after a low answer is answered as usual
@@ -433,24 +462,28 @@ async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
   const claim = rfClaimKey(cid, ask.id);
   let won;
   try { won = await insertIgnore(env, "team_settings", [{ key: claim, value: { cid, at: new Date().toISOString(), said, ...(msgId ? { msg: msgId } : {}) }, updated_at: new Date().toISOString() }], "key"); }
-  catch (e) { return { error: "couldn't claim their answer: " + String((e && e.message) || e).slice(0, 100) }; }
+  catch (e) { return rfHold("couldn't claim their answer: " + String((e && e.message) || e).slice(0, 100)); }
   if (!Array.isArray(won) || !won.length) {
-    const cv = await rfClaimRead(env, claim).catch(() => null);
-    return rfSame(cv, msgId, said) ? { handled: true, skipped: "duplicate" } : null;
+    let cv;
+    try { cv = await rfClaimRead(env, claim); } catch { return short ? rfHold("couldn't read who has their answer") : null; }
+    if (!rfSame(cv, msgId, said)) return null;
+    // v490 the same answer, claimed by an earlier run that couldn't finish (nothing was recorded): finish it now. The inbox
+    // handles one copy of a message at a time, and what that run did make is found again: the alert, the cards, the tag.
+    if (!short || me.answered) return { handled: true, skipped: "duplicate" };
+    if (cfg.review_flow !== "command" && !me.tag_try) me = { ...me, tag_try: cv.at || new Date().toISOString() };
   }
-  s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString(), said };
-  const short = rfShortAnswer(text);
+  s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString(), said, ...(short && msgId ? { msg: msgId } : {}) }; // v490 msg: the same "5!" again after the hourly run's link isn't a new message
   let out;
   const low = rfLow(text);
   if (low) {
     // v445 (11b1) a low answer: the owner is told straight away with a make-it-right card; the link still goes once
     const m = await rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score: low.score, claim }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) }));
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
-    out = m.alerted || m.card || rfMade(r) ? { handled: true, low: m, link: r } : { error: r.error };
+    out = m.alerted || m.card || rfMade(r, short) ? { handled: true, low: m, link: r } : { error: r.error };
   } else if (short || cfg.review_flow !== "command") {
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
     if (r.duplicate) return { handled: true, skipped: "duplicate" };
-    out = rfMade(r) ? { handled: short, link: r } : { error: r.error };
+    out = rfMade(r, short) ? { handled: short, link: r } : { error: r.error };
   } else out = { append: rfLinkLine(cfg.review_link), contact_id: cid };
   await rfSave(env, s).catch(() => {});
   return out;
@@ -509,10 +542,13 @@ async function reviewFirstTick(env, { force = false } = {}) {
   const inst = await instGet(env).catch(() => null);
   if (!inst || !inst.custom) return { skipped: "Studio's own Command" };
   if (!enabled(env)) return { skipped: "GHL not connected" };
-  const settings = await getSettings(env).catch(() => ({}));
+  if (!force) { const now = await localNow(env); if (now.hour < 9 || now.hour >= 18) return { skipped: "outside working hours" }; }
+  // v490 the owner's real settings or nothing, as in reviewLaterTick
+  const rd = await secGetStrict(env, "inbox");
+  if (!rd.ok) throw new Error("the review settings couldn't be read");
+  const settings = { ...(await getSettings(env)), inbox: rd.value || {} };
   const cfg = inboxSettings(settings);
   if (cfg.reviews === "off") return { skipped: "review requests are off" };
-  if (!force) { const now = await localNow(env); if (now.hour < 9 || now.hour >= 18) return { skipped: "outside working hours" }; }
   const T = Date.now();
   const asks = await select(env, "team_actions", "type=eq.ghl_followup&params->>kind=eq.review&status=eq.done&decided_at=gte." + encodeURIComponent(new Date(T - RF_ANSWER_DAYS * 864e5).toISOString()) + "&select=id,params,created_at,decided_at&order=decided_at.desc&limit=300");
   if (!Array.isArray(asks)) throw new Error("review cards couldn't be read");
