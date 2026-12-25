@@ -208,7 +208,7 @@ async function execute(env, type, p) {
       return enrolInCampaign(env, await getSettings(env), p);
     }
     case "outreach_email": {
-      const email = String(p.email || "").trim().toLowerCase();
+      const email = emailTidy(p.email); // v491 an older card with a trailing \ still sends to the right address
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Invalid email address.");
       const since = new Date(Date.now() - 864e5).toISOString();
       const sentToday = await select(env, "team_actions", `type=eq.outreach_email&status=eq.done&decided_at=gte.${since}&select=id`);
@@ -969,7 +969,7 @@ function trim(r) {
 // "concept ready", its follow-up, demo-watcher follow-ups, call follow-ups). Returns "" when it's fine to send, or the
 // reason it isn't. Replies to someone who wrote back, and a demo they asked for on a call, are never held back.
 async function prospectMailHold(env, { contactId, email, prospectId } = {}) {
-  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(String(email).toLowerCase()) : "";
+  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(typeof emailTidy === "function" ? emailTidy(email) : String(email).toLowerCase()) : ""; // v491 cleaned like the saved address
   if (!q) return "";
   const rows = await select(env, "agent_prospects", q + "&select=id,business_name,status,enrolled_at,leak_report&limit=1").catch(() => null);
   if (!Array.isArray(rows)) return "Couldn't check when this business was last emailed (the database didn't answer), so this waits rather than risk two emails in a day."; // v287 R21 fail closed
@@ -981,7 +981,7 @@ async function prospectMailHold(env, { contactId, email, prospectId } = {}) {
   return "";
 }
 async function prospectMailSent(env, { contactId, email, prospectId } = {}) {
-  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(String(email).toLowerCase()) : "";
+  const q = prospectId ? "id=eq." + encodeURIComponent(prospectId) : contactId ? "ghl_contact_id=eq." + encodeURIComponent(contactId) : email ? "email=eq." + encodeURIComponent(typeof emailTidy === "function" ? emailTidy(email) : String(email).toLowerCase()) : ""; // v491 cleaned like the saved address
   if (!q) return;
   const [p] = await select(env, "agent_prospects", q + "&select=id,leak_report&limit=1").catch(() => []);
   if (p) await update(env, "agent_prospects", "id=eq." + encodeURIComponent(p.id), { leak_report: { ...(p.leak_report || {}), last_mail_at: new Date().toISOString() } }).catch(() => {});

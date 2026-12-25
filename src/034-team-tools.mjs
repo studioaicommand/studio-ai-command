@@ -3184,6 +3184,11 @@ async function runTool(name, input, ctx) {
     // from the AI); Studio's cards stay Brisbane and carry nothing new
     if (/^ghl_appointment_/.test(type)) { delete params.biz_tz; const tz255 = await localTz(env); if (tz255 !== "Australia/Brisbane") params.biz_tz = tz255; }
     if (appt369) { if (appt369.start) params.when = fmtBne(appt369.start, params.biz_tz); else delete params.when; } // v369 the appointment's own time
+    if ((type === "outreach_email" || type === "campaign_enrol") && params.email != null) { // v491 the card carries the cleaned address
+      const e491 = emailTidy(params.email);
+      if (!EMAIL_OK.test(e491)) return { ok: false, not_queued: true, error: `"${String(params.email).slice(0, 120)}" isn't a usable email address, so nothing was saved. Check the address on their website, or call them instead.` };
+      params.email = e491;
+    }
     if (["outreach_email", "ghl_email", "campaign_enrol"].includes(type)) {
       if (!params.contact_name && params.prospect_id) {
         const [pr] = await select(env,"agent_prospects","id=eq."+enc(params.prospect_id)+"&select=decision_maker&limit=1");
@@ -3390,6 +3395,7 @@ async function runTool(name, input, ctx) {
         return { error: "Invalid website" };
       }
       const website = site.origin.replace(/^http:/, "https:").replace("://www.", "://");
+      if (input.email) { const e491 = emailTidy(input.email); input.email = EMAIL_OK.test(e491) ? e491 : ""; } // v491 a trailing \, %20, mailto: or http:// never reaches the prospect, the card or the one-a-day check
       const row = { business_name: String(input.business_name).slice(0, 200), website, email: input.email || null, phone: input.phone || null, instagram: input.instagram || null, location: input.location || null, niche: input.niche || null, leak: String(input.leak).slice(0, 500), evidence: String(input.evidence).slice(0, 2e3), opener: String(input.opener).slice(0, 1500), score: clamp(input.score, 1, 10, 5), source_url: input.source_url || null, updated_at: now3() };
       for (const k of ["vertical", "decision_maker", "email_source_url", "consent_basis", "email_subject", "email_body"]) if (input[k]) row[k] = String(input[k]).slice(0, k === "email_body" ? 3e3 : 500);
       if (row.email_body && row.decision_maker) row.email_body = demoPersonaliseGreeting(demoContactName(row.decision_maker),row.email_body);
