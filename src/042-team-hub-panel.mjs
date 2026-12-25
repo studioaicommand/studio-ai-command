@@ -736,8 +736,8 @@ var HUB_PANEL = `
         item.querySelectorAll("[data-k]").forEach((f) => (params[f.dataset.k] = f.value));
         item.querySelectorAll("button").forEach((x) => (x.disabled = true));
         try {
-          await api("/actions/" + item.dataset.id + "/" + b.dataset.do, { method: "POST", body: b.dataset.do === "approve" ? { params } : {}, long: true });
-          toast(b.dataset.do === "approve" ? "Done \u2713" : "Rejected");
+          const r = await api("/actions/" + item.dataset.id + "/" + b.dataset.do, { method: "POST", body: b.dataset.do === "approve" ? { params } : {}, long: true });
+          toast(r && r.note ? r.note : b.dataset.do === "approve" ? "Done \u2713" : "Rejected");
           item.remove();
           if (!list.querySelector(".st-act")) renderApprovals();
           loadSummary();

@@ -945,8 +945,8 @@ ${STUDIO_APP_BUSINESS}
   async function decide(item, id, what, body) {
     $$("button", item).forEach((x) => (x.disabled = true));
     try {
-      await team("/actions/" + id + "/" + what, { method: "POST", body, long: true });
-      toast(what === "approve" ? "Done \u2713" : "Rejected. The team will learn from it.", what === "approve" ? "ok" : "");
+      const r = await team("/actions/" + id + "/" + what, { method: "POST", body, long: true });
+      toast(r && r.note ? r.note : what === "approve" ? "Done \u2713" : "Rejected. The team will learn from it.", what === "approve" ? "ok" : "");
       item.style.transition = "opacity .3s,transform .3s"; item.style.opacity = "0"; item.style.transform = "translateX(20px)";
       setTimeout(() => { item.remove(); if (!$("#aList [data-id]")) render(); }, 300);
       bust("pending", "summary", "campaign", "prospects"); refreshBadges(true);

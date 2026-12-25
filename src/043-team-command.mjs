@@ -583,7 +583,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     }
     const row = await approveAction(env, a.id, edits);
     if (edits) await learn(env, `Ty edited "${a.title}" before approving. Changed: ${Object.keys(edits).join(", ")}. Final: ${JSON.stringify(edits).slice(0, 400)}`);
-    return { ok: true, done: row.status, title: a.title, result: row.status === "done" ? "Completed" : row.result };
+    return { ok: true, done: row.status, title: a.title, result: row.note || (row.status === "done" ? "Completed" : row.result) };
   }
   if (name === "ask_department_head") {
     if(!env.ANTHROPIC_API_KEY)throw Error('The AI team needs ANTHROPIC_API_KEY.');

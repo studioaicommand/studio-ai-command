@@ -814,8 +814,35 @@ async function putBackAction(env, id) {
   await audit(env, { actor: "Owner", action: "put_back", target_type: a.type, target_id: id, summary: a.title + ": put back to waiting after a send GoHighLevel didn't take or confirm" });
   return rows[0];
 }
+// v483 (SHOULD 106) How a card ended is saved apart from doing it, so a database blip right after a send never makes a message
+// that went read as failed. The save is tried up to three times; null when it still didn't save. The send itself is never
+// tried again here. Only this approval's own claim is ever changed (its running card, by its claim time): if an earlier try
+// did land without answering and the card has moved on since, a later try can't pull it back to waiting or send it twice.
+async function saveEnding(env, action, claim, patch) {
+  const t0 = Date.now();
+  for (let n = 1; ; n++) {
+    try { const [row] = await update(env, "team_actions", `id=eq.${action.id}&status=eq.running&decided_at=eq.${claim}`, patch); return row || { ...action, ...patch }; }
+    catch (err) {
+      console.error("card ending not saved (try " + n + "):", action.id, String((err && err.message) || err).slice(0, 150));
+      if (n >= 3 || Date.now() - t0 > 2e4) return null;
+      await dbWait(n === 1 ? 300 : 900);
+    }
+  }
+}
+function wentUnsaved(type, result) {
+  return PUT_BACK_TYPES.has(type) && !(result && result.skipped) ? "This went, but Command couldn't save that just now. There's no need to send it again." : "This was done, but Command couldn't save that just now. There's no need to do it again.";
+}
+// A card whose ending never saved stays "running" in the database, where nothing sends it again. Past decisions shows it once
+// it's clearly over, without a put back button: from the database alone nobody can tell whether it went.
+var ENDING_LOST_MS = 10 * 6e4;
+function endingLost(a) {
+  const at = Date.parse((a && a.decided_at) || "");
+  if (!a || a.status !== "running" || !at || Date.now() - at < ENDING_LOST_MS) return null;
+  return { ...a, status: "not saved", result: { error: "Command couldn't save how this ended. " + (PUT_BACK_TYPES.has(a.type) ? "It may have gone: look in Conversations before sending anything again." : "It may have been done: check before doing it again.") } };
+}
 async function approveAction(env, id, editedParams) {
-  const claimed = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, { status: "running", decided_at: now() });
+  const claim = now();
+  const claimed = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, { status: "running", decided_at: claim });
   if (!claimed.length) throw new Error("This action isn't pending any more.");
   const action = claimed[0];
   const params = action.params?.source === "demo_followup" ? action.params : editedParams && typeof editedParams === "object" ? { ...action.params, ...editedParams } : action.params;
@@ -824,23 +851,36 @@ async function approveAction(env, id, editedParams) {
     await insert(env, "team_memory", [{ fact: `Ty edited a ${action.type.replace(/_/g, " ")} from ${action.department} before approving (${action.title.slice(0, 80)}). Changes: ${edits.join(" | ")}`.slice(0, 1e3), category: "feedback", department: "owner" }]).catch(() => {
     });
   }
+  let result;
   try {
-    const result = await execute(env, action.type, params);
-    const [row] = await update(env, "team_actions", `id=eq.${id}`, { status: "done", params, result: trim(result) });
+    result = await execute(env, action.type, params);
+  } catch (e0) {
+    let e = sendFailed(action, params, e0);
+    const sendState = e !== e0 && e.sendState;
+    const saved = e.retryable ? await saveEnding(env, action, claim, { status: "pending", decided_at: null, params, result: { held: String(e.message).slice(0, 500), approved: action.type === "campaign_enrol", approved_at: now() } })
+      : await saveEnding(env, action, claim, { status: "failed", params, result: { error: String(e.message).slice(0, 500), ...(sendState ? { put_back: !!e.putBack, send: sendState, detail: e.detail } : {}) } });
+    // v483 the owner still hears why it didn't go, never the database's own error; with nothing saved there is no card to put back or approve again
+    if (!saved) e = Object.assign(new Error((sendState ? sendFailWords(e0, false) : String(e.message || e)) + " Command couldn't save that just now either, so this card may be missing from Approvals."), { sendState });
+    else await audit(env, { actor: "safety check", action: e.retryable ? "held" : "refused", target_type: action.type, target_id: id, summary: `${action.title}: ${String(e.message).slice(0, 300)}` });
+    e.waiting = !!e.retryable && action.type !== "campaign_enrol"; // v481 (R46) the card is still there for the owner to approve again
+    // v482 a message that was going by itself (Auto-send, autopilot) has nobody watching: tell the owner, once
+    if ((e.putBack || !saved) && sendState && action.auto) await notify(env, "\u26A0\uFE0F <b>" + esc2(action.title) + "</b>\nThis was going by itself. " + esc2(e.message) + (params?.message || params?.body ? "\n\n<i>" + esc2(String(params.message || params.body).slice(0, 500)) + "</i>" : ""), { ...(e.putBack ? { buttons: putBackButtons(id) } : {}), urgent: true }).catch(() => {});
+    throw e;
+  }
+  // From here it has been done: nothing below may make it read as failed, or do it again.
+  const ending = { status: "done", params, result: trim(result) };
+  const row = await saveEnding(env, action, claim, ending);
+  if (!row) {
+    const note = wentUnsaved(action.type, result);
+    if (action.auto && PUT_BACK_TYPES.has(action.type)) await notify(env, "\u2139\uFE0F <b>" + esc2(action.title) + "</b>\nThis was going by itself. " + esc2(note)).catch(() => {});
+    return { ...action, ...ending, note };
+  }
+  try {
     if (!action.auto && EX_SCOPE[action.type]) { const before = brainDraftText(action), after = brainDraftText({ params }); await exSave(env, edits.length && before !== after ? { kind: "edited", type: action.type, dept: action.department, title: action.title, before, after } : { kind: "approved", type: action.type, dept: action.department, title: action.title, text: after }).catch(() => {}); }
     if (!action.auto) await apRecord(env, action, edits.length ? "edited" : "approved").catch(() => {});
     await audit(env, { actor: action.auto ? "autopilot" : "Ty", action: "approved", target_type: action.type, target_id: id, summary: `${action.title}${edits.length ? " (edited first)" : ""}`, details: edits.length ? { edits } : null });
-    return row;
-  } catch (e0) {
-    const e = sendFailed(action, params, e0), sendState = e !== e0 && e.sendState;
-    if (e.retryable) await update(env, "team_actions", `id=eq.${id}`, { status: "pending", decided_at: null, params, result: { held: String(e.message).slice(0, 500), approved: action.type === "campaign_enrol", approved_at: now() } });
-    else await update(env, "team_actions", `id=eq.${id}`, { status: "failed", params, result: { error: String(e.message).slice(0, 500), ...(sendState ? { put_back: !!e.putBack, send: sendState, detail: e.detail } : {}) } });
-    await audit(env, { actor: "safety check", action: e.retryable ? "held" : "refused", target_type: action.type, target_id: id, summary: `${action.title}: ${String(e.message).slice(0, 300)}` });
-    e.waiting = !!e.retryable && action.type !== "campaign_enrol"; // v481 (R46) the card is still there for the owner to approve again
-    // v482 a message that was going by itself (Auto-send, autopilot) has nobody watching: tell the owner, once
-    if (e.putBack && sendState && action.auto) await notify(env, "\u26A0\uFE0F <b>" + esc2(action.title) + "</b>\nThis was going by itself. " + esc2(e.message) + (params?.message || params?.body ? "\n\n<i>" + esc2(String(params.message || params.body).slice(0, 500)) + "</i>" : ""), { buttons: putBackButtons(id), urgent: true }).catch(() => {});
-    throw e;
-  }
+  } catch (e) { console.error("after an approved card:", id, String((e && e.message) || e).slice(0, 150)); }
+  return row;
 }
 async function rejectAction(env, id, note) {
   const rows = await update(env, "team_actions", `id=eq.${id}&status=eq.pending`, {
