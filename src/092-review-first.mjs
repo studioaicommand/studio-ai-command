@@ -19,6 +19,8 @@
 //   already left a review: no tag; can't be read, or GoHighLevel down: the card stays waiting).
 // - v485 (SHOULD 108) on Auto-send, a question or link that couldn't go because GoHighLevel couldn't be asked, or the
 //   database couldn't save it, waits as a card and the owner is asked once on Telegram; nothing tries it again by itself.
+// - v486 (SHOULD 109) a job marked done while GoHighLevel or the database can't answer is remembered and asked for in the
+//   hourly run instead of being lost (reviewLater below).
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -47,15 +49,17 @@ async function rfClaimRead(env, key) {
   if (!Array.isArray(rows)) throw new Error("the answer claim couldn't be read");
   return (rows[0] && rows[0].value) || null;
 }
-async function reviewTagId(cid) {
-  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("review_tag:" + cid)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+// A card's id made from the contact: two runs at once, or a save that landed without answering, can't make a second one
+async function reviewCardId(what, cid) {
+  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(what + ":" + cid)))].map((b) => b.toString(16).padStart(2, "0")).join("");
   return h.slice(0, 8) + "-" + h.slice(8, 12) + "-5" + h.slice(13, 16) + "-a" + h.slice(17, 20) + "-" + h.slice(20, 32);
 }
+const reviewTagId = (cid) => reviewCardId("review_tag", cid);
 const reviewTags = (ct) => (ct.tags || []).map((x) => String(x).toLowerCase());
 const reviewCanReach = (ct) => !!((ct.phone && wbCanContact(ct, "sms")) || (ct.email && wbCanContact(ct, "email")));
 // The card. why(name) is what happened; retry: an unreadable contact is an error (the caller tries again) rather than a
 // card with no name on it (approving checks the contact again either way).
-async function reviewTagAsk(env, { cid, settings, why, retry = false, msgId = null }) {
+async function reviewTagAsk(env, { cid, settings, why, retry = false, msgId = null, again = false }) {
   let ct = null;
   try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
   if (!ct && retry) return { error: "couldn't read the contact" };
@@ -68,8 +72,8 @@ async function reviewTagAsk(env, { cid, settings, why, retry = false, msgId = nu
   const reason = (why(name === "a customer" ? "This customer" : name) + " Approving adds the " + REVIEW_TAG + " tag, and your GoHighLevel review workflow then sends them the request in its own words. Everyone is asked once.\n\nNothing is sent until you approve it.").slice(0, 600);
   let row;
   try { [row] = await insertIgnore(env, "team_actions", [{ id: await reviewTagId(cid), department: "head_of_sales", type: "ghl_tags", title: ("Google review request to " + name).slice(0, 200), reason, params: { kind: "review_tag", add: [REVIEW_TAG], contact_id: cid, contact_name: name, ...(msgId ? { message_id: msgId } : {}) }, status: "pending" }], "id") || []; }
-  catch { return { error: "could not save" }; }
-  if (!row) return { skipped: "their review request card was already made" };
+  catch { return { error: "could not save", retry: true, why: "db" }; }
+  if (!row) return (again && await reviewLost(env, { type: "ghl_tags", id: await reviewTagId(cid), settings })) || { skipped: "their review request card was already made" };
   await askTy(env, row, { settings }).catch(() => null);
   return { queued: true, review: true };
 }
@@ -205,20 +209,24 @@ async function rfLinkCards(env, cid) {
 }
 // The job-done webhook on a client copy with "Ask how it went first" on: the 1 to 5 question instead of the review ask.
 // Returns null to leave it to the old way (Studio's own Command, switched off, no link set, can't be reached).
-async function reviewFirstAsk(env, contactId, settings) {
+async function reviewFirstAsk(env, contactId, settings, { again = false } = {}) {
   const inst = await instGet(env).catch(() => null);
-  if (!inst || !inst.custom) return null;
+  if (!inst || inst.unread) return { error: "couldn't read this business's profile", retry: true, why: "db" }; // v486 never taken for Studio's own
+  if (!inst.custom) return null;
   const cfg = inboxSettings(settings);
   if (!rfOn(cfg) || cfg.reviews === "off") return null;
   if (cfg.review_flow === "command" && !cfg.review_link) return null;
   const cid = String(contactId || "");
   if (!cid) return null;
   let prior;
-  try { prior = await rfAskCards(env, cid); } catch { return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)" }; }
-  if (prior.length) return { skipped: "already asked for a review" };
-  let ct = null;
-  try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
-  if (!ct) return null;
+  try { prior = await rfAskCards(env, cid); } catch { return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)", retry: true, why: "db" }; }
+  if (prior.length) return (again && await reviewLost(env, { type: "ghl_followup", id: await reviewCardId("review_ask", cid), settings })) || { skipped: "already asked for a review" };
+  let ct = null, gone = false;
+  try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { ct = null; gone = ghlGone(e); }
+  if (gone) return { skipped: "that contact isn't in GoHighLevel any more" };
+  // v486 (SHOULD 109) with the tag card (GoHighLevel's review workflow on Approve first) the owner still gets a card now;
+  // every other way needs the contact, so it's asked for later
+  if (!ct) return cfg.review_flow !== "command" && cfg.reviews !== "auto" ? null : { error: "couldn't read the contact", retry: true, why: "contact" };
   const tags = (ct.tags || []).map((x) => String(x).toLowerCase());
   if (tags.includes(REVIEW_TAG) || tags.includes(REVIEW_LEFT)) return { skipped: "already asked for a review" };
   const channel = rfChannel(ct, cfg);
@@ -227,13 +235,116 @@ async function reviewFirstAsk(env, contactId, settings) {
   const first = rfFirst(ct), name = rfName(ct);
   const { subject, message } = rfAskMessage({ channel, first, owner, biz });
   const reason = ("Job or visit marked done in GoHighLevel. Ask how it went first is on, so this asks " + (first || "them") + " for a score from 1 to 5. The Google review " + (cfg.review_flow === "command" ? "link" : "request") + " follows once" + (cfg.review_flow === "command" || cfg.reviews === "auto" ? " in the reply to" : ", as its own card for you to approve, after") + " their answer, or after " + RF_WAIT_DAYS + " days if they don't answer." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
-  const [row] = await insert(env, "team_actions", [{ department: "head_of_sales", type: "ghl_followup", title: ("Ask " + name + " how it went (1 to 5)").slice(0, 200), reason, params: { kind: "review", ask_first: true, flow: cfg.review_flow, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: "pending" }]).catch(() => []);
-  if (!row) return { error: "could not save" };
+  const { row, ...no } = await reviewAskSave(env, cid, { department: "head_of_sales", type: "ghl_followup", title: ("Ask " + name + " how it went (1 to 5)").slice(0, 200), reason, params: { kind: "review", ask_first: true, flow: cfg.review_flow, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: "pending" });
+  if (!row) return no;
   const s = await rfState(env).catch(() => null);
   if (s) { s.people[cid] = { asked: new Date().toISOString(), card: row.id }; await rfSave(env, s).catch(() => {}); }
   if (cfg.reviews === "auto") return { ...(await inboxAutoReview(env, row, settings)), ask_first: true }; // v485 (SHOULD 108) held by a blip: the owner is asked, once
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true, review: true, ask_first: true };
+}
+// v486 (SHOULD 109) the first card for a person (the 1 to 5 question or the review request). Its id comes from the contact,
+// so the webhook and the hourly run at the same moment make one card between them.
+async function reviewAskSave(env, cid, card) {
+  let made;
+  try { made = await insertIgnore(env, "team_actions", [{ id: await reviewCardId("review_ask", cid), ...card }], "id"); }
+  catch { return { error: "could not save", retry: true, why: "db" }; }
+  return Array.isArray(made) && made[0] ? { row: made[0] } : { skipped: "already asked for a review" };
+}
+// A card whose save landed without answering: it's waiting, but the owner was never shown it. They're shown it now, also on
+// Auto-send (nothing goes by itself from here). Null when there's no such card.
+async function reviewLost(env, { type, id, settings }) {
+  let a;
+  try { [a] = await select(env, "team_actions", "id=eq." + id + "&type=eq." + type + "&status=eq.pending&limit=1"); } catch { return { error: "couldn't read their card", retry: true, why: "db" }; }
+  if (!a || a.id !== id || a.status !== "pending" || (a.params && a.params.tg_msg)) return null;
+  if (Date.now() - (Date.parse(a.created_at || "") || 0) < 12e4) return { error: "their card is being made right now", retry: true, why: "db" };
+  if (type === "ghl_followup" && inboxSettings(settings).reviews === "auto") await inboxAutoHeld(env, a, new Error("Command's database didn't answer when this was made, so it's waiting for you."), settings);
+  else { const sent = await askTy(env, a, { settings }).catch(() => null); if (type === "ghl_followup") await inboxRemember(env, a, sent); }
+  return { queued: true, review: true };
+}
+// v486 (SHOULD 109) A job marked done at a moment when the review ask couldn't be made (the contact couldn't be read, the
+// earlier review cards couldn't be read, the card couldn't be saved, the message couldn't be written, or GoHighLevel didn't
+// take the review tag) used to be lost for good, because the webhook comes once. Now the contact is noted (one row a person,
+// review_later:<contact>, no names or words in it) and the hourly run asks again, 9am to 6pm on the business's clock, for 2
+// days. Every try goes through inboxReview from the start with the settings of the day, so opted out, already asked, already
+// reviewed and switched off all still count, and it's one ask a person at most. A message that was tried is never noted
+// here: the card exists by then. If it still can't be made after 2 days the owner is told once, and nothing more is tried.
+var RL_KEY = "review_later:", RL_HOURS = 48, RL_MAX_RUN = 10;
+const rlRow = (cid) => "key=eq." + encodeURIComponent(RL_KEY + String(cid).slice(0, 80));
+async function reviewLater(env, cid, r, settings) {
+  const at = new Date().toISOString();
+  for (let n = 1; ; n++) {
+    try {
+      const won = await insertIgnore(env, "team_settings", [{ key: RL_KEY + String(cid).slice(0, 80), value: { cid: String(cid), at, why: r.why || "", ...(r.why === "tag" ? { tag: true } : {}) }, updated_at: at }], "key");
+      // already noted for an earlier job: the first time counts, but remember that a tag may have been taken
+      if (Array.isArray(won) && !won.length && r.why === "tag") { const [o] = await select(env, "team_settings", rlRow(cid) + "&select=value&limit=1"); if (o && o.value && !o.value.tag) await update(env, "team_settings", rlRow(cid), { value: { ...o.value, tag: true }, updated_at: at }); }
+      return true;
+    } catch (e) {
+      console.error("review ask not noted (try " + n + "):", String((e && e.message) || e).slice(0, 150));
+      if (n >= 3) break;
+      await dbWait(n === 1 ? 300 : 900);
+    }
+  }
+  await notify(env, reviewLaterText(env, [{ cid, why: r.why, tag: r.why === "tag" }], true), { urgent: true, alert: true, settings }).catch(() => null); // it can't even be noted: say so now
+  return false;
+}
+function reviewLaterText(env, people, now) {
+  const one = people.length === 1, tag = people.some((p) => p.tag);
+  const who = people.slice(0, 10).map((p) => "\u2022 " + esc2(p.name || "A customer") + (typeof qfGhlLink === "function" && qfGhlLink(env, p.cid) ? ": " + qfGhlLink(env, p.cid) : "")).join("\n") + (people.length > 10 ? "\n\u2022 and " + (people.length - 10) + " more" : "");
+  return "\u2B50 <b>" + (one ? "A review request" : people.length + " review requests") + " couldn't be made</b>\n" + (one ? "A job was" : "Jobs were") + " marked done, but " +
+    (now ? "Command's database isn't answering, so it can't ask them how it went or try again later." : "GoHighLevel or Command's database didn't answer when it was time to ask how it went. Command tried for 2 days and has stopped.") + "\n\n" + who + "\n\n" +
+    (tag ? "GoHighLevel may still have sent its own review request, so look in Conversations before you ask them yourself." : "Nothing was sent. If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.");
+}
+// Hourly, on every Command. Nothing noted: not due.
+async function reviewLaterTick(env) {
+  if (!enabled(env)) return CRON_NOT_DUE;
+  const now = await localNow(env);
+  if (now.hour < 9 || now.hour >= 18) return CRON_NOT_DUE;
+  const rows = await select(env, "team_settings", "key=like." + RL_KEY + "*&select=key,value&limit=300");
+  if (!Array.isArray(rows)) throw new Error("the review asks to try again couldn't be read");
+  const mine = rows.filter((r) => r && String(r.key).startsWith(RL_KEY) && r.value && r.value.cid).map((r) => r.value).sort((a, b) => String(a.last || a.at).localeCompare(String(b.last || b.at)));
+  if (!mine.length) return CRON_NOT_DUE;
+  // the owner's real settings or nothing: a failed read must never turn "Off" or "Auto-send" into the defaults
+  const rd = await secGetStrict(env, "inbox");
+  if (!rd.ok) throw new Error("the review settings couldn't be read");
+  const settings = { ...(await getSettings(env)), inbox: rd.value || {} };
+  const off = inboxSettings(settings).reviews === "off", T = Date.now(), out = { ok: true, waiting: mine.length, asked: 0 };
+  const drop = (v) => remove(env, "team_settings", rlRow(v.cid)).catch((e) => console.error("review note not cleared:", String((e && e.message) || e).slice(0, 150)));
+  const late = [];
+  let tried = 0, missed = 0;
+  for (const v of mine) {
+    if (off || v.told) { await drop(v); continue; }
+    if (T - (Date.parse(v.at) || 0) >= RL_HOURS * 36e5) { late.push(v); continue; }
+    if (tried >= RL_MAX_RUN || missed >= 2) continue; // GoHighLevel or the database is still down: the rest wait for the next hour
+    tried++;
+    const r = (await inboxReview(env, v.cid, settings, { again: true }).catch((e) => ({ error: String((e && e.message) || e), retry: true, why: v.why }))) || {};
+    if (!r.retry) { missed = 0; if (r.queued || r.sent || r.tagged) out.asked++; await drop(v); continue; }
+    missed++;
+    await update(env, "team_settings", rlRow(v.cid), { value: { ...v, last: new Date().toISOString(), why: r.why || v.why, ...(r.why === "tag" ? { tag: true } : {}) }, updated_at: new Date().toISOString() }).catch(() => {});
+  }
+  if (!late.length) return out;
+  const tell = [];
+  let named = true;
+  for (const v of late) {
+    const cards = await rfAskCards(env, v.cid).catch(() => []), tagId = await reviewTagId(v.cid);
+    const tagCard = await select(env, "team_actions", "id=eq." + tagId + "&select=id&limit=1").catch(() => []);
+    if (cards.length || tagCard.length) { // asked after all, or a card the owner never saw
+      const r = await reviewLost(env, { settings, ...(cards.length ? { type: "ghl_followup", id: await reviewCardId("review_ask", v.cid) } : { type: "ghl_tags", id: tagId }) });
+      if (!r || !r.retry) await drop(v);
+      continue;
+    }
+    let ct = null;
+    if (named) { try { ct = (await getContact(env, v.cid))?.contact || null; } catch (e) { if (ghlGone(e)) { await drop(v); continue; } named = false; } }
+    if (ct && (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT) || !reviewCanReach(ct))) { await drop(v); continue; }
+    // marked as told before it's said, so it's never said twice; not saved, not said: the next hour tries again
+    const took = await update(env, "team_settings", rlRow(v.cid), { value: { ...v, told: new Date().toISOString() }, updated_at: new Date().toISOString() }).catch(() => null);
+    if (Array.isArray(took) && took.length) tell.push({ ...v, name: ct && rfName(ct) !== "them" ? rfName(ct) : "" });
+  }
+  if (!tell.length) return out;
+  const r = await notify(env, reviewLaterText(env, tell, false), { alert: true, settings }).catch(() => null);
+  if (r && r.sent) { out.told = tell.length; for (const v of tell) await drop(v); }
+  else for (const { name, ...v } of tell) await update(env, "team_settings", rlRow(v.cid), { value: v, updated_at: new Date().toISOString() }).catch(() => {});
+  return out;
 }
 // The thank-you with the review link (or, with the GoHighLevel review workflow, the review tag). Once per person.
 async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s }) {

@@ -324,6 +324,7 @@ async function teamJobList(e, event) {
     ["Billing desk", k(() => billingDesk(e))],
     ["Monthly invoices", k(() => moneyMonthly(e))],
     ["Review desk", k(() => reviewDesk(e))],
+    ["Review requests to try again", () => (typeof reviewLaterTick === "function" ? reviewLaterTick(e) : CRON_NOT_DUE)], // v486 (SHOULD 109) jobs marked done while GoHighLevel or the database couldn't answer
     ["How did we go", inst.custom && typeof reviewFirstTick === "function" ? () => reviewFirstTick(e) : (() => { const f = () => CRON_NOT_DUE; f.hide287 = true; return f; })()], // v444 (PREMIUM 11a) the review link after 2 days with no answer
     ["Win-back", k(() => wbHourly(e))],
     ["Upgrade numbers", () => (typeof upgLapsedTick === "function" ? upgLapsedTick(e) : CRON_NOT_DUE)], // v376 (SHOULD 57c)
@@ -2065,38 +2066,57 @@ async function revRescueList(env, d) {
     return { key: k, author: r.author, stars: r.stars, text: r.text || "", at: r.at, link: r.link || (x && x.link) || "", made: r.made, reply: (x && x.reply) || "", action_id: a.id, to: p.contact_name || r.matched || r.author, channel: p.channel === "sms" ? "sms" : "email", subject: p.subject || "", message: p.message || "" };
   }).filter(Boolean).sort((a, b) => String(b.made).localeCompare(String(a.made)));
 }
-async function inboxReview(env, contactId, settings) {
+// v486 (SHOULD 109) an ask that couldn't be made because GoHighLevel or the database didn't answer is noted, and the hourly
+// run tries it again (reviewLater in 092). `again`: this is that run.
+async function inboxReview(env, contactId, settings, { again = false } = {}) {
+  const r = await inboxReviewAsk(env, contactId, settings, again);
+  if (again || !r || typeof reviewLater !== 'function') return r;
+  if (r.retry) return { ...r, later: await reviewLater(env, contactId, r, settings) };
+  if (r.queued || r.sent || r.tagged) await remove(env, 'team_settings', rlRow(contactId)).catch(() => {}); // asked now: nothing left to try
+  return r;
+}
+async function inboxReviewAsk(env, contactId, settings, again) {
   const cfg = inboxSettings(settings);
   if (cfg.reviews === 'off') return { skipped: 'reviews off' };
   // v444 (PREMIUM 11a) on a client copy the first message is "how did we go, 1 to 5?"; the review link follows their answer
-  if (typeof reviewFirstAsk === 'function') { const rf = await reviewFirstAsk(env, contactId, settings); if (rf) return rf; }
+  if (typeof reviewFirstAsk === 'function') { const rf = await reviewFirstAsk(env, contactId, settings, { again }); if (rf) return rf; }
   if (cfg.review_flow !== 'command') {
     // v476 (SHOULD 102) on a client copy with review requests on Approve first, the tag (which starts GoHighLevel's review
     // workflow, so messages the customer) waits on one approval card; Auto-send and Studio's own Command tag straight away
-    if (cfg.reviews !== 'auto' && typeof reviewTagAsk === 'function' && await apIsClient(env)) return reviewTagAsk(env, { cid: String(contactId), settings, why: () => 'Job or visit marked done in GoHighLevel.' });
-    await addTags(env, contactId, [REVIEW_TAG]);
+    if (cfg.reviews !== 'auto' && typeof reviewTagAsk === 'function' && await apIsClient(env)) return reviewTagAsk(env, { cid: String(contactId), settings, again, why: () => 'Job or visit marked done in GoHighLevel.' });
+    if (again) { // the tag may have been taken the first time without GoHighLevel saying so
+      let ct = null;
+      try { ct = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; }
+      if (!ct) return { error: "couldn't read the contact", retry: true, why: 'contact' };
+      if (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT)) return { skipped: 'already asked for a review' };
+    }
+    try { await addTags(env, contactId, [REVIEW_TAG]); } catch (e) {
+      console.error('review tag:', String((e && e.message) || e).slice(0, 150));
+      return ghlGone(e) ? { skipped: "that contact isn't in GoHighLevel any more" } : { error: "GoHighLevel didn't take the " + REVIEW_TAG + ' tag', retry: true, why: 'tag' };
+    }
     await audit(env, { actor: 'Command', action: 'review_asked', target_type: 'contact', target_id: contactId, summary: 'Tagged ' + REVIEW_TAG + ' so the GHL review workflow sends the branded ask' }).catch(() => {});
     return { tagged: REVIEW_TAG, note: 'The GHL review workflow sends the ask; Command watches for the review and chases once after 9 days.' };
   }
   if (!cfg.review_link) return { skipped: 'no review link set (Command > Autopilot > Message replies)' };
   // v244 can't tell if they were already asked: don't risk asking twice
   const prior = await select(env, 'team_actions', 'type=eq.ghl_followup&params->>kind=eq.review&params->>contact_id=eq.' + encodeURIComponent(contactId) + '&select=id&limit=1').catch(() => null);
-  if (!Array.isArray(prior)) return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)" };
-  if (prior.length) return { skipped: 'already asked for a review' };
-  let contact = {};
-  try { contact = (await getContact(env, contactId))?.contact || {}; } catch {}
+  if (!Array.isArray(prior)) return { error: "couldn't check for an earlier review request, so none was sent (never ask twice)", retry: true, why: 'db' };
+  if (prior.length) return (again && await reviewLost(env, { type: 'ghl_followup', id: await reviewCardId('review_ask', String(contactId)), settings })) || { skipped: 'already asked for a review' };
+  let contact = null;
+  try { contact = (await getContact(env, contactId))?.contact || null; } catch (e) { if (ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; }
+  if (!contact) return { error: "couldn't read the contact", retry: true, why: 'contact' };
   if (contact.dnd) return { skipped: 'do not disturb' };
   const channel = contact.phone && cfg.sms_live && cfg.sms !== 'off' ? 'sms' : contact.email ? 'email' : null;
   if (!channel) return { skipped: 'no phone or email' };
   const name = [contact.firstName, contact.lastName].filter(Boolean).join(' ') || 'them';
   const direction = 'Write a short, warm thank-you to ' + (contact.firstName || 'a client') + ' for working with Studio Flow & Systems, and ask if they would leave a quick Google review. Make it easy and personal, no pressure, and say it really helps a small Brisbane studio. Put this link on its own line: ' + cfg.review_link + (channel === 'email' ? ' This is an EMAIL: start with "Hi ' + (contact.firstName || 'there') + '," and put a subject line first on its own line starting "Subject: ". Sign off "Ty".' : ' Sign off "Ty".');
   const draft = await inboxWrite(env, channel, contact, [{ role: 'user', content: '(They have just finished working with us.)' }], direction).catch(() => ({ reply: '' }));
-  if (!draft.reply) return { error: 'could not write the review request' };
+  if (!draft.reply) return { error: 'could not write the review request', retry: true, why: 'write' };
   let subject = '', message = draft.reply;
   if (channel === 'email') { const m = message.match(/^\s*Subject:\s*(.+)\n+/i); subject = m ? m[1].trim().slice(0, 120) : 'Thank you, and a small favour'; message = m ? message.slice(m[0].length) : message; }
   if (!message.includes(cfg.review_link)) message += '\n\n' + cfg.review_link;
-  const [row] = await insert(env, 'team_actions', [{ department: 'head_of_sales', type: 'ghl_followup', title: ('Review request to ' + name).slice(0, 200), reason: 'Job or call marked done in GHL.', params: { kind: 'review', contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: 'pending' }]);
-  if (!row) return { error: 'could not save' };
+  const { row, ...no } = await reviewAskSave(env, String(contactId), { department: 'head_of_sales', type: 'ghl_followup', title: ('Review request to ' + name).slice(0, 200), reason: 'Job or call marked done in GHL.', params: { kind: 'review', contact_id: contactId, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: 'pending' });
+  if (!row) return no;
   if (cfg.reviews === 'auto') return inboxAutoReview(env, row, settings); // v485 (SHOULD 108)
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true, review: true };
