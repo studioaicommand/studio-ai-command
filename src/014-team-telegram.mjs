@@ -237,6 +237,23 @@ async function askTy(env, action, { urgent = false, settings = null } = {}) {
 }
 // v449 (NICE 15e) the Undo button under a confirmed GoHighLevel change, and its ask-first pair
 function gcUndoKeys(id, confirm) { return confirm ? [[{ text: "\u21A9\uFE0F Yes, undo it", callback_data: "gy:" + id }, { text: "Keep it", callback_data: "gk:" + id }]] : [[{ text: "\u21A9\uFE0F Undo", callback_data: "gu:" + id }]]; }
+// v478 (SHOULD 103) a Command with no Cloudflare job queue (every client the setup kit makes) answers the owner's
+// message in the webhook call that brought it, instead of leaving it for the hourly run. The job is claimed once
+// (executeCommandJob), so Telegram sending the same message again never answers twice. Cloudflare keeps a call going
+// while Telegram waits, and up to 30 seconds after; Telegram is let go after TG_HOLD_MS with a short "still working"
+// line, and a message that was cut off is owned up to by the hourly run (recoverCommandJobs).
+var TG_HOLD_MS = 45e3;
+async function tgAnswerNow(env, jobId, chatId, ctx) {
+  const say = (text) => tg(env, "sendMessage", { chat_id: chatId, text }).catch(() => {});
+  const run = executeCommandJob(env, jobId, telegramCommandDeps(env, ctx)).then(
+    (r) => r && r.ok === false ? say("Something went wrong while I was answering that, so check Approvals before you ask me again.") : null,
+    (e) => { console.error("Telegram answer:", e.message); return say("I can't get to that right now. It's saved, and I'll answer it within the hour."); } // never claimed: the hourly run picks it up
+  ).then(() => true);
+  if (ctx?.waitUntil) ctx.waitUntil(run);
+  let timer; const held = new Promise((ok) => { timer = setTimeout(() => ok(false), TG_HOLD_MS); });
+  const done = await Promise.race([run, held]); clearTimeout(timer);
+  if (!done) await say("Still working on that one.");
+}
 async function telegramHook(request, env, ctx, deps) {
   if (request.method !== "POST") return new Response("ok");
   const secret = await hookSecret(env);
@@ -258,7 +275,7 @@ async function telegramHook(request, env, ctx, deps) {
     if(!Number.isInteger(u.update_id))throw Error('Missing Telegram update ID.');
     const saved=await queueCommandJob(env,{kind:'telegram',department:'chief_of_staff',request:m?.text||m?.caption||'Telegram interaction',source:'telegram',params:{update:u},key:'telegram:'+u.update_id});
     if(cbk&&saved.status==='queued'&&ctx?.waitUntil)ctx.waitUntil(executeCommandJob(env,saved.job_id,telegramCommandDeps(env,ctx)).catch(e=>console.error('Instant approval:',e.message)));
-    if(!cbk&&!env.COMMAND_QUEUE?.send&&saved.status==='queued'&&!saved.already_saved)await tg(env,'sendMessage',{chat_id:chatId,text:'Your message is saved as job '+saved.job_id+'. The immediate AI runner is not connected yet; it is queued for the scheduled recovery run.'});
+    if(!cbk&&!env.COMMAND_QUEUE?.send&&saved.status==='queued')await tgAnswerNow(env,saved.job_id,chatId,ctx); // v478 (SHOULD 103)
     return new Response('ok');
   }catch(err){console.error('Telegram save failed:',err.message);return new Response('Could not save update; retry later.',{status:503});}
 

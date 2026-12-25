@@ -201,7 +201,10 @@ async function backfillExistingArchive(env) {
 }
 async function recoverCommandJobs(env) {
   const stale=new Date(Date.now()-20*60000).toISOString();
-  await update(env,'studio_command_jobs','status=eq.running&started_at=lt.'+enc(stale),{status:'needs_review',updated_at:now(),result:{error:'Runner did not record completion within twenty minutes. No automatic restart; inspect saved work.'}});
+  const cut=await update(env,'studio_command_jobs','status=eq.running&started_at=lt.'+enc(stale),{status:'needs_review',updated_at:now(),result:{error:'Runner did not record completion within twenty minutes. No automatic restart; inspect saved work.'}});
+  // v478 (SHOULD 103) with no job queue a long answer on Telegram can be cut off: the owner is told once, not left waiting
+  const unanswered=env.COMMAND_QUEUE?.send?[]:(cut||[]).map(j=>j.kind==='telegram'&&j.params?.update?.message?.text).filter(Boolean);
+  if(unanswered.length)await notify(env,"I didn't finish answering "+(unanswered.length>1?"these:":"this:")+'\n'+unanswered.slice(0,10).map(x=>'"'+esc2(String(x).slice(0,200))+'"').join('\n')+'\n\nPart of it may be done, so check Approvals first. Then ask me again, in smaller steps if it was a big job.',{urgent:true}).catch(e=>console.error('Cut-off message:',e.message));
   const waiting=await select(env,'studio_command_jobs','status=eq.waiting&limit=50');
   const hunts=waiting.length?await jobs(env):[];
   for(const j of waiting){const h=hunts.find(x=>x.id===j.result?.hunt_id);if(!h)await update(env,'studio_command_jobs','id=eq.'+j.id+'&status=eq.waiting',{status:'needs_review',updated_at:now(),result:{...j.result,error:'Linked hunt is no longer available. Check saved reports before retrying.'}});else if(h.status==='done')await update(env,'studio_command_jobs','id=eq.'+j.id+'&status=eq.waiting',{status:h.report_id?'completed':'needs_review',finished_at:now(),updated_at:now(),result:{...j.result,report_id:h.report_id,note:h.report_id?'Hunt completed with a saved report.':'Hunt ended without a saved report; review its results.'}});}
