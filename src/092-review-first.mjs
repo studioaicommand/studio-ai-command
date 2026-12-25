@@ -21,6 +21,10 @@
 //   database couldn't save it, waits as a card and the owner is asked once on Telegram; nothing tries it again by itself.
 // - v486 (SHOULD 109) a job marked done while GoHighLevel or the database can't answer is remembered and asked for in the
 //   hourly run instead of being lost (reviewLater below).
+// - v487 (SHOULD 110) on Auto-send, an answer whose link GoHighLevel didn't confirm (it may have gone) or turned down counts as
+//   answered: the owner has the one note, and the inbox's usual reply doesn't go out as well. The same when GoHighLevel
+//   didn't confirm the review tag: the hourly run tries the tag again, reading the contact first. The same answer coming
+//   back under another id (the webhook's stand-in id, then the hourly sweep's real one) isn't a new message.
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -359,7 +363,20 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
     return r;
   }
   if (cfg.review_flow !== "command") {
-    await addTags(env, cid, [REVIEW_TAG]);
+    const me = s.people[cid] || {}, over = (how, skipped) => { s.people[cid] = { ...me, linked: new Date().toISOString(), how, ...(msgId ? { msg: msgId } : {}) }; return { skipped }; };
+    // v487 (SHOULD 110) an earlier try wasn't confirmed: it may have been taken, so look before putting it on again
+    if (me.tag_try) {
+      let ct = null;
+      try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { if (ghlGone(e)) return over("gone", "that contact isn't in GoHighLevel any more"); }
+      if (!ct) return { error: "couldn't read the contact", later: true };
+      if (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT)) return over("tag", "already asked for a review");
+    }
+    try { await addTags(env, cid, [REVIEW_TAG]); } catch (e) {
+      console.error("review tag:", String((e && e.message) || e).slice(0, 150));
+      if (ghlGone(e)) return over("gone", "that contact isn't in GoHighLevel any more");
+      s.people[cid] = { ...me, tag_try: new Date().toISOString() };
+      return { error: "GoHighLevel didn't take the " + REVIEW_TAG + " tag", later: true };
+    }
     await audit(env, { actor: "Command", action: "review_asked", target_type: "contact", target_id: cid, summary: "Tagged " + REVIEW_TAG + " after how-did-we-go" + (answered ? " (they answered)" : " (no answer in " + RF_WAIT_DAYS + " days)") + ", so the GHL review workflow sends the ask" }).catch(() => {});
     s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "tag", ...(msgId ? { msg: msgId } : {}) };
     return { tagged: REVIEW_TAG };
@@ -380,6 +397,13 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s 
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true };
 }
+// v487 (SHOULD 110) has their answer been dealt with? Yes when the link or tag is made or sent, when its send was tried and
+// the owner was told (told), and when the hourly run will put the tag on (later).
+const rfMade = (r) => !r.error || !!r.told || !!r.later;
+// v487 the same message again: the same id, or the same words when either id is the webhook's stand-in ("p-...", used when
+// GoHighLevel's history couldn't be read; the sweep comes back later with the real one)
+const rfSaid = async (text) => (await sha(String(text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 1000))).slice(0, 16);
+const rfSame = (was, msgId, said) => !!was && !!msgId && (was.msg === msgId || (!!was.said && was.said === said && (/^p-/.test(String(was.msg || "")) || /^p-/.test(String(msgId)))));
 // A message from someone whose how-did-we-go question went: their answer. A short one gets the thank-you with the link
 // (handled: no other reply is drafted); a longer one gets { append } for the inbox's usual reply draft.
 async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
@@ -396,21 +420,21 @@ async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
   if (cfg.reviews === "off") return null;
   const s = await rfState(env).catch(() => null);
   if (!s) return { error: "couldn't read who was asked" };
-  const me = s.people[cid] || {};
-  if (me.low && msgId && me.low.msg === msgId) return { handled: true, skipped: "duplicate" };
-  if (me.linked) return msgId && me.msg === msgId ? { handled: true, skipped: "duplicate" } : null;
+  const me = s.people[cid] || {}, said = await rfSaid(text);
+  if (me.low && rfSame({ msg: me.low.msg, said: me.said }, msgId, said)) return { handled: true, skipped: "duplicate" };
+  if (me.linked) return rfSame(me, msgId, said) ? { handled: true, skipped: "duplicate" } : null;
   if (me.low) return null; // v445 their next message after a low answer is answered as usual
   // v458 (R42) claim the answer before anything is drafted or sent: a second answer arriving at the same time is their
   // next message (answered as usual), and the same message twice is a duplicate
   const claim = rfClaimKey(cid, ask.id);
   let won;
-  try { won = await insertIgnore(env, "team_settings", [{ key: claim, value: { cid, at: new Date().toISOString(), ...(msgId ? { msg: msgId } : {}) }, updated_at: new Date().toISOString() }], "key"); }
+  try { won = await insertIgnore(env, "team_settings", [{ key: claim, value: { cid, at: new Date().toISOString(), said, ...(msgId ? { msg: msgId } : {}) }, updated_at: new Date().toISOString() }], "key"); }
   catch (e) { return { error: "couldn't claim their answer: " + String((e && e.message) || e).slice(0, 100) }; }
   if (!Array.isArray(won) || !won.length) {
     const cv = await rfClaimRead(env, claim).catch(() => null);
-    return cv && msgId && cv.msg === msgId ? { handled: true, skipped: "duplicate" } : null;
+    return rfSame(cv, msgId, said) ? { handled: true, skipped: "duplicate" } : null;
   }
-  s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString() };
+  s.people[cid] = { ...me, asked: me.asked || new Date(at(ask)).toISOString(), answered: new Date().toISOString(), said };
   const short = rfShortAnswer(text);
   let out;
   const low = rfLow(text);
@@ -418,11 +442,11 @@ async function reviewFirstReply(env, { contactId, text, msgId, settings }) {
     // v445 (11b1) a low answer: the owner is told straight away with a make-it-right card; the link still goes once
     const m = await rfMakeRight(env, { cid, cfg, inst, settings, text, msgId, s, score: low.score, claim }).catch((e) => ({ error: String((e && e.message) || e).slice(0, 150) }));
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
-    out = m.alerted || m.card || !r.error ? { handled: true, low: m, link: r } : { error: r.error };
+    out = m.alerted || m.card || rfMade(r) ? { handled: true, low: m, link: r } : { error: r.error };
   } else if (short || cfg.review_flow !== "command") {
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: true, text, msgId, s });
     if (r.duplicate) return { handled: true, skipped: "duplicate" };
-    out = r.error ? { error: r.error } : { handled: short, link: r };
+    out = rfMade(r) ? { handled: short, link: r } : { error: r.error };
   } else out = { append: rfLinkLine(cfg.review_link), contact_id: cid };
   await rfSave(env, s).catch(() => {});
   return out;

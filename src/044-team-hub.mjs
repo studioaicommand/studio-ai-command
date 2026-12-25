@@ -1643,7 +1643,7 @@ async function inboxAutoReview(env, row, settings) {
   await update(env, 'team_actions', 'id=eq.' + row.id, { auto: true }).catch(() => {});
   try { await approveAction(env, row.id); return { sent: true, review: true }; } catch (e) {
     console.error('review message:', String((e && e.message) || e).slice(0, 150));
-    if (!e || !e.waiting) return { error: String((e && e.message) || e).slice(0, 200) };
+    if (!e || !e.waiting) return { error: String((e && e.message) || e).slice(0, 200), ...(e && e.sendState ? { told: true } : {}) }; // v487 (SHOULD 110) told: the send was tried, and approveAction has told the owner
     await inboxAutoHeld(env, row, e, settings);
     return { queued: true, review: true, held: true };
   }
