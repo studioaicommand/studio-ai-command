@@ -24,6 +24,7 @@ Command spots the moments below and writes the message for you, in your name. Yo
 - Command never starts a conversation with anyone who has asked not to be contacted.
 - Everyday replies, **Follow-ups until they book** and the score question below go without your tap only if you choose **Auto-send** or switch Autopilot on for them. To stop them, choose **Off** in **Settings › Autopilot › Message replies**.
 - After any change in Message replies, tap **Save replies**.
+- If you switch one off while its card is still waiting, tapping **Approve** on that card sends nothing and says so. Switch it back on to send it, or tap **Reject**. A reply to someone who wrote to you still goes when you approve it.
 
 ### On every plan
 - **How did we go?** After a visit or job is marked done, Command asks for a score from 1 to 5. Everyone gets your Google review request once, whatever they answer. The request is its own card, and your GoHighLevel's own review workflow only sends it once you tap **Approve**. Set **Google review requests** to **Auto-send** and both go without a card. If one can't go at that moment, because GoHighLevel or Command's database isn't answering, nothing is sent and you get it on Telegram to approve. If the question can't even be written then, Command tries again each hour, 9am to 6pm, for 2 days, and tells you if it still couldn't. To stop only the question, untick **Ask how it went first**. To stop review requests too, set **Google review requests** to **Off**. Both are in **Settings › Autopilot › Message replies**.

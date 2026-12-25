@@ -44,6 +44,14 @@ async function wbSettingsSave(env, body) {
   catch (e) { return { status: 503, out: { ok: false, error: "Couldn't save that just now, so your win-back settings are as they were. Try again in a minute." } }; }
   return { status: 200, out: { ok: true, settings: wbCfgView(wbCfg({ winback_cfg: next })) } };
 }
+// v488 (SHOULD 111) is win-back switched off? Read straight from the saved rows (the owner's own, else the older one), so a
+// database that can't answer throws instead of looking like "on".
+async function wbSwitchOff(env) {
+  const rows = await select(env, "team_settings", "key=in.(" + WB_CFG_KEY + "," + WB_KEY + ")&select=key,value");
+  if (!Array.isArray(rows)) throw new Error("no answer");
+  const by = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return !wbCfg({ winback_cfg: by[WB_CFG_KEY], winback: by[WB_KEY] }).on;
+}
 async function wbState(env) {
   const [row] = await select(env, "team_settings", `key=eq.${WB_KEY}&select=value&limit=1`);
   const s = (row && row.value) || {};

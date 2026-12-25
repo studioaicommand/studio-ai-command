@@ -13,7 +13,7 @@ const W = process.argv[2] || new URL("../worker.mjs", import.meta.url).pathname;
 const WC = W.replace(/worker\.mjs$/, "worker-client.mjs");
 let n = 0, bad = 0; const assert = (c, m) => { if (!c) { console.error("FAIL:", m); bad++; return; } n++; console.log("✓", m); };
 const D = 864e5;
-const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }, { key: "inbox", value: { sms_live: true, sms: "auto", invoices: "on", invoice_days: [1, 7, 14] } }], team_actions: [] };
+const DB = { team_settings: [{ key: "telegram", value: { chat_id: 7 } }, { key: "inbox", value: { sms_live: true, sms: "auto", quotes: "on", invoices: "on", invoice_days: [1, 7, 14] } }], team_actions: [] };
 let seq = 0;
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "on_conflict"].includes(k)).every(([k, v]) => {
   const jm = k.match(/^(params|value|result)->>(.+)$/), val = jm ? (r[jm[1]] || {})[jm[2]] : r[k];

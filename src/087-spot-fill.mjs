@@ -153,8 +153,9 @@ function spotMessage({ first, owner, biz, svc, when }) {
 }
 // v475 (SHOULD 101) the owner's ticks in Settings › Autopilot › Message replies: "Fill freed spots" (inbox.spots) and
 // "Next-visit nudges" (inbox.due), on unless switched off. Read straight from the saved row, so a database that can't
-// answer throws (no cards this time) instead of looking like "on". Cards already waiting stay for the owner to decide,
-// and a customer's yes to a spot they were already offered still gets its booking card.
+// answer throws (no cards this time) instead of looking like "on". Cards already waiting stay, but
+// approving one sends nothing until the switch is back on (v488, stillSwitchedOn in 031);
+// a customer's yes to a spot they were already offered still gets its booking card.
 async function inboxSwitchOff(env, key) {
   const rows = await select(env, "team_settings", "key=eq.inbox&select=value&limit=1");
   if (!Array.isArray(rows)) throw new Error("no answer");

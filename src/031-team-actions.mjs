@@ -23,9 +23,34 @@ async function clStillWanted(env, p, ch, opts) {
   const chanDnd = key && key !== "SMS" && key !== "Email" && String(ct.dndSettings?.[key]?.status || "").toLowerCase() === "active";
   if (chanDnd || !(ch === "email" || ch === "sms" ? wbCanContact(ct, ch) : wbCanContact({ ...ct, dndSettings: {} }, "sms"))) throw new Error("Not sent: they've opted out, bounced or are on do-not-disturb for " + (ch === "sms" ? "texts" : ch === "email" ? "email" : "these messages") + " since " + who + ". Nothing went to them.");
 }
+// v488 (SHOULD 111) A message Command starts by itself (a review request, a freed spot, a next-visit nudge, a quote or invoice
+// check-in, a rebooking text, a follow-up, a win-back list) has a switch. Switched off while its card was still waiting:
+// approving it sends nothing and says so, and the card stays, so the owner can switch it back on and approve, or reject it.
+// The switch is read fresh at the tap; if the database can't answer, nothing is sent either. What goes to someone who wrote
+// in or said yes is not held: replies, make-it-right messages, "that spot has gone" and the booking they asked for.
+// Kept under 185 characters, the most Telegram shows above the card.
+var SWITCH_NAMES = { reviews: "Google review requests are", review_first: "Ask how it went first is", spots: "Fill freed spots is", due: "Next-visit nudges are", rebook: "Rebook missed appointments is", quotes: "Quote follow-ups are", invoices: "Invoice reminders are", followup: "Follow-ups are" };
+function switchesFor(type, p) {
+  if (type === "ghl_tags") return p.kind === "review_tag" ? ["reviews"] : [];
+  if (type !== "ghl_followup") return [];
+  if (p.source === "invoice_reminders") return ["invoices"];
+  if (p.kind === "review") return p.ask_first ? ["reviews", "review_first"] : ["reviews"];
+  return { review_link: ["reviews"], review_chase: ["reviews"], spot: ["spots"], due: ["due"], rebook: ["rebook"], quote: ["quotes"], followup: ["followup"] }[p.kind] || [];
+}
+async function stillSwitchedOn(env, type, p) {
+  const winback = type === "winback_campaign", keys = switchesFor(type, p || {});
+  if (!winback && !keys.length) return;
+  let off = "";
+  try {
+    if (winback) off = (await wbSwitchOff(env)) ? "Win back past customers is" : "";
+    else for (const k of keys) if (!off && await inboxSwitchOff(env, k)) off = SWITCH_NAMES[k];
+  } catch { throw checkLater("Couldn't check your settings just now, so nothing was sent. Try approving again in a minute."); }
+  if (off) throw checkLater(off + " switched off, so nothing was sent. Switch " + (/ are$/.test(off) ? "them" : "it") + " back on in Settings \u203A " + (winback ? "Brand & features" : "Autopilot") + " and approve again, or tap Reject.");
+}
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);
+  await stillSwitchedOn(env, type, p); // v488 (SHOULD 111)
   switch (type) {
     case "mac_task": { // v362 (58b8b17) 059-mac is a stub on a client copy: its answer is a failure, never a done card
       const r = await macApprove(env, p);
