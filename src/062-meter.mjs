@@ -78,7 +78,28 @@ function meterStage() {
   return best >= 0 ? { stage: METER_STAGES[best][1], dept: METER_STAGES[best][2] } : { stage: "other", dept: "chief_of_staff" };
 }
 var METER_Q = [];
-function meterPush(rec) { METER_Q.push(rec); if (METER_Q.length > 400) METER_Q.splice(0, METER_Q.length - 400); globalThis.__sfMeterP = meterDrain(); }
+function meterPush(rec) { METER_Q.push(rec); if (METER_Q.length > 400) METER_Q.splice(0, METER_Q.length - 400); meterGo(); }
+// v499 (SHOULD 124) Every save still going is kept, not only the newest. A cost is saved a moment after its AI call is
+// answered, then the month's limit is checked and the owner told: Cloudflare cuts all of that off once the request has
+// ended, unless the request is asked to wait. Only the newest save used to be waited for, and only by the next request,
+// so a cost could go missing from the month's AI spend or the owner never be told the limit was reached.
+var METER_GOING = new Set(), METER_GONE_MS = 6e4;
+function meterGo() {
+  const s = { at: Date.now() };
+  METER_GOING.add(s);
+  s.p = meterDrain().catch(() => {}).finally(() => METER_GOING.delete(s));
+  globalThis.__sfMeterP = Promise.all([...METER_GOING].map((x) => x.p));
+}
+// Waits for every save going right now; saves that start later are waited for by the request that made them. One that
+// never ends (its own request was cut off, say the visitor closed the page) holds nobody longer than METER_SETTLE_MS
+// (default 25s, inside Cloudflare's 30s), and after a minute it's no longer waited for.
+async function meterSaves() {
+  for (const s of METER_GOING) if (Date.now() - s.at > METER_GONE_MS) METER_GOING.delete(s);
+  if (!METER_GOING.size) return;
+  let timer = null;
+  const enough = new Promise((ok) => { timer = setTimeout(ok, cfRate(globalThis.__sfMeterEnv, "METER_SETTLE_MS", 25e3)); });
+  try { await Promise.race([Promise.all([...METER_GOING].map((s) => s.p)), enough]); } finally { clearTimeout(timer); }
+}
 async function meterDrain() {
   const env = globalThis.__sfMeterEnv;
   if (!env || !METER_Q.length) return;
@@ -91,7 +112,7 @@ async function meterDrain() {
   } catch (e) { console.error("meter:", String(e.message).slice(0, 160)); return; }
   // v383 a call's reservation is freed only once its real cost is saved (a failed save keeps it until it expires)
   await Promise.all(rows.filter((r) => r.resv).map((r) => aiReserveFree(env, r.resv)));
-  await meterLiveCheck(env).catch(() => {});
+  await meterLiveCheck(env, rows.some((r) => r.tight)).catch(() => {});
 }
 // v383 (SHOULD 77) The live check above acts only after a call is paid for, so every call already on its way when the
 // limit was crossed still went through (50 website chats at once with A$10 left: all 50 answered by the AI). Now, on a
@@ -168,34 +189,43 @@ async function aiReserve(env, usd) {
   }
   const total = Math.round(((+fu.spend_aud || 0) + extra + ahead) * 100) / 100;
   if (total >= +fu.hard_aud) { await aiReserveFree(env, key); console.error("AI call held: A$" + total + " of A$" + fu.hard_aud + " spent or on its way"); return { refused: true, total }; }
-  return { key };
+  // v499 the money left may not cover this call: the limit is checked as soon as its real cost is saved (meterLiveCheck)
+  return { key, tight: total + aud >= +fu.hard_aud };
 }
 // v308 (red team R6c) the hard monthly AI limit flips as the money is spent, not only in the hourly check: after the
 // meter saves its rows, the month total is the hourly figure plus every usage row made since that figure was counted
 // (all isolates' rows, read from the database). At or past the limit the status is saved hard, this isolate stops at
 // once (others within a minute, meterHardStop) and the owner gets the same one note as the hourly check. Only a flip
 // to hard is ever saved (never a lower snapshot over a newer one); a failed read changes nothing. At most one check per
-// METER_LIVE_CHECK_MS (default 30s) per isolate. Copies with no hard limit this month (Studio's own) never flip.
-var METER_LIVE = { at: 0, busy: false };
-async function meterLiveCheck(env) {
-  if (!env || METER_LIVE.busy) return;
-  if (Date.now() - METER_LIVE.at < cfRate(env, "METER_LIVE_CHECK_MS", 3e4)) return;
-  METER_LIVE.busy = true; METER_LIVE.at = Date.now();
+// METER_LIVE_CHECK_MS (default 30s) per isolate, except (v499) after a call the money left might not cover (tight): that
+// one is always checked, or checked again once the check already running is done. Before, a call that crossed the limit
+// within 30 seconds of the last check left the owner untold until the next hourly run, with the AI already refusing
+// calls. Copies with no hard limit this month (Studio's own) never flip.
+var METER_LIVE = { at: 0, busy: false, again: false };
+async function meterLiveCheck(env, tight) {
+  if (!env) return;
+  // v499 a check cut off halfway counts as busy for a minute, not for as long as this copy of Command runs
+  if (METER_LIVE.busy && Date.now() - METER_LIVE.at < METER_GONE_MS) { if (tight) METER_LIVE.again = true; return; }
+  if (!tight && Date.now() - METER_LIVE.at < cfRate(env, "METER_LIVE_CHECK_MS", 3e4)) return;
+  METER_LIVE.busy = true;
   try {
-    const rows = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1");
-    const fu = Array.isArray(rows) && rows[0] && rows[0].value; const month = aiMonth();
-    if (!fu || fu.month !== month || fu.hard || !(+fu.hard_aud > 0)) return;
-    const since = Date.parse(fu.counted_to || fu.at || "");
-    if (!Number.isFinite(since)) return;
-    const t0 = new Date(Date.now() - 1e3).toISOString();
-    const extra = await fairUseSpend(env, new Date(since));
-    const total = Math.round(((+fu.spend_aud || 0) + extra) * 100) / 100;
-    if (total < +fu.hard_aud) return;
-    globalThis.__sfHardStop = { at: Date.now(), v: true };
-    const st = { ...fu, spend_aud: total, pct: fu.cap_aud ? Math.round(total / fu.cap_aud * 100) : null, paused: !!fu.cap_aud && total >= fu.cap_aud, hard: true, at: new Date().toISOString(), counted_to: t0, live: true };
-    await saveSetting(env, "fair_use_status", st);
-    await notify(env, await fairUseHardNote(env, month, total), { urgent: true, alert: true }).catch(() => {});
+    do { METER_LIVE.again = false; METER_LIVE.at = Date.now(); await meterLiveOnce(env); } while (METER_LIVE.again);
   } finally { METER_LIVE.busy = false; }
+}
+async function meterLiveOnce(env) {
+  const rows = await select(env, "team_settings", "key=eq.fair_use_status&select=value&limit=1");
+  const fu = Array.isArray(rows) && rows[0] && rows[0].value; const month = aiMonth();
+  if (!fu || fu.month !== month || fu.hard || !(+fu.hard_aud > 0)) return;
+  const since = Date.parse(fu.counted_to || fu.at || "");
+  if (!Number.isFinite(since)) return;
+  const t0 = new Date(Date.now() - 1e3).toISOString();
+  const extra = await fairUseSpend(env, new Date(since));
+  const total = Math.round(((+fu.spend_aud || 0) + extra) * 100) / 100;
+  if (total < +fu.hard_aud) return;
+  globalThis.__sfHardStop = { at: Date.now(), v: true };
+  const st = { ...fu, spend_aud: total, pct: fu.cap_aud ? Math.round(total / fu.cap_aud * 100) : null, paused: !!fu.cap_aud && total >= fu.cap_aud, hard: true, at: new Date().toISOString(), counted_to: t0, live: true };
+  await saveSetting(env, "fair_use_status", st);
+  await notify(env, await fairUseHardNote(env, month, total), { urgent: true, alert: true }).catch(() => {});
 }
 // v226 Every Claude call has a time limit and one calm retry when Anthropic is overloaded (529).
 // A call that runs past AI_TIMEOUT_MS (default 120s) is stopped and answered with AI_SLOW_MSG instead of hanging;
@@ -543,12 +573,12 @@ function meterInstall(env, ctx) {
     try { model = JSON.parse(init && typeof init.body === "string" ? init.body : "{}").model || ""; } catch {}
     // v383 (SHOULD 77) the money left this month is spoken for before the call, not after it is paid for
     const rkind = isClaude ? "claude" : isImg ? "image" : voice;
-    let resv = null;
+    let resv = null, tight = false;
     if (rkind) {
       const env0 = globalThis.__sfMeterEnv;
       const got = env0 ? await aiReserve(env0, aiReserveEstUsd(rkind, url, init, who, env0)).catch(() => null) : null;
       if (got && got.refused) return new Response(JSON.stringify({ type: "error", error: { type: "permission_error", message: METER_LIMIT_MSG } }), { status: 403, headers: { "content-type": "application/json", "x-sf-ai": "limit" } });
-      resv = got && got.key ? got.key : null;
+      resv = got && got.key ? got.key : null; tight = !!(got && got.tight);
     }
     let res;
     try { res = isClaude ? await aiGuardFetch(orig, input, init) : await orig(input, init); }
@@ -559,15 +589,15 @@ function meterInstall(env, ctx) {
       if (isClaude && res.ok && !/event-stream/.test(res.headers.get("content-type") || "")) {
         const d = await res.clone().json();
         const c = meterCost(d.model || model, d.usage);
-        seen(c.usd); meterPush({ ...who, model: d.model || model, ...c, resv }); kept = !!resv;
+        seen(c.usd); meterPush({ ...who, model: d.model || model, ...c, resv, tight }); kept = !!resv;
       } else if (isImg && res.ok) {
         const d = await res.clone().json().catch(() => ({}));
         const n = Math.max(1, (d.data || []).length);
         const iu = n * (+globalThis.__sfMeterEnv?.IMAGE_COST_USD || 0.04);
-        seen(iu); meterPush({ ...who, model: model || "openai-image", usd: iu, stage: who.stage === "other" ? "images" : who.stage, resv }); kept = !!resv;
+        seen(iu); meterPush({ ...who, model: model || "openai-image", usd: iu, stage: who.stage === "other" ? "images" : who.stage, resv, tight }); kept = !!resv;
       } else if (voice && res.ok) {
         const v = meterVoiceCost(voice, init, globalThis.__sfMeterEnv || {});
-        seen(v.usd); meterPush({ ...who, model: v.model, usd: v.usd, stage: who.stage === "other" ? "voice" : who.stage, resv }); kept = !!resv;
+        seen(v.usd); meterPush({ ...who, model: v.model, usd: v.usd, stage: who.stage === "other" ? "voice" : who.stage, resv, tight }); kept = !!resv;
       } else if (isPlaces && res.ok) {
         meterPush({ ...who, model: "google-places", usd: +globalThis.__sfMeterEnv?.PLACES_COST_USD || 0.032 });
       }
@@ -579,8 +609,20 @@ function meterInstall(env, ctx) {
   if (acc) Object.defineProperty(globalThis, "fetch", { configurable: true, get: () => meterFetch, set: (f) => desc.set.call(globalThis, f) });
   else globalThis.fetch = meterFetch;
 }
-// Write anything still waiting once a request, cron run or queue batch is done.
-function meterSettle(ctx) { if (ctx && ctx.waitUntil) ctx.waitUntil((async () => { await (globalThis.__sfMeterP || null); await meterDrain(); })().catch(() => {})); }
+// Once a request, cron run or queue batch is done: write anything still waiting, and keep it open until every AI cost
+// is saved and the limit checked.
+function meterSettle(ctx) {
+  if (!ctx || !ctx.waitUntil) return;
+  if (METER_Q.length) meterGo();
+  if (METER_GOING.size) ctx.waitUntil(meterSaves());
+}
+// v499 The same for work that carries on after the answer (a customer's message answered in the background, the hourly
+// jobs): a request's ctx whose waitUntil also waits for the AI costs still being saved when that work ends.
+function meterCtx(ctx) {
+  if (!ctx || typeof ctx.waitUntil !== "function") return ctx;
+  const waitUntil = (p) => ctx.waitUntil(Promise.resolve(p).finally(meterSaves));
+  return new Proxy(ctx, { get(t, k) { if (k === "waitUntil") return waitUntil; const v = t[k]; return typeof v === "function" ? v.bind(t) : v; } });
+}
 
 // v175 The exact view: by model (tokens and the rates used), by job, cost per lead at each step, Studio builds by who
 // built them, and a check against what Anthropic actually billed (when the Admin key is set).

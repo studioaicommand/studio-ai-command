@@ -2124,7 +2124,7 @@ async function inboxReviewAsk(env, contactId, settings, again) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, pfrOwnerOnly };
+return { meterInstall, meterSettle, TEAM_CRON, meterCtx, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, pfrOwnerOnly };
 })();
 // ── end Executive Team ──
 
