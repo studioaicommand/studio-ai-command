@@ -566,11 +566,14 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
       const merged = conf === a ? { ...a, params: { ...a.params, ...edits || {} } } : conf;
       // v480 a card with no words (a call-back handed to the owner) has nothing to send: say so and leave it waiting
       if ((CMD_WORD_KEYS[conf.type] || []).includes("message") && !String(merged.params?.message || "").trim()) return { ok: false, error: "This card has no message to send" + (merged.params?.handoff ? ": it was handed to the owner to answer themselves" : "") + ". It's still waiting. Ask for the words, then pass them as edits.message, or reject it once it's dealt with." };
-      const ckey = conf.id + "|" + (await sha(cmdStableJson(merged.params || {}))).slice(0, 16);
+      // v496 (SHOULD 120) a 1 to 5 question whose switch is off: the plain review request goes in its place, so that's what is
+      // read back, and a yes counts only while it would still say the same
+      const off = conf.params?.ask_first ? (await switchNotes(env, [{ type: conf.type, params: conf.params }]))[0] : {}, other = off.switched_off ? off.switched_off + (off.goes_instead ? " It says: " + (off.goes_instead.subject ? "(subject) " + off.goes_instead.subject + ". " : "") + off.goes_instead.message : "") : "";
+      const ckey = conf.id + "|" + (await sha(cmdStableJson(merged.params || {}) + (other ? "|" + other : ""))).slice(0, 16);
       const code = String(args.confirm_code || "").trim().toLowerCase();
       const valid = code && (code === await confirmCode(env, ckey) || code === await confirmCode(env, ckey, 1));
       if (!valid) {
-        let rb = lead + preview(merged, true);
+        let rb = lead + (other ? conf.title + ". " + other : preview(merged, true));
         // v480 an edit the read-back doesn't already show in full (a new booking time, say) is read back as well
         for (const [k, v] of Object.entries(conf === a && edits || {})) {
           if (v == null || v === "" || Array.isArray(v)) continue; // tags and invoice lines are always in the read-back
@@ -583,7 +586,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     }
     const row = await approveAction(env, a.id, edits);
     if (edits) await learn(env, `Ty edited "${a.title}" before approving. Changed: ${Object.keys(edits).join(", ")}. Final: ${JSON.stringify(edits).slice(0, 400)}`);
-    return { ok: true, done: row.status, title: a.title, result: row.note || (row.status === "done" ? "Completed" : row.result) };
+    return { ok: true, done: row.status, title: a.title, result: row.not_sent ? insteadSaid(row) : row.note || (row.status === "done" ? "Completed" : row.result) };
   }
   if (name === "ask_department_head") {
     if(!env.ANTHROPIC_API_KEY)throw Error('The AI team needs ANTHROPIC_API_KEY.');

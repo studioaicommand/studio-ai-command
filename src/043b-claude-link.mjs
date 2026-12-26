@@ -235,7 +235,7 @@ async function clDecideRun(env, p) {
   if (t.type === "claude_decide") throw new Error("A suggestion can't decide another suggestion, so nothing was done.");
   if (t.status !== "pending") throw new Error("The original card isn't waiting any more (it is " + String(t.status || "decided") + "), so nothing was done.");
   if ((await clCardPrint(t)) !== p.print) throw new Error("The original card changed after Claude looked at it, so nothing was done. Open it in Approvals and decide it yourself.");
-  if (p.decision === "approve") { const r = await approveAction(env, id); if (r?.not_sent) return { instead: r.note }; return { approved: id, status: r?.status || "done" }; }
+  if (p.decision === "approve") { const r = await approveAction(env, id); if (r?.not_sent) return { instead: r.note, ...(r.words ? { words: r.words } : {}) }; return { approved: id, status: r?.status || "done" }; }
   if (p.decision === "skip") { await rejectAction(env, id, null); return { skipped: id }; }
   throw new Error("This suggestion has no decision, so nothing was done.");
 }

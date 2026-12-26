@@ -1665,7 +1665,7 @@ async function inboxTelegramReply(env, m) {
     // v481 (R46) say why it didn't go; a failure here used to fall through, which could turn the waiting card down
     let went = null;
     try { went = await approveAction(env, a.id, { message: exact[2].trim().slice(0, 1600), handoff: false }); } catch (e) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u26A0\uFE0F ' + String(e.message).slice(0, 300), ...(e.putBack ? { reply_markup: { inline_keyboard: putBackButtons(e.putBack) } } : {}) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
-    if (went?.not_sent) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u2139\uFE0F ' + went.note }).catch(() => {}); return { handled: true }; } // v492 (SHOULD 114)
+    if (went?.not_sent) { await tg(env, 'sendMessage', { chat_id: chat, text: '\u2139\uFE0F ' + insteadSaid(went), disable_web_page_preview: true }).catch(() => {}); return { handled: true }; } // v492 (SHOULD 114)
     await tg(env, 'sendMessage', { chat_id: chat, text: '\u2705 Sent to ' + name + ' on ' + label + ', word for word.' + (went?.note ? '\n' + went.note : '') }).catch(() => {});
     return { handled: true, sent: true };
   }

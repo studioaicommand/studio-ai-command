@@ -179,7 +179,7 @@ async function tgPromptReply(env, m, ctx) {
     try {
       const done = await approveAction(env, a.id, { [field]: words, ...(["ghl_reply", "ghl_followup"].includes(a.type) ? { handoff: false } : {}) });
       await audit(env, { actor: "Ty (Telegram)", action: "approved_own_words", target_type: a.type, target_id: a.id, summary: a.title }).catch(() => {});
-      if (done?.not_sent) { await tg(env, "sendMessage", { chat_id: chat, text: "\u2139\uFE0F " + done.note }).catch(() => {}); return { handled: true }; } // v492 (SHOULD 114)
+      if (done?.not_sent) { await tg(env, "sendMessage", { chat_id: chat, text: "\u2139\uFE0F " + insteadSaid(done), disable_web_page_preview: true }).catch(() => {}); return { handled: true }; } // v492 (SHOULD 114)
       await tg(env, "sendMessage", { chat_id: chat, text: "✅ Done, in your words: " + (done?.title || a.title) + (done?.note ? "\n" + done.note : "") }).catch(() => {});
     } catch (e) { await tg(env, "sendMessage", { chat_id: chat, text: "⚠️ " + String(e.message).slice(0, 300), ...(e.putBack ? { reply_markup: { inline_keyboard: putBackButtons(e.putBack) } } : {}) }).catch(() => {}); }
     return { handled: true, sent: true };
@@ -347,7 +347,7 @@ async function handleUpdate(env, u, deps) {
         const a = await deps.approveAction(env, id, void 0, again);
         note = (a.type === "owner_task" ? `\u2705 Done: ${a.title}` : `\u2705 Approved: ${a.title}`) + (a.note ? "\n" + a.note : ""); // v483 (SHOULD 106) it went, but the save didn't
         if (a.type === "ghl_change" && a.result && /^gc[a-z0-9]{1,20}$/.test(String(a.result.change_id || "")) && typeof gcUndo === "function") { note += "\nChanged in GoHighLevel. Tap Undo to put it back."; markup = { inline_keyboard: gcUndoKeys(a.result.change_id, false) }; } // v449 (NICE 15e)
-        if (a.not_sent) note = "\u2139\uFE0F " + a.note; // v492 (SHOULD 114) not sent: the plain review request took its place
+        if (a.not_sent) note = "\u2139\uFE0F " + insteadSaid(a); // v492 (SHOULD 114) not sent: the plain review request took its place
         else await audit(env, { actor: "Ty (Telegram)", action: "approved", target_type: a.type, target_id: id, summary: a.title });
       } else if (kind === "rj") {
         const a = await deps.rejectAction(env, id, "Rejected on Telegram", again);
@@ -367,7 +367,7 @@ async function handleUpdate(env, u, deps) {
       if (e.putBack) markup = { inline_keyboard: putBackButtons(e.putBack) }; // v482 GoHighLevel didn't take or confirm the send
       if ((kind === "ap" || kind === "rj") && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w, e.unsaved) }; }
     }
-    await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.slice(0, 190) }).catch(() => {
+    await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.split("\n\nWhat went to them:")[0].slice(0, 190) }).catch(() => {
     });
     const m = u.callback_query.message;
     if (m) await tg(env, "editMessageText", { chat_id: chatId, message_id: m.message_id, text: (m.text || "").slice(0, 3500) + "\n\n" + note, disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) }).catch(() => {

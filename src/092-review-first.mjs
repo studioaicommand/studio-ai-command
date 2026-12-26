@@ -249,7 +249,7 @@ async function reviewFirstAsk(env, contactId, settings, { again = false } = {}) 
   const first = rfFirst(ct), name = rfName(ct);
   const { subject, message } = rfAskMessage({ channel, first, owner, biz });
   const reason = ("Job or visit marked done in GoHighLevel. Ask how it went first is on, so this asks " + (first || "them") + " for a score from 1 to 5. The Google review " + (cfg.review_flow === "command" ? "link" : "request") + " follows once" + (cfg.review_flow === "command" || cfg.reviews === "auto" ? " in the reply to" : ", as its own card for you to approve, after") + " their answer, or after " + RF_WAIT_DAYS + " days if they don't answer." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
-  const { row, ...no } = await reviewAskSave(env, cid, { department: "head_of_sales", type: "ghl_followup", title: ("Ask " + name + " how it went (1 to 5)").slice(0, 200), reason, params: { kind: "review", ask_first: true, flow: cfg.review_flow, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: "pending" });
+  const { row, ...no } = await reviewAskSave(env, cid, { department: "head_of_sales", type: "ghl_followup", title: ("Ask " + name + " how it went (1 to 5)").slice(0, 200), reason, params: { kind: "review", ask_first: true, first, flow: cfg.review_flow, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message }, status: "pending" });
   if (!row) return no;
   const s = await rfState(env).catch(() => null);
   if (s) { s.people[cid] = { asked: new Date().toISOString(), card: row.id }; await rfSave(env, s).catch(() => {}); }
@@ -444,7 +444,7 @@ function rfWait(s, cid, error, said) {
   s.people[cid] = { ...me, wait_first: me.wait_first || at, wait_try: at, wait_why: rvKeep(me.wait_why, said) };
   return { error, wait: true };
 }
-async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s, again = false }) {
+async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s, again = false, greet = null }) {
   const instead = !answered && !!(s.people[cid] || {}).instead; // v492 (SHOULD 114) in place of a question that was never sent
   let links;
   try { links = await rfLinkCards(env, cid); } catch (e) { return rfWait(s, cid, String(e.message || e), "db"); }
@@ -497,7 +497,7 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
   const channel = rfChannel(ct, cfg);
   if (!channel) { s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "unreachable" }; return { skipped: "can't be contacted" }; }
   const { owner, biz } = rfWho(inst);
-  const first = rfFirst(ct), name = rfName(ct);
+  const first = greet === null ? rfFirst(ct) : greet, name = rfName(ct); // v496 greet: the name in the words the owner was shown
   const { subject, message } = rfLinkMessage({ channel, first, owner, biz, link: cfg.review_link, answered });
   const reason = ((instead ? rfInsteadWhy(name) : answered ? name + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"" : ".") : name + " didn't answer how did we go in " + RF_WAIT_DAYS + " days.") + " Everyone gets the Google review link once, whatever they said." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
   let made;
@@ -506,7 +506,7 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
   const row = Array.isArray(made) && made[0];
   if (!row) return (await lost()) || { skipped: "already sent the review link" };
   s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
-  if (cfg.reviews === "auto") return inboxAutoReview(env, row, settings); // v485 (SHOULD 108) held by a blip: the owner has the card, so it counts as made, like Approve first
+  if (cfg.reviews === "auto") { const r = await inboxAutoReview(env, row, settings); return instead && r.sent ? { ...r, words: { subject, message } } : r; } // v485 (SHOULD 108) held by a blip: the owner has the card, so it counts as made, like Approve first
   await inboxRemember(env, row, await askTy(env, row, { settings }).catch(() => null));
   return { queued: true };
 }
@@ -522,6 +522,19 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
 var RF_OFF = "Ask how it went first is switched off, so ";
 const rfInsteadWhy = (nm) => "Ask how it went first is switched off, so this is the plain Google review request for " + (nm === "them" ? "this customer" : nm) + ", in place of the 1 to 5 question.";
 const rfPlainReady = (cfg) => cfg.reviews !== "off" && (cfg.review_flow !== "command" || !!cfg.review_link); // can the plain request take its place?
+// v496 (SHOULD 120) On Auto-send the plain request goes without a card of its own, so its words are shown on the question's card
+// before the owner taps Approve (switchNotes in 031) and read back in Command chat, and the words that went are kept with the
+// question in Past decisions and shown on Telegram after the tap. Both come from rfLinkMessage with the name on the question,
+// so what is shown is what goes. Worked out from the card and the settings, with no look in GoHighLevel: a text and an email
+// say the same, and an email's subject is shown when that's how it's expected to go. With GoHighLevel's review workflow the
+// words are the workflow's own, so there's nothing to show and the card says that (rfWordsAre).
+const rfGreet = (p) => typeof p.first === "string" ? p.first : ((String(p.message || "").match(/^Hi ([^,\n]{1,40}),/) || [])[1] || "").replace(/^there$/, "");
+const rfWordsAre = (cfg) => cfg.reviews !== "auto" ? "" : cfg.review_flow === "command" ? "ours" : "ghl";
+function rfInsteadWords(p, cfg, inst) {
+  if (rfWordsAre(cfg) !== "ours" || !cfg.review_link) return null;
+  const { owner, biz } = rfWho(inst), text = p.channel === "sms" && cfg.sms_live && cfg.sms !== "off";
+  return rfLinkMessage({ channel: text ? "sms" : "email", first: rfGreet(p), owner, biz, link: cfg.review_link, answered: false });
+}
 async function reviewFirstInstead(env, p) {
   const cid = String((p && p.contact_id) || "");
   const hold = (why, tried) => { if (tried) p.plain_tried = new Date().toISOString(); return checkLater(RF_OFF + "nothing was sent. " + why + " Try approving again in a minute."); };
@@ -538,14 +551,14 @@ async function reviewFirstInstead(env, p) {
   const at = new Date().toISOString(), me = s.people[cid] || {};
   // tag_try: on Auto-send with GoHighLevel's workflow the contact is read before the tag goes on, as after an unconfirmed try
   s.people[cid] = { ...me, asked: me.asked || at, instead: at, ...(cfg.review_flow !== "command" && cfg.reviews === "auto" ? { tag_try: me.tag_try || at } : {}) };
-  const r = await rfLink(env, { cid, cfg, inst, settings, answered: false, text: "", msgId: null, s, again: !!p.plain_tried }).catch((e) => ({ error: String((e && e.message) || e), wait: true }));
+  const r = await rfLink(env, { cid, cfg, inst, settings, answered: false, text: "", msgId: null, s, again: !!p.plain_tried, greet: cfg.reviews === "auto" ? rfGreet(p) : null }).catch((e) => ({ error: String((e && e.message) || e), wait: true }));
   if (r.wait || r.retry) throw hold("Couldn't make the Google review request just now.", true);
   const kept = await rfSave(env, s).then(() => true, () => false);
   if (r.later && !kept) throw hold("GoHighLevel didn't take the Google review request.", true); // the hourly run wouldn't know about it
   const q = RF_OFF + "that question wasn't sent. ";
   if (r.later) return { instead: q + "GoHighLevel didn't take the Google review request either: Command keeps trying for 2 days." };
   if (r.queued) return { instead: q + "A Google review request for them is in Approvals instead." };
-  if (r.sent || r.tagged) return { instead: q + "Your Google review request went to them instead." };
+  if (r.sent || r.tagged) return { instead: q + "Your Google review request went to them instead.", ...(r.words ? { words: r.words } : {}) };
   if (r.skipped) return { instead: q + (/already/.test(r.skipped) ? "They already have a review request or have left a review, so nothing else went." : "They can't be messaged any more, so nothing else went.") };
   return { instead: q + (r.told ? "GoHighLevel didn't take or confirm the Google review request either" : "The Google review request didn't go either") + ": look in Past decisions." };
 }

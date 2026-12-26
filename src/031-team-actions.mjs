@@ -67,16 +67,25 @@ async function switchNotes(env, rows) {
   return Promise.all(rows.map(async (a, i) => {
     if (!a || (wb(a) ? wbOff === null : !keys[i].length || !cfg)) return a;
     const k = wb(a) ? "" : keys[i].find((x) => cfg[x] === "off");
-    let line = wb(a) ? (wbOff ? switchLine("Win back past customers is", "Brand & features") : "") : k ? switchLine(SWITCH_NAMES[k], "Autopilot") : "";
+    let words = null, line = wb(a) ? (wbOff ? switchLine("Win back past customers is", "Brand & features") : "") : k ? switchLine(SWITCH_NAMES[k], "Autopilot") : "";
     // v492 approving a 1 to 5 question whose own switch is off gives them the plain review request instead, so the card says that
     if (k === "review_first" && typeof rfPlainReady === "function" && rfPlainReady(cfg)) {
       inst = inst || (await instGet(env).catch(() => null)) || {};
-      if (inst.custom && !inst.unread) line = SWITCH_NAMES[k] + " switched off, so this question won't go. Approve " + (cfg.reviews === "auto" ? "sends them your plain Google review request instead." : "puts your plain Google review request here instead, for your OK.");
+      if (inst.custom && !inst.unread) {
+        const ghl = rfWordsAre(cfg) === "ghl"; // v496 (SHOULD 120) on Auto-send the owner reads the words that go before tapping
+        line = SWITCH_NAMES[k] + " switched off, so this question won't go. Approve " + (cfg.reviews === "auto" ? "sends them your plain Google review request instead" + (ghl ? ", in your GoHighLevel review workflow's own words." : ".") : "puts your plain Google review request here instead, for your OK.");
+        words = rfInsteadWords(a.params || {}, cfg, inst);
+      }
     }
     const held = String((a.result && a.result.held) || ""), stale = SWITCH_HELD.test(held) && (!line || /back on in Settings/.test(held));
     const { held: _, ...rest } = a.result || {};
-    return { ...a, ...(stale ? { result: rest } : {}), ...(line ? { switched_off: line } : {}) };
+    return { ...a, ...(stale ? { result: rest } : {}), ...(line ? { switched_off: line } : {}), ...(words ? { goes_instead: words } : {}) };
   }));
+}
+// v496 (SHOULD 120) what the owner is told after approving a card that something else took the place of, with the words that went
+function insteadSaid(a) {
+  const w = a.words, words = w && w.message ? (w.subject ? "Subject: " + w.subject + "\n" : "") + w.message : "";
+  return a.note + (words ? "\n\nWhat went to them:\n" + words.slice(0, 1600) : "");
 }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
@@ -964,10 +973,10 @@ async function approveAction(env, id, editedParams, again) {
   // v492 (SHOULD 114) not sent, and over: something else took its place (the owner hears what). Never "done", so nothing
   // treats the question as asked.
   if (result && result.instead) {
-    const over = { status: "skipped", params, result: { error: result.instead } };
+    const over = { status: "skipped", params, result: { error: result.instead, ...(result.words ? { words: result.words } : {}) } };
     const kept = await saveEnding(env, action, claim, over);
     await audit(env, { actor: "Command", action: "replaced", target_type: action.type, target_id: id, summary: `${action.title}: ${result.instead}` }).catch(() => {});
-    return { ...action, ...over, ...(kept || {}), note: result.instead, not_sent: true };
+    return { ...action, ...over, ...(kept || {}), note: result.instead, not_sent: true, ...(result.words ? { words: result.words } : {}) };
   }
   // From here it has been done: nothing below may make it read as failed, or do it again.
   const ending = { status: "done", params, result: trim(result) };
