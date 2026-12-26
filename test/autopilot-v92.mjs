@@ -10,7 +10,7 @@ const now = new Date().toISOString();
 const item = (id, channel, name, url, message, step = "warm") => ({ id, channel, step, person_name: name, business_name: name, profile_url: url, message, hook: "", status: "ready", created_at: now, updated_at: now, prospect_id: "p" + id });
 let O = "";
 const DB = { team_settings: [{ key: "telegram", value: { chat_id: 42 } }], team_usage: [], team_actions: [], agent_clients: [{ id: "c1", business_name: "Brothers In Care", alert_name: "Tim Hancock", widget_key: "k1" }], agent_prospects: [] };
-let seq = 0; const tgs = [], asks = [];
+let seq = 0, tgSlow = 0; const tgs = [], asks = [];
 const match = (r, qs) => [...new URLSearchParams(qs)].filter(([k]) => !["select", "limit", "order", "offset", "or", "on_conflict"].includes(k)).every(([k, v]) => { const m = v.match(/^(eq|neq|in|is)\.(.*)$/); if (!m) return true; const val = String(r[k] ?? ""); if (m[1] === "eq") return val === m[2]; if (m[1] === "neq") return val !== m[2]; if (m[1] === "is") return m[2] === "null" ? r[k] == null : true; return true; });
 const realFetch = (u, init = {}) => new Promise((res, rej) => { const q = http.request(u, { method: init.method || "GET", headers: init.headers || {} }, (r) => { const ch = []; r.on("data", (c) => ch.push(c)); r.on("end", () => { const b = Buffer.concat(ch); res({ status: r.statusCode, text: async () => b.toString(), json: async () => JSON.parse(b.toString()) }); }); }); q.on("error", rej); if (init.body) q.write(init.body); q.end(); });
 globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.method || "GET").toUpperCase(); let body; try { body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : init.body; } catch { body = init.body; }
@@ -25,7 +25,7 @@ globalThis.fetch = async (u, init = {}) => { u = String(u); const m = (init.meth
     if (names.includes("save_reply")) return /hello Ty had ready/.test(txt) ? use("save_reply", { needs_reply: true, context: "She launched her tiered membership; you asked about Kajabi.", reply: "Hey Kristýna! So good to hear the membership is live. How are people finding the tiers?", intent: "friendly" })
       : use("save_reply", { needs_reply: true, context: "She wants to hear about the booking system.", reply: "Hi Prarthana! Happy to show you. Want a quick 15 minute call this week?", intent: "interested" });
     return Response.json({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }); }
-  if (u.includes("api.telegram.org")) { tgs.push(body?.text || ""); return Response.json({ ok: true, result: { message_id: 1 + tgs.length } }); }
+  if (u.includes("api.telegram.org")) { if (tgSlow) await new Promise((r) => setTimeout(r, tgSlow)); tgs.push(body?.text || ""); return Response.json({ ok: true, result: { message_id: 1 + tgs.length } }); }
   return new Response("", { status: 404 }); };
 const w = (await import(W)).default;
 const env = { COMMAND_2FA: "off", STUDIO_TEST_KEY: "k", SUPABASE_URL: "https://sb.test", SUPABASE_SECRET_KEY: "s", SUPABASE_SERVICE_ROLE_KEY: "s", ANTHROPIC_API_KEY: "a", TELEGRAM_BOT_TOKEN: "t", AP_TEST_FAST: "1" };
@@ -115,12 +115,17 @@ if (!card) console.log(hits.filter((h) => /link/.test(h)).slice(-5));
 if (card) await until(() => tgs.some((t) => /Kristýna/.test(t) && /membership is live/.test(t)), 10000);
 assert(card && /membership is live/.test(card.params.message) && tgs.some((t) => /Kristýna/.test(t) && /membership is live/.test(t)), "Someone Ty has chatted with is held: a reply that follows on from the chat goes to Telegram");
 assert(!ev(/^sent\|Kristýna/).length, "Nothing was sent into the old chat before Ty said yes");
+// v497 Telegram answers slowly from here to the end of the batch, like GitHub's slower runner (it stopped a run on 26 Dec)
+tgSlow = 400;
 x = await call("/actions/" + card.id + "/approve", {});
 if (x.s !== 200) console.log("APPROVE", x.s, JSON.stringify(x.j).slice(0, 400));
 assert(x.s === 200, "Ty taps Approve");
 const done = await until(() => ["done", "stopped", "failed"].includes(st("browser_task").status) ? st("browser_task") : null, 180000);
 if (!done || done.status !== "done") console.log(JSON.stringify(st("browser_task")).slice(0, 3000));
 assert(done && done.status === "done", "Autopilot finishes the batch");
+// v497 the summary goes to Telegram just after the batch is saved as done: wait for it instead of racing it, as above
+await until(() => tgs.some((t) => /Autopilot done/.test(t)), 10000);
+tgSlow = 0;
 const q = st("dm_queue").items, by = (id) => q.find((k) => k.id === id);
 assert(ev(/^closed\|Old Chat Person$/).length >= 1, "It closes old chats before opening a new one");
 assert(ev(/^sent\|Jade Dallas\|Hey Jade! Hope you're well\. How's everything been going with you\?$/).length === 1 && by("j1").status === "sent", "Jade gets exactly the approved words, even though another chat popped up and grabbed the cursor");

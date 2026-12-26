@@ -82,6 +82,8 @@ assert(asks.every((a) => /untrusted/.test(JSON.stringify(a.system)) || !a.tools?
 x = await call("/browser", { goal: "Log in to the test site", start_url: O + "/site/login" });
 const nt = await until(() => st("browser_task").status === "needs_ty" ? st("browser_task") : null, 60000);
 if (!nt) console.log(JSON.stringify(st("browser_task")));
+// v497 the ask goes to Telegram just after the task is saved as waiting on Ty: wait for it instead of racing it (as in autopilot-v92)
+if (nt) await until(() => tgs.some((t) => /needs you in the Command Chrome window/.test(t)), 15000);
 assert(nt && /private details/.test(nt.ask) && tgs.some((t) => /needs you in the Command Chrome window/.test(t)), "Passwords: it never types them, asks Ty to instead");
 x = await call("/browser/stop", {});
 await until(() => st("browser_task").status === "stopped", 20000);

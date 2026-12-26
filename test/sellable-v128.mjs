@@ -75,7 +75,8 @@ DB.team_settings.find((x) => x.key === "telegram").value = { chat_id: 777 };
 for (let n = 0; n < 40; n++) DB.team_actions.push({ type: "ghl_followup", department: "head_of_sales", status: "pending", created_at: iso(60000) });
 sent.tg.length = 0;
 await w.scheduled({ scheduledTime: Date.now(), cron: "0 * * * *" }, env, { waitUntil() {} });
-await new Promise((ok) => setTimeout(ok, 300));
+// v497 the alert goes in the background of the hourly run: wait for it (up to 10 seconds) instead of looking once after 300 ms
+for (let n = 0; n < 100 && !sent.tg.some((x) => /Unusual activity in the last hour/.test(x)); n++) await new Promise((ok) => setTimeout(ok, 100));
 assert(sent.tg.some((x) => /Unusual activity in the last hour/.test(x) && /actions created/.test(x) && /pause the team/.test(x)), "A sudden burst of agent actions sends an alert with how to pause everything");
 const n1 = sent.tg.filter((x) => /Unusual activity/.test(x)).length;
 await w.scheduled({ scheduledTime: Date.now(), cron: "0 * * * *" }, env, { waitUntil() {} });
