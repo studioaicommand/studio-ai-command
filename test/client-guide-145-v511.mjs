@@ -118,7 +118,7 @@ assert(ALERTS.slice(1).every((t) => /can't try again later/.test(t) && DND.test(
 DB.team_settings.find((x) => x.key.startsWith("stop_tag:ct13")).value.at = new Date(Date.now() - 15 * 864e5).toISOString();
 pings.length = 0; waits.length = 0; await w.scheduled({ cron: "0 * * * *", scheduledTime: Date.now() }, env, ctx); await drain();
 ALERTS.push(pings.find((p) => /shouldn't be sent/.test(p)) || ""); assert(/for 14 days, so Command has stopped trying/.test(ALERTS[3]) && DND.test(ALERTS[3]), "refused for 14 days: Command stops trying and asks the owner");
-for (const t of ALERTS) { const b = bolds(t).replace(/^(A contact|Someone) /, "").toLowerCase(); assert(plain(stopSec).toLowerCase().includes(b), 'the guide explains the message "' + bolds(t) + '"'); }
+for (const t of ALERTS) { const b = bolds(t).replace(/^(Cust\d+ Lane|Someone) /, "").toLowerCase(); assert(plain(stopSec).toLowerCase().includes(b), 'the guide explains the message "' + bolds(t) + '"'); }
 assert(/tried for 14 days and has stopped trying/.test(stopSec), "...and how long Command tries");
 
 // ── a change to the product needs a line in the guide ──

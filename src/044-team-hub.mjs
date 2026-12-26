@@ -1021,10 +1021,11 @@ async function inboxHistory(env, contactId) {
   const conv = await req(env, 'GET', '/conversations/search?' + q({ locationId: env.GHL_LOCATION_ID, contactId, limit: 1 }), null, '2021-04-15');
   const c = (conv?.conversations || [])[0];
   if (!c?.id) return { conversationId: null, messages: [] };
+  const who = String(c.contactName || c.fullName || ''); // v512 the hourly sweep has no name of its own
   const m = await req(env, 'GET', '/conversations/' + c.id + '/messages?' + q({ limit: 20 }), null, '2021-04-15');
   const list = (m?.messages?.messages || m?.messages || []).filter((x) => x && typeof x === 'object');
   list.sort((a, b) => new Date(a.dateAdded || 0) - new Date(b.dateAdded || 0));
-  return { conversationId: c.id, messages: list };
+  return { conversationId: c.id, messages: list, who };
 }
 
 // ── v60: email rules for the GHL inbox. Ty asks Studio AI to block a sender ("anything from American Express") or
@@ -1245,17 +1246,30 @@ function inboxIsOptOut(text) {
   if (/^\s*(stop|unsubscribe|opt ?out|cancel|remove)[.!\s]*$/i.test(t)) return true;
   return t.length <= 200 && INBOX_OPTOUT.test(t) && !/\?\s*$/.test(t.replace(/no,? thanks?\??/i, ""));
 }
-async function inboxOptOut(env, contactId, text, channel) {
+// v512 (SHOULD 146) Who wrote "stop", for the owner's Telegram and the activity record: the webhook's own name first, then the
+// conversation's, so they're named with GoHighLevel down as well. Only when neither has one is the contact read, and not when
+// GoHighLevel has just left a call unanswered or most of the webhook's time is gone: telling the owner matters more.
+async function optOutName(env, contactId, { body = {}, who = "" } = {}, stop = {}) {
+  const tidy = (x) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const from = (c) => tidy(c.full_name) || tidy([c.first_name || c.firstName, c.last_name || c.lastName].filter(Boolean).join(" ")) || tidy(c.contactName);
+  const name = from(body) || tidy(who), Q = env.__quick;
+  if (name) return name;
+  let c = null;
+  if ((stop.tagged || (Q && !Q.ghlHung && !stop.gone)) && Date.now() - (env.__at || Date.now()) < GHL_QUICK_TAG_END_MS) c = await getContact(env, contactId).then((x) => (x && x.contact) || x).catch(() => null);
+  return from(c || {}) || tidy((c && (c.phone || c.email)) || body.phone || body.email) || "A contact";
+}
+async function inboxOptOut(env, contactId, text, channel, from = {}) {
   const stop = await stopTag(env, contactId, ["outreach-opted-out", "hold-do-not-send"]); // v509 not lost when GoHighLevel doesn't take it
   const prs = await select(env, "agent_prospects", "ghl_contact_id=eq." + encodeURIComponent(contactId) + "&select=id,business_name,status&limit=5").catch(() => []);
   for (const pr of prs) await update(env, "agent_prospects", "id=eq." + pr.id, { status: "do_not_contact", updated_at: new Date().toISOString() }).catch(() => {});
   const pend = await select(env, "team_actions", "status=eq.pending&type=in.(outreach_email,ghl_reply,outreach_followup)&select=id,params&limit=200").catch(() => []);
   for (const a of pend.filter((x) => x.params?.contact_id === contactId || x.params?.ghl_contact_id === contactId || (prs.length && prs.some((p) => p.id === x.params?.prospect_id)))) await update(env, "team_actions", "id=eq." + a.id, { status: "rejected", decided_at: new Date().toISOString(), result: { note: "They asked not to be contacted" } }).catch(() => {});
-  const who = prs[0]?.business_name || "A contact";
+  const who = prs[0]?.business_name || await optOutName(env, contactId, from, stop); // v512 (SHOULD 146)
+  const link = !stop.gone && typeof qfGhlLink === "function" ? qfGhlLink(env, contactId) : "";
   await audit(env, { actor: "system", action: "opt_out_recorded", target_type: "contact", target_id: contactId, summary: who + " opted out on " + channel + ": " + String(text).slice(0, 120) }).catch(() => {});
   await notify(env, "\u{1F6AB} <b>" + esc2(who) + " asked not to be contacted</b> (" + esc2(channel) + "): \u201C" + esc2(String(text).slice(0, 160)) + "\u201D\n" + (stop.tagged || stop.gone ? "I've stopped all outreach to them and cancelled anything waiting. Nothing to do."
     : stop.noted ? "I've cancelled anything waiting. GoHighLevel isn't taking the \"stop sending\" tag just now, so I'll keep trying every hour. To be sure in the meantime: " + ST_DO
-    : "GoHighLevel and Command's database aren't answering, so I couldn't mark them as \"stop sending\". " + ST_DO), stop.tagged || stop.gone || stop.noted ? {} : { urgent: true, alert: true }).catch(() => {});
+    : "GoHighLevel and Command's database aren't answering, so I couldn't mark them as \"stop sending\". " + ST_DO) + (link ? "\n\nTheir contact: " + link : ""), stop.tagged || stop.gone || stop.noted ? {} : { urgent: true, alert: true }).catch(() => {});
   return { skipped: "opt-out", recorded: !!(stop.tagged || stop.gone || stop.noted), ...(stop.noted ? { tag_later: true } : {}), prospects: prs.length };
 }
 // v471 (red team R43) one message, one reply. The webhook and the sweep (or two webhooks) can carry the same customer
@@ -1351,7 +1365,7 @@ async function inboxHandle(env, body, hold = {}) {
   // v442 (PREMIUM 10a) on a client Command a photo sent with no words is still a message: it's read below and answered
   if (!text && typeof photoLinks === 'function' && photoLinks(inbound, payloadMsg, body).length && (await instGet(env).catch(() => null))?.custom) text = '(sent a photo)';
   if (!text) return { skipped: 'empty' };
-  if (inboxIsOptOut(text)) return inboxOptOut(env, contactId, text, channel);
+  if (inboxIsOptOut(text)) return inboxOptOut(env, contactId, text, channel, { body, who: hist.who });
   if (mode === 'off') return { skipped: 'channel off' }; // v186 email opt-outs are still honoured when email drafting is off
   if (isAutoReply(text, inbound.subject || inbound.meta?.email?.subject || payloadMsg.subject || body.subject || "")) return inboxQuiet(env, contactId, inbound.id || ('p-' + contactId + '-' + text.slice(0, 40)), INBOX_CHANNELS[channel].label, text, "automatic reply (out of office or 'we got your message'); no reply drafted, waiting for a real person");
   const msgId = inbound.id || ('p-' + contactId + '-' + text.slice(0, 40));

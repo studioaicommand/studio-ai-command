@@ -44,11 +44,11 @@ Command spots the moments below and writes the message for you, in your name. Yo
 **Value** shows what came of these: who booked again, which quotes were won and which invoices were paid.
 
 ## When someone asks you to stop
-- If a customer replies "stop", "unsubscribe" or "no thanks", Command marks them in GoHighLevel, cancels any reply waiting for them and tells you on Telegram. From then on it sends them nothing, even if you tap **Approve** on a card made earlier: the card tells you why.
+- If a customer replies "stop", "unsubscribe" or "no thanks", Command marks them in GoHighLevel, cancels any reply waiting for them and tells you on Telegram. The message says who it was, with a link to their contact in case they meant something else. From then on Command sends them nothing, even if you tap **Approve** on a card made earlier: the card tells you why.
 - It also sends nothing to anyone on **Do not disturb** in GoHighLevel, and to people who unsubscribe from your emails, mark one as spam or whose email address stops working, once GoHighLevel has told Command about it.
 - **If GoHighLevel isn't answering,** Command tries again every hour, before it sends anything else.
-- **A 🚫 message on Telegram** is about one of these people. If it says **Nothing to do**, you're finished. Otherwise GoHighLevel hasn't taken the mark, and it needs one thing from you: open that person's contact in GoHighLevel and switch on **Do not disturb**. Until you do, don't approve anything for them, because it could still go. You'll get it when:
-  - someone **asked not to be contacted** and Command is still trying to mark them. It keeps trying, so this one is just to be sure. The message shows the words they wrote but not their name, so look for those words in **Conversations** in GoHighLevel.
+- **A 🚫 message on Telegram** is about one of these people. If it says **Nothing to do**, you're finished. Otherwise GoHighLevel hasn't taken the mark, and it needs one thing from you: open that person's contact in GoHighLevel and switch on **Do not disturb**. The link in the message takes you to their contact. Until you do, don't approve anything for them, because it could still go. You'll get it when:
+  - someone **asked not to be contacted** and Command is still trying to mark them. It keeps trying, so this one is just to be sure. The message shows who it is and the words they wrote.
   - someone **unsubscribed from your emails** or **marked your email as spam** while GoHighLevel and Command's database were both down. Command can't try again later, so this one is yours to do.
   - **someone shouldn't be sent any more emails**: Command has tried for 14 days and has stopped trying, so this one is yours to do too.
 
