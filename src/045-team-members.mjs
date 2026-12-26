@@ -168,6 +168,8 @@ function memAllowed(role, p, m) {
   if (team != null && /^\/winback\/month(\/|$)/.test(team)) return false;
   // v466 (PREMIUM 12a) customers' overdue invoices and amounts are money: the invoice reminder list is the owner's alone
   if (team != null && /^\/invoice-reminders(\/|$)/.test(team)) return false;
+  // v506 (R48) the same for the Stripe billing chase: who owes what, by name
+  if (team != null && /^\/billing(\/|$)/.test(team)) return false;
   if (role === "support") {
     if (team != null && /^\/(money|costs|mission|book|value|trust|client-offers|biz-updates|locations|sources|claude-link|gmail-watch)(\/|$)/.test(team)) return false;
     if (!write) return true;
@@ -212,8 +214,11 @@ function memStripSnapshot(snap, who, owner) {
   if (!who || who.role === "owner" || who.key || !snap || typeof snap !== "object") return snap;
   const out = { ...snap, mission: "Hidden: only the owner sees money.", charter: undefined, talking_with: memRoleNote(who, owner) };
   if (who.role === "staff") out.autopilot_rules = undefined;
-  // v402 (SHOULD 70e1) the owner's own cards (the portfolio report) aren't in a team member's list
-  if (Array.isArray(out.approvals_waiting) && typeof pfrOwnerOnly === "function") out.approvals_waiting = out.approvals_waiting.filter((a) => !pfrOwnerOnly(a)).map((a, i) => ({ ...a, n: i + 1 }));
+  // v402 (SHOULD 70e1), v506 (R48) the owner's own cards (the portfolio report, invoices and invoice reminders) aren't in a team
+  // member's list, nor are the lines about them in what ran by itself and the latest records (commandSnapshot leaves them out too)
+  if (Array.isArray(out.approvals_waiting)) out.approvals_waiting = out.approvals_waiting.filter((a) => !ownerOnlyCard(a)).map((a, i) => ({ ...a, n: i + 1 }));
+  if (Array.isArray(out.autopilot_last_24h)) out.autopilot_last_24h = out.autopilot_last_24h.filter((x) => !ownerOnlyLine(x));
+  if (Array.isArray(out.record_access?.recent)) out.record_access = { ...out.record_access, recent: out.record_access.recent.filter((r) => !recordHidden(r)) };
   return out;
 }
 // Runs before everything else. A passkey session is checked here, its role enforced, then the request continues as the owner's API call.

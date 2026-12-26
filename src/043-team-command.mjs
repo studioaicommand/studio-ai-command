@@ -247,19 +247,20 @@ async function findClient(env, ref) {
   const n = s.toLowerCase();
   return L.clients.find((c) => c.business_name.toLowerCase() === n) || L.clients.find((c) => c.business_name.toLowerCase().includes(n) || n.includes(c.business_name.toLowerCase())) || null;
 }
-async function todaysPriorities(env, settings) {
+async function todaysPriorities(env, settings, member = false) {
   const now5 = brisbaneNow();
   const weekend = now5.dow >= 6;
   const out = [];
   const add = (score, title, why, kind) => out.push({ score, title, why, kind });
   const since48 = new Date(Date.now() - 48 * 36e5).toISOString();
-  const [mission, pending, clients, demos, appts] = await Promise.all([
-    settings ? computeMission(env, settings).catch(() => null) : null,
+  const [mission, pending0, clients, demos, appts] = await Promise.all([
+    settings && !member ? computeMission(env, settings).catch(() => null) : null,
     select(env, "team_actions", pendingQuery).catch(() => []),
     listClients(env).catch(() => null),
     listDemos(env, 80).then((r) => Array.isArray(r) ? r : []).catch(() => []), // v335 a stub (client copy) is no list
     runTool("ghl_list_appointments", { days_ahead: 1 }, cmdCtx(env, settings)).catch(() => null)
   ]);
+  const pending = member ? pending0.filter((a) => !ownerOnlyCard(a)) : pending0; // v506 (R48)
   for (const c of clients?.clients || []) {
     if (c.status === "onboarding" && c.paid_at) add(100 + Math.min(20, (c.onboarding_hours || 0) / 2), `Get ${c.business_name} live`, `Paid ${c.onboarding_hours ?? "?"}h ago (48h promise). Still to do: ${c.gate.join(", ") || "sign-off"}.`, "client");
     else if (c.status === "onboarding") add(70, `Finish setting up ${c.business_name}`, `Before go-live: ${c.gate.join(", ") || "sign-off"}.`, "client");
@@ -282,16 +283,17 @@ async function todaysPriorities(env, settings) {
   out.sort((a, b) => b.score - a.score);
   return { ok: true, today: now5.date, weekend, note: weekend ? "It's the weekend: no calling, prep only." : void 0, priorities: out.slice(0, 10).map((p, i) => ({ n: i + 1, ...p, score: void 0 })) };
 }
-async function commandSnapshot(env) {
+async function commandSnapshot(env, { member = false } = {}) { // v506 (R48) member: a team member, not the owner
   const settings = await getSettings(env).catch(() => null);
   const since = new Date(Date.now() - 864e5).toISOString();
-  const [mission, pending, briefing, recentAuto, appts] = await Promise.all([
-    settings ? computeMission(env, settings).catch(() => null) : null,
+  const [mission, pending0, briefing, recentAuto0, appts] = await Promise.all([
+    settings && !member ? computeMission(env, settings).catch(() => null) : null,
     select(env, "team_actions", pendingQuery).catch(() => []),
     select(env, "team_reports", "kind=eq.briefing&order=created_at.desc&limit=1&select=id,title,body,created_at").catch(() => []),
-    select(env, "team_actions", `auto=is.true&created_at=gte.${since}&select=title,department,status&order=created_at.desc&limit=10`).catch(() => []),
+    select(env, "team_actions", `auto=is.true&created_at=gte.${since}&select=type,title,params,department,status&order=created_at.desc&limit=10`).catch(() => []),
     runTool("ghl_list_appointments", { days_ahead: 2 }, cmdCtx(env, settings)).catch(() => null)
   ]);
+  const mine506 = (rows) => member ? rows.filter((a) => !ownerOnlyCard(a)) : rows, pending = mine506(pending0), recentAuto = mine506(recentAuto0);
   // v357 (58b8b12) a client's Command AI is never shown Studio's prospects or the shifts a client copy doesn't run
   const cl357 = cmdIsClient(env);
   const [prospects, radar] = await Promise.all([
@@ -319,7 +321,7 @@ async function commandSnapshot(env) {
     autopilot_last_24h: recentAuto.map((a) => `${a.title} (${a.status})`),
     autopilot_rules: settings?.autopilot,
     shifts: settings?.shifts?.filter((s) => !cmdClientHiddenShift(env, s)).map((s) => ({ id: s.id, label: s.label, on: s.enabled, hour: s.hour, last_run: s.last_run || null })),
-    record_access: await recordsSearch(env,{limit:6}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
+    record_access: await recordsSearch(env,{limit:6},{member}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
     ai_jobs: await commandJobs(env).then(r=>({queue_binding_present:r.queue_binding_present,recent:r.jobs.slice(0,8).map(j=>({id:j.id,title:j.title,status:j.status}))})).catch(()=>({available:false})),
     charter: charterOf(settings)
   };
@@ -504,16 +506,17 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (name === "outreach_plan") return outreachPlan(env);
   if (name === "growth_pack") return args.action === "run" ? packReengage(env, { force: true }) : packStatus(env);
   if (name === "team_control") return teamControl(env, args);
-  // v402 (SHOULD 70e1) a team member (opts.role, not the owner) never sees or decides the owner's own cards (the portfolio report)
-  const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !(typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a))) : rows;
-  if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env); if (member402 && Array.isArray(s402.approvals_waiting)) s402.approvals_waiting = mine402(s402.approvals_waiting).map((a, i) => ({ ...a, n: i + 1 })); return { ok: true, ...s402 }; }
+  // v402 (SHOULD 70e1) a team member (opts.role, not the owner) never sees or decides the owner's own cards: the portfolio report
+  // and, v506 (red team R48), invoices and the reminders about overdue ones (ownerOnlyCard, 031)
+  const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !ownerOnlyCard(a)) : rows;
+  if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env, { member: member402 }); return { ok: true, ...(member402 ? memStripSnapshot(s402, { role: opts.role, name: "a team member" }) : s402) }; }
   if (name === "list_approvals") {
     const all = mine402(await select(env, "team_actions", pendingQuery)), top = all.slice(0, Math.min(Number(args.limit) || 15, 40));
     const rows = await switchNotes(env, top).catch(() => top); // v500 (NICE 119) the line Approvals shows on a switched-off card
     return { ok: true, count: all.length, items: rows.map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: needsSpokenYes(a), ...offSaid(a) })) };
   }
   if (name === "clear_approvals") {
-    const rows = mine402(await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,created_at"));
+    const rows = mine402(await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,params,created_at"));
     const cut = Number(args.older_than_days) > 0 ? Date.now() - Number(args.older_than_days) * 864e5 : null;
     const ids = Array.isArray(args.ids) && args.ids.length ? new Set(args.ids.map(String)) : null;
     const tc = String(args.title_contains || "").toLowerCase();
@@ -529,7 +532,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (name === "decide_approval") {
     const a = member402 && /^\d{1,2}$/.test(String(args.id || "").trim()) ? (mine402(await select(env, "team_actions", pendingQuery)) || [])[Number(String(args.id).trim()) - 1] || null : await resolveAction(env, args.id);
     if (!a) return { ok: false, error: "I couldn't find that approval. Call list_approvals for the current numbers." };
-    if (member402 && typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a)) return { ok: false, error: "Only the owner can decide the portfolio report. Nothing was done." };
+    if (member402 && ownerOnlyCard(a)) return { ok: false, error: ownerOnlyNo(a) + " Nothing was done." };
     if (a.status && a.status !== "pending") return { ok: false, error: `That one is already ${a.status}.` };
     if (args.decision === "reject") {
       await rejectAction(env, a.id, args.reason);
@@ -601,8 +604,8 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     return queueCommandJob(env,{kind:'shift',department:shift.department,request:shift.label,source:'command',params:{shift_id:shift.id,slot:brisbaneNow().slot},key:'shift|'+shift.id+'|'+brisbaneNow().slot});
   }
   if(name==='team_jobs')return commandJobs(env,args);
-  if(name==='search_records')return recordsSearch(env,args);
-  if(name==='read_record')return recordRead(env,args.id,args);
+  if(name==='search_records')return recordsSearch(env,args,{member:member402});
+  if(name==='read_record')return recordRead(env,args.id,args,{member:member402});
   if(name==='archive_history_page')return archiveBackfill(env,args);
   if(name==='retry_team_job') {
     if(!JOB_UUID.test(args.id||''))throw Error('Choose a saved job.');
@@ -641,7 +644,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     await saveSetting(env, "autopilot", next);
     return { ok: true, [args.action_type]: args.mode, warning: AUTOPILOT_TYPES[args.action_type].warn || void 0 };
   }
-  if (name === "todays_priorities") return todaysPriorities(env, settings);
+  if (name === "todays_priorities") return todaysPriorities(env, settings, member402);
   if (name === "email_rules") return mailRulesTool(env, args);
   if (name === "browser_task") return browserStart(env, args, { cloud: opts?.owner === true, ctx, via: opts?.via === "telegram" ? "telegram" : undefined });
   if (name === "browser_task_status") {

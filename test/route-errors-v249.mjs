@@ -61,7 +61,7 @@ assert(x.status === 502 && /didn't return a result/.test(x.j.error) && x.logged,
 
 // 2. Real crashes still answer 500 and are logged (a deliberately broken copy)
 const src = fs.readFileSync(W, "utf8");
-const TYPO = 'if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env));';
+const TYPO = 'if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env, { member: member402 }));';
 assert(src.split(TYPO).length === 2, "Self-check: the line to break is in the built worker");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rerr-"));
 const broken = path.join(dir, "typo.mjs"); fs.writeFileSync(broken, src.replace(TYPO, TYPO.replace("ceoHome(", "ceoHomeTypo(")));

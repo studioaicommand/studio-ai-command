@@ -434,21 +434,22 @@ async function cronRerunLocked(e, name, fn, ms) {
 // v142 CEO home: one call with the numbers the new home screen shows (money vs target, calls vs goal, warm leads,
 // done for you today, waiting on you, team status, pipeline, a short feed). Every part is optional: a copy without
 // Stripe, GHL calendars or outreach simply leaves that part out.
-async function ceoHome(env) {
+// v506 (R48) member: a team member, not the owner. No money or value, and the owner's money cards aren't counted or listed
+async function ceoHome(env, { member = false } = {}) {
   // v254 a client's greeting and "done today" follow the client's own time zone (Studio's stay on Brisbane)
   const tz254 = await localTz(env), t = zoneNow(tz254);
   const dayStart = new Date(zoneDayStart(tz254, t.date)).toISOString();
   const settings = await getSettings(env).catch(() => ({}));
-  const [mission, goal, P, Dm, pend, aud, usage] = await Promise.all([
-    computeMission(env, settings).catch(() => null),
+  const [mission, goal, P, Dm, pend0, aud0, usage] = await Promise.all([
+    member ? null : computeMission(env, settings).catch(() => null),
     goalStatus(env).catch(() => null),
     select(env, "agent_prospects", "select=status,call_status,demo_token&limit=5000").catch(() => []),
     select(env, "agent_demos", "select=views&limit=2000").catch(() => []),
-    select(env, "team_actions", "status=eq.pending&select=type,department,title&limit=500").catch(() => []),
-    select(env, "team_audit", "created_at=gte." + encodeURIComponent(dayStart) + "&order=created_at.desc&select=actor,action,summary,created_at&limit=200").catch(() => []),
+    select(env, "team_actions", "status=eq.pending&select=type,department,title,params&limit=500").catch(() => []),
+    select(env, "team_audit", "created_at=gte." + encodeURIComponent(dayStart) + "&order=created_at.desc&select=actor,action,target_type,summary,created_at&limit=200").catch(() => []),
     select(env, "team_usage", "created_at=gte." + encodeURIComponent(new Date(Date.now() - 20 * 6e4).toISOString()) + "&select=department,source,created_at&order=created_at.desc&limit=50").catch(() => [])
   ]);
-  const g = goal;
+  const g = goal, pend = member ? pend0.filter((a) => !ownerOnlyCard(a)) : pend0, aud = member ? aud0.filter((a) => !ownerOnlyLine(a)) : aud0;
   const inst = await instGet(env).catch(() => null), client = !!(inst && inst.custom);
   let handled7 = 0, booked7 = 0;
   if (client) {
@@ -477,7 +478,7 @@ async function ceoHome(env) {
     waiting: { total: pend.length },
     team: { leads, back_office: backBusy.length ? backBusy.map((x) => x.short || x.name).join(", ") + " busy" : "All quiet" },
     pipeline: !client && P.length ? [["Found", P.length], ["Demo sent", P.filter((p) => p.demo_token).length], ["Interested", viewed + replied], ["Call booked", P.filter((p) => p.call_status === "booked").length], ["Won", P.filter((p) => p.status === "won").length]] : null,
-    value: await valueSummary(env).catch(() => null),
+    value: member ? null : await valueSummary(env).catch(() => null),
     feed: doneToday.slice(0, 6).map((a) => ({ at: a.created_at, text: String(a.summary || a.action || "").slice(0, 140) }))
   };
 }
@@ -697,7 +698,7 @@ async function commandRoute(request, env, ctx, url) {
       const cl = await voiceClaim(e, { key: VOICE_LIVE_KEY }).catch(() => ({ ok: false, why: "busy" }));
       if (!cl.ok) return cl.why === "busy" ? jerr("Couldn't start voice just now (the database didn't answer). Try again in a minute.", 503) : jerr("Three voice calls with Command are already on. End one first, then try again.", 429);
       const vcfg = await voiceCfg(e).catch(() => VOICE_DEFAULT);
-      const snap2 = await Promise.race([commandSnapshot(e).catch(() => ({})), new Promise((r2) => setTimeout(() => r2({ note: "snapshot still loading; call command_status" }), 4500))]);
+      const snap2 = await Promise.race([commandSnapshot(e, { member: !who.key && who.role !== "owner" }).catch(() => ({})), new Promise((r2) => setTimeout(() => r2({ note: "snapshot still loading; call command_status" }), 4500))]);
       const form2 = new FormData();
       form2.set("sdp", sdp);
       form2.set("session", JSON.stringify({
@@ -741,7 +742,7 @@ async function commandRoute(request, env, ctx, url) {
     const conversationId=JOB_UUID.test(b.session_id||'')?b.session_id:'command:'+requestId;
     await saveRecord(e,{source:'command',external_key:requestId+':user',conversation_id:conversationId,role:'user',actor:who.key?'Ty':who.name,content:message});
     if(!e.ANTHROPIC_API_KEY){const response=await operatorRoute(new Request(request.url,{method:'POST',headers:request.headers,body:raw}),env,url);const data=await response.clone().json().catch(()=>({}));if(data.reply)await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:data.reply});return response;}
-    const snap = await commandSnapshot(e).catch(() => ({}));
+    const snap = await commandSnapshot(e, { member: !who.key && who.role !== "owner" }).catch(() => ({}));
     const own355 = await instOwnerFirst(e), note355 = memRoleNote(who, own355); // v355 (R36) the client's own owner, never Ty
     const out = await commandChat(e, {
       message: note355 ? "[" + note355 + "]\n\n" + message : message,
@@ -2156,7 +2157,7 @@ async function inboxReviewAsk(env, contactId, settings, again) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, meterCtx, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, pfrOwnerOnly };
+return { meterInstall, meterSettle, TEAM_CRON, meterCtx, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, ownerOnlyCard, ownerOnlyLine, recordHidden };
 })();
 // ── end Executive Team ──
 

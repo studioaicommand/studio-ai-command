@@ -49,6 +49,9 @@ async function route2(request, env, url, ctx) {
   const m = request.method;
   const body = m === "POST" ? await request.json().catch(() => ({})) : {};
   const seg = p.split("/").filter(Boolean);
+  // v402 (SHOULD 70e1), v506 (red team R48) a team member (not the owner) never sees or decides the owner's own cards: the
+  // portfolio report, invoices and the reminders about overdue ones (ownerOnlyCard, 031)
+  const mh402 = request.headers.get("x-sf-member") || "", member402 = !!mh402 && mh402.split("|")[1] !== "owner";
   if ((await instGet(env).catch(() => ({}))).custom) instSpecSwap();
   if (p === "/leak-scan" && m === "POST") return json(await leakInsideScan(env, { days: Math.max(7, Math.min(90, +body.days || 30)) }));
   if (p === "/monday-report" && m === "POST") return json(await mondayReport(env, { force: true }));
@@ -135,7 +138,7 @@ async function route2(request, env, url, ctx) {
     if (m === "POST") { const v = String((body || {}).view || "").replace(/[^a-z_]/g, "").slice(0, 30); if (v) { const x = st.views[v] || { n: 0 }; st.views[v] = { n: x.n + 1, last: new Date().toISOString() }; await saveSetting(env, "ui_usage", st).catch(() => {}); } return json({ ok: true }); }
     return json({ ok: true, since: st.since, views: Object.entries(st.views || {}).map(([view, x]) => ({ view, opens: x.n, last: x.last })).sort((a, b) => b.opens - a.opens) });
   }
-  if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env));
+  if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env, { member: member402 }));
   if (seg[0] === "owner-find" && m === "POST") return json(await ownerFind(env, { force: true, limit: Math.max(1, Math.min(40, Number((body || {}).limit) || 8)), ids: Array.isArray((body || {}).ids) ? body.ids.map(String).slice(0, 40) : null }));
   if (seg[0] === "leak-tidy" && m === "POST") return json(await leakTidy(env, { force: true, limit: Math.max(1, Math.min(60, Number((body || {}).limit) || 40)) }));
   if (seg[0] === "task-doer" && m === "POST") return json(await taskDoer(env, { force: true, limit: Math.max(1, Math.min(10, Number((body || {}).limit) || 4)) }));
@@ -169,15 +172,15 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "outreach") { const orr = await outreachRoute(p, m, body, env); if (orr) return orr; }
   if (seg[0] === "phone") { const pr = await phoneRoute(p, m, body, env, url); if (pr) return pr; }
   if (seg[0] === "fleet" || seg[0] === "fleet-info" || seg[0] === "fair-use-check") { const fr = await fleetRoute(p, m, body, env, url, seg); if (fr) return fr; }
-  if(p==='/records'&&m==='GET')return json(await recordsSearch(env,Object.fromEntries(url.searchParams)));
+  if(p==='/records'&&m==='GET')return json(await recordsSearch(env,Object.fromEntries(url.searchParams),{member:member402}));
   if(p==='/records/transcripts'&&m==='POST')return json(await voiceRecords(env,body));
   if(p==='/records/backfill'&&m==='POST')return json(await archiveBackfill(env,body));
   if(p==='/records/import-telegram'&&m==='POST')return json(await importTelegramExport(env,body));
-  if(seg[0]==='records'&&seg[1]&&m==='GET')return json(await recordRead(env,seg[1],{full:true}));
+  if(seg[0]==='records'&&seg[1]&&m==='GET')return json(await recordRead(env,seg[1],{full:true},{member:member402}));
   if(p==='/jobs'&&m==='GET')return json(await commandJobs(env,Object.fromEntries(url.searchParams)));
   if (p === "/departments") return json({ ok: true, departments: publicDepartments() });
   if (p === "/health") return json(await health(env));
-  if (p === "/summary") return json(await summary(env));
+  if (p === "/summary") return json(await summary(env, { member: member402 }));
 
 
   if (p === "/offers" && m === "GET") {
@@ -213,21 +216,19 @@ async function route2(request, env, url, ctx) {
     const messages = await select(env, "team_messages", `thread_id=eq.${enc3(seg[1])}&order=created_at.asc&limit=200`);
     return json({ ok: true, thread, messages });
   }
-  // v402 (SHOULD 70e1) a team member (not the owner) never sees or decides the owner's own cards (the portfolio report)
-  const mh402 = request.headers.get("x-sf-member") || "", member402 = !!mh402 && mh402.split("|")[1] !== "owner";
-  const ownerCard402 = (a) => typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a);
   if (p === "/actions" && m === "GET") {
     const status = url.searchParams.get("status") || "pending";
     const q2 = status === "history" ? "status=in.(done,failed,rejected,running,skipped)&order=decided_at.desc&limit=50" : `status=eq.${enc3(status)}&order=created_at.asc&limit=100`;
     let rows402 = await select(env, "team_actions", q2);
     if (status === "history" && Array.isArray(rows402)) rows402 = rows402.map((a) => a.status === "running" ? endingLost(a) : a).filter(Boolean); // v483 (SHOULD 106) a card whose ending never saved is still shown
     if (status === "pending") rows402 = await switchNotes(env, rows402); // v493 (SHOULD 115) a waiting card says its feature is switched off
-    return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerCard402(a)) : rows402 });
+    return json({ ok: true, actions: member402 && Array.isArray(rows402) ? rows402.filter((a) => !ownerOnlyCard(a)) : rows402 });
   }
   if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject" || seg[2] === "put-back") && m === "POST") {
     let c402;
-    try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
-    if (c402.some(ownerCard402)) return json({ ok: false, error: "Only the owner can decide the portfolio report." }, 403);
+    try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type,title,params&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
+    const no402 = c402.find(ownerOnlyCard);
+    if (no402) return json({ ok: false, error: ownerOnlyNo(no402) }, 403);
   }
   if (p === "/actions/bulk-approve" && m === "POST") {
     const ids = Array.isArray(body.ids) ? body.ids.slice(0, 25) : [];
@@ -286,7 +287,7 @@ async function route2(request, env, url, ctx) {
     if (r && member402 && typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r)) return json({ ok: false, error: "Not found" }, 404); // v402 (SHOULD 70e1)
     return r ? json({ ok: true, report: r }) : json({ ok: false, error: "Not found" }, 404);
   }
-  if (p === "/memory" && m === "GET") return json({ ok: true, memory: await select(env, "team_memory", "order=created_at.desc&limit=300") });
+  if (p === "/memory" && m === "GET") { const mem506 = await select(env, "team_memory", "order=created_at.desc&limit=300"); return json({ ok: true, memory: member402 && Array.isArray(mem506) ? mem506.filter((x) => !ownerOnlyLine(x)) : mem506 }); } // v506 (R48)
   if (p === "/memory" && m === "POST") {
     if (!body.fact) return json({ ok: false, error: "fact required" }, 400);
     const [row] = await insert(env, "team_memory", [{ fact: String(body.fact).slice(0, 1e3), category: body.category || "other", department: "owner" }]);
@@ -466,7 +467,7 @@ async function route2(request, env, url, ctx) {
   }
   if (seg[0] === "book") return bookRoute(env, m, seg, body);
   if (seg[0] === "money") return moneyRoute(env, m, seg, body);
-  if (seg[0] === "brain") return brainRoute(env, m, seg, body);
+  if (seg[0] === "brain") return brainRoute(env, m, seg, body, member402);
   if (p === "/clients" && m === "GET") {
     try {
       return json(await listClients(env));
@@ -554,7 +555,7 @@ async function route2(request, env, url, ctx) {
   }
   if (p === "/audit" && m === "GET") {
     const rows = await listAudit(env, +url.searchParams.get("limit") || 60);
-    return json({ ok: rows !== null, audit: rows || [], note: rows === null ? "Run supabase/006_audit.sql to switch on the audit trail." : void 0 });
+    return json({ ok: rows !== null, audit: member402 ? (rows || []).filter((r) => !ownerOnlyLine(r)) : rows || [], /* v506 (R48) */ note: rows === null ? "Run supabase/006_audit.sql to switch on the audit trail." : void 0 });
   }
   if (p === "/system-check" && m === "GET") return json(await systemCheck(env, Math.min(Math.max(+url.searchParams.get("days") || 7, 1), 60)));
   if (p === "/snapshot" && m === "GET") return json(await outreachSnapshot(env));
@@ -911,13 +912,15 @@ async function runDueShifts(env, when = /* @__PURE__ */ new Date()) {
   }
   return { slot: t.slot, ran: results };
 }
-async function summary(env) {
-  const [pending, reports, briefing, autoToday] = await Promise.all([
-    select(env, "team_actions", "status=eq.pending&type=neq.owner_task&select=id,department,title,created_at&order=created_at.desc&limit=100"),
-    select(env, "team_reports", "select=department,kind,title,created_at&order=created_at.desc&limit=100"),
+async function summary(env, { member = false } = {}) {
+  const [pending0, reports0, briefing, autoToday] = await Promise.all([
+    select(env, "team_actions", "status=eq.pending&type=neq.owner_task&select=id,department,type,title,params,created_at&order=created_at.desc&limit=100"),
+    select(env, "team_reports", "select=department,kind,subkind,title,created_at&order=created_at.desc&limit=100"),
     select(env, "team_reports", "kind=eq.briefing&order=created_at.desc&limit=1"),
     select(env, "team_actions", `auto=is.true&created_at=gte.${enc3(hoursAgo3(24))}&select=id`).catch(() => [])
   ]);
+  // v506 (R48) a team member's counts and last reports leave out the owner's money cards and reports
+  const pending = member ? pending0.filter((a) => !ownerOnlyCard(a)) : pending0, reports = member ? reports0.filter((r) => !(typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r))) : reports0;
   const departments = publicDepartments().map((d) => {
     const last = reports.find((r) => r.department === d.id);
     return { ...d, pending_approvals: pending.filter((a) => a.department === d.id).length, last_report: last ? { title: last.title, at: last.created_at } : null };

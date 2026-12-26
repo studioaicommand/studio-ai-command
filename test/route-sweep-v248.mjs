@@ -89,7 +89,7 @@ assert(calls.length > 0 && !calls.includes("sb-studio.test") && calls.includes("
 
 // 6. The sweep really catches the v246 faults: a broken copy must fail it
 const src = fs.readFileSync(W, "utf8");
-const TYPO = 'if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env));';
+const TYPO = 'if (seg[0] === "ceo-home" && m === "GET") return json(await ceoHome(env, { member: member402 }));';
 const WRAP = 'if (!(res instanceof Response)) res = json(res && typeof res === "object" ? res : { ok: false, error: "No answer." });';
 assert(src.split(TYPO).length === 2 && src.split(WRAP).length === 2, "Self-check: the lines to break are in the built worker");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sweep-"));

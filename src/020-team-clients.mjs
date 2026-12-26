@@ -644,13 +644,13 @@ async function brainTick(env) {
 }
 
 // 5) Command routes: /api/v1/team/brain
-async function brainRoute(env, m, seg, body) {
+async function brainRoute(env, m, seg, body, member = false) {
   if (m === 'GET' && !seg[1]) {
     const [v, st, fb, qa] = await Promise.all([brainGet(env, 'team_rules'), brainGet(env, 'brain_state'), select(env, 'team_memory', 'category=eq.feedback&order=created_at.desc&limit=8&select=fact,created_at').catch(() => []), select(env, 'team_actions', 'order=created_at.desc&limit=200&select=params,status').catch(() => [])]);
     const checked = qa.filter((a) => a.params?.qa);
-    return json({ ok: true, rules: v?.rules || [], updated_at: v?.updated_at || null, state: st || {}, recent_feedback: fb, qa: { checked: checked.length, flagged: checked.filter((a) => a.params.qa.verdict !== 'ok').length, stopped: checked.filter((a) => a.params.qa.verdict === 'stop').length } });
+    return json({ ok: true, rules: v?.rules || [], updated_at: v?.updated_at || null, state: st || {}, recent_feedback: member ? fb.filter((x) => !ownerOnlyLine(x)) : fb, /* v506 (R48) */ qa: { checked: checked.length, flagged: checked.filter((a) => a.params.qa.verdict !== 'ok').length, stopped: checked.filter((a) => a.params.qa.verdict === 'stop').length } });
   }
-  if (m === 'GET' && seg[1] === 'examples') { const items = await exLoad(env); const st = await secGet(env, 'mem_vec').catch(() => null); const ex86 = await secGet(env, 'brain_exam').catch(() => null); return json({ ok: true, exam: ex86 ? { last: ex86.last, history: (ex86.history || []).slice(-14) } : null, dm_results: dmResults((await dmLoad(env).catch(() => ({ items: [] }))).items), meaning_search: memOn(env), indexed: st?.total || 0, counts: { approved: items.filter((x) => x.kind === 'approved').length, edited: items.filter((x) => x.kind === 'edited').length, rejected: items.filter((x) => x.kind === 'rejected').length }, recent: items.slice(-8).reverse().map((x) => ({ id: x.id, kind: x.kind, type: x.type, title: x.title, at: x.at })) }); }
+  if (m === 'GET' && seg[1] === 'examples') { const items = (await exLoad(env)).filter((x) => !(member && ownerOnlyLine(x))); const st = await secGet(env, 'mem_vec').catch(() => null); const ex86 = await secGet(env, 'brain_exam').catch(() => null); return json({ ok: true, exam: ex86 ? { last: ex86.last, history: (ex86.history || []).slice(-14) } : null, dm_results: dmResults((await dmLoad(env).catch(() => ({ items: [] }))).items), meaning_search: memOn(env), indexed: st?.total || 0, counts: { approved: items.filter((x) => x.kind === 'approved').length, edited: items.filter((x) => x.kind === 'edited').length, rejected: items.filter((x) => x.kind === 'rejected').length }, recent: items.slice(-8).reverse().map((x) => ({ id: x.id, kind: x.kind, type: x.type, title: x.title, at: x.at })) }); }
   if (m === 'POST' && seg[1] === 'examples' && body.remove) { const items = (await exLoad(env)).filter((x) => x.id !== body.remove); await secPut(env, 'examples', { items }); EX_CACHE = { at: 0, v: null }; return json({ ok: true }); }
   if (m === 'POST' && seg[1] === 'learn') return json(await brainLearn(env, { notify: false }));
   if (m === 'POST' && seg[1] === 'rules') {

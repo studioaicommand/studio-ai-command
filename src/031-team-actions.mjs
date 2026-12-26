@@ -88,6 +88,23 @@ function insteadSaid(a) {
   const words = insteadWords(a.words);
   return a.note + (words ? "\n\nWhat went to them:\n" + words.slice(0, 1600) : "");
 }
+// v506 (red team R48) the owner's money cards: invoices (GoHighLevel and Stripe), reminders about an overdue one, the portfolio
+// report, and a suggestion from Claude about any of these. A manager, staff member or support never sees or decides them, in
+// Approvals, the chat, the counts, the activity record, Records or what Command has learned. ownerOnlyCard reads a card;
+// ownerOnlyLine reads a saved line about one (an activity, record, memory or example row), which only carries the card's title.
+var OWNER_ONLY_TYPES = /* @__PURE__ */ new Set(["portfolio_report", "ghl_invoice", "stripe_draft_invoice"]);
+var OWNER_ONLY_WORDS = /Invoice reminder: |Payment reminder \d of \d to |Invoice [^\n]{1,160} for [A-Z][a-z]+ \d{4}: \$|Email the [A-Z][a-z]+ \d{4} portfolio report|(Value|Portfolio) report \u00B7 /;
+function ownerOnlyText(s) { return typeof s === "string" && OWNER_ONLY_WORDS.test(s); }
+function ownerOnlyCard(a) {
+  if (!a || typeof a !== "object") return false;
+  const p = a.params && typeof a.params === "object" ? a.params : {};
+  return OWNER_ONLY_TYPES.has(String(a.type || "")) || p.source === "invoice_reminders" || p.kind === "billing_chase" || OWNER_ONLY_TYPES.has(String(p.target_type || "")) || ownerOnlyText(p.target_title) || ownerOnlyText(a.title);
+}
+function ownerOnlyLine(r) {
+  if (!r || typeof r !== "object") return ownerOnlyText(r);
+  return ownerOnlyCard(r) || OWNER_ONLY_TYPES.has(String(r.target_type || "")) || OWNER_ONLY_TYPES.has(String((r.metadata && r.metadata.type) || "")) || [r.summary, r.fact, r.content].some(ownerOnlyText);
+}
+function ownerOnlyNo(a) { return a && a.type === "portfolio_report" ? "Only the owner can decide the portfolio report." : "Only the owner can see or decide invoice cards."; }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);

@@ -4,6 +4,8 @@
 // contact_id changed one customer's debt was texted to another while the card still named the first. Now nothing is sent, the
 // card keeps waiting exactly as it was, and the reason is given in plain words; a change to the words alone still goes, to the
 // card's own contact, with every check made. Owner and manager alike. Everything mocked in memory. Fails on v504.
+// Since v506 (R48) invoice reminders are the owner's alone, so here the owner decides those, after Sam (a manager) is refused
+// with the same change; Sam still decides the other cards. Every check on what goes is as it was.
 import "./noon.mjs"; // Telegram's quiet hours never decide this test
 import crypto from "node:crypto";
 import { setPlan } from "./lib/plan.mjs";
@@ -70,7 +72,13 @@ const card = (id) => DB.team_actions.find((a) => a.id === id);
 const mk = (type, params, title = "Card") => { const id = "r47-" + (++seq); DB.team_actions.push({ id, type, status: "pending", department: "head_of_sales", title, params, created_at: new Date().toISOString() }); return id; };
 const MID = "b7b7b7b7b7b7b7b7", exp = Date.now() + 36e5;
 const SAM = "Bearer m1." + MID + "." + exp + ".1." + crypto.createHmac("sha256", env.STUDIO_TEST_KEY + "|session").update(MID + "|" + exp + "|1").digest("hex").slice(0, 40);
-const approve = (id, params, extra = {}, who = SAM) => team("/actions/" + id + "/approve", { ...(params ? { params } : {}), ...extra }, who);
+const OWNER = "Bearer " + env.STUDIO_TEST_KEY, put = (id, params, extra, who) => team("/actions/" + id + "/approve", { ...(params ? { params } : {}), ...extra }, who);
+const approve = async (id, params, extra = {}, who) => {
+  if (who || (card(id).params || {}).source !== "invoice_reminders") return put(id, params, extra, who || SAM);
+  const was = JSON.stringify(card(id)), n0 = sent.length, x = await put(id, params, extra, SAM);
+  assert(x.s === 403 && sent.length === n0 && JSON.stringify(card(id)) === was, "(Sam can't decide " + card(id).params.contact_name + "'s invoice reminder: " + x.s + ", nothing sent, the card is as it was)");
+  return put(id, params, extra, OWNER);
+};
 const to = (cid) => sent.filter((x) => x.contactId === cid);
 const said = (r) => String((r.j && r.j.error) || "");
 const waiting = (id, re) => { const c = card(id); return !!c && c.status === "pending" && re.test(String(c.result?.held || "")) && !c.decided_at; };
@@ -94,7 +102,7 @@ const refused = async (id, params, what, who) => {
 
 // 1. A bill that's been paid, with the field that brings on the "already paid" check changed
 const ava = rem("inv1").id; Object.assign(INVOICES[0], { status: "paid", amountDue: 0 });
-await refused(ava, { source: "x" }, "A manager approves Ava's paid invoice with source changed");
+await refused(ava, { source: "x" }, "Ava's paid invoice approved with source changed");
 r = await approve(ava);
 assert(!sent.length && /already been paid or closed/.test(said(r)) && card(ava).status === "failed", "approved as it is, the paid check answers as before (" + said(r) + ")");
 
@@ -110,7 +118,7 @@ inbox.value = { ...inbox.value, invoices: "on" };
 // 3. One customer's debt to another customer
 const dev = rem("inv4").id;
 await refused(dev, { contact_id: "ct8", message: "Hal, your neighbour Dev owes us $70." }, "Dev's reminder pointed at Hal");
-await refused(dev, { contact_id: "ct8" }, "the owner pointing Dev's reminder at Hal", "Bearer " + env.STUDIO_TEST_KEY);
+await refused(dev, { contact_id: "ct8" }, "the owner pointing Dev's reminder at Hal", OWNER);
 await refused(dev, { send_type: "Email" }, "Dev's reminder sent another way");
 await refused(dev, { invoice_id: "inv3" }, "Dev's reminder checked against another invoice");
 await refused(dev, { message: { a: 1 } }, "words that aren't words");
@@ -131,7 +139,7 @@ await refused(mk("made_up_later", { contact_id: "ct6", message: "x" }), { messag
 // 5. The words alone still change, to the card's own contact, and the checks still run
 INVOICES[3].amountDue = 70;
 r = await approve(dev, { subject: "", message: "Hi Dev, could you look at INV-0015 when you can?" });
-assert(r.s === 200 && sent.length === 1 && to("ct4").length === 1 && sent[0].message === "Hi Dev, could you look at INV-0015 when you can?" && card(dev).status === "done", "Sam's own words go to Dev, once (" + r.s + " " + said(r) + ")");
+assert(r.s === 200 && sent.length === 1 && to("ct4").length === 1 && sent[0].message === "Hi Dev, could you look at INV-0015 when you can?" && card(dev).status === "done", "the new words go to Dev, once (" + r.s + " " + said(r) + ")");
 const cleo = rem("inv3");
 r = await approve(cleo.id, { message: "Hi Cleo, a quick nudge.", contact_id: "ct3", source: "invoice_reminders" });
 assert(r.s === 200 && to("ct3").length === 1 && card(cleo.id).status === "done", "fields sent back just as they were are no change (" + r.s + " " + said(r) + ")");

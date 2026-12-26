@@ -295,8 +295,8 @@ async function locRoute(p, m, body, env, url) {
 var PFR_KEY = "portfolio_report", PFR_MAX_TO = 10;
 // v402 (SHOULD 70e1) the portfolio's monthly report and its email card are the portfolio owner's alone (each business's
 // value is money): a manager, staff member or support person never sees, approves, skips or clears them
-function pfrOwnerOnly(a) { return !!a && typeof a === "object" && String(a.type || "") === "portfolio_report"; }
-function pfrReportOwnerOnly(r) { return !!r && typeof r === "object" && String(r.subkind || "") === "portfolio_report"; }
+// v506 (R48) its card is one of the owner's money cards now (ownerOnlyCard, 031); the monthly Value report is the owner's too, like Value
+function pfrReportOwnerOnly(r) { return !!r && typeof r === "object" && ["portfolio_report", "value_report"].includes(String(r.subkind || "")); }
 var PFR_EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[a-z]{2,}$/i;
 function pfrMonthLabel(key) { const [y, m] = String(key).split("-").map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" }); }
 function pfrPrevMonth(key) { const [y, m] = String(key).split("-").map(Number); return m === 1 ? (y - 1) + "-12" : y + "-" + String(m - 1).padStart(2, "0"); }
