@@ -544,6 +544,9 @@ ${STUDIO_APP_BUSINESS}
         $("#hBriefAgo", el).textContent = ago(b.at);
         $("#hBrief", el).innerHTML = "<h3>" + esc(b.title) + '</h3><div class="md sm brief-prev">' + md(b.preview.split("\\n").slice(0, 14).join("\\n")) + "</div>";
         $("#hBriefC", el).onclick = () => go("reports/" + b.id);
+      } else if (S.briefing_for) {
+        $("#hBriefC", el).classList.remove("tap");
+        $("#hBrief", el).innerHTML = '<p class="mu" data-brief-owner>The morning briefing is written for ' + esc(S.briefing_for) + ', so it isn\u2019t shown here.</p>';
       } else {
         $("#hBrief", el).innerHTML = '<p class="mu">No briefing yet. Your Chief of Staff writes one every morning at 7am ' + esc(S.place || "Brisbane") + ' time.</p><button class="btn sm" style="margin-top:12px" data-run-brief>Run one now</button>';
         $("[data-run-brief]", el).onclick = (e) => { e.stopPropagation(); go("reports"); setTimeout(() => runBriefing(), 200); };
@@ -1114,11 +1117,13 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
   // \u2500\u2500 Reports \u2500\u2500
   let REP = { dept: "", kind: "", running: false };
   VIEWS.reports = async (el) => {
-    el.innerHTML = '<div class="tbar"><select class="in" id="rD" style="width:auto;min-height:36px"><option value="">All departments</option>' + DEPTS.map((d) => '<option value="' + d.id + '"' + (REP.dept === d.id ? " selected" : "") + ">" + esc(d.name) + "</option>").join("") + '</select><select class="in" id="rK" style="width:auto;min-height:36px">' + [["", "All types"], ["briefing", "Briefings"], ["weekly", "Weekly reports"], ["shift", "Shift reports"], ["deliverable", "Documents"]].map(([v, l]) => '<option value="' + v + '"' + (REP.kind === v ? " selected" : "") + ">" + l + "</option>").join("") + '</select><span class="grow"></span><button class="btn sm" id="rB">' + ic("spark") + 'Run briefing</button><button class="btn sm" id="rW">Run weekly reports</button></div><p class="mu sm" id="rProg" style="margin:0 2px 10px"></p><div id="rList">' + sk(70) + "</div>";
+    // v508 (R48c) the briefing and the weekly reviews are the owner's: a team member isn't offered them, or the buttons that write them
+    const own = !(typeof ME !== 'undefined' && ME && ME.role && ME.role !== 'owner');
+    if (!own && ["briefing", "weekly"].includes(REP.kind)) REP.kind = "";
+    el.innerHTML = '<div class="tbar"><select class="in" id="rD" style="width:auto;min-height:36px"><option value="">All departments</option>' + DEPTS.map((d) => '<option value="' + d.id + '"' + (REP.dept === d.id ? " selected" : "") + ">" + esc(d.name) + "</option>").join("") + '</select><select class="in" id="rK" style="width:auto;min-height:36px">' + [["", "All types"], ["briefing", "Briefings"], ["weekly", "Weekly reports"], ["shift", "Shift reports"], ["deliverable", "Documents"]].filter(([v]) => own || !["briefing", "weekly"].includes(v)).map(([v, l]) => '<option value="' + v + '"' + (REP.kind === v ? " selected" : "") + ">" + l + "</option>").join("") + '</select><span class="grow"></span>' + (own ? '<button class="btn sm" id="rB">' + ic("spark") + 'Run briefing</button><button class="btn sm" id="rW">Run weekly reports</button>' : '') + '</div><p class="mu sm" id="rProg" style="margin:0 2px 10px"></p><div id="rList">' + sk(70) + "</div>";
     $("#rD", el).onchange = (e) => { REP.dept = e.target.value; list(); };
     $("#rK", el).onchange = (e) => { REP.kind = e.target.value; list(); };
-    $("#rB", el).onclick = runBriefing;
-    $("#rW", el).onclick = runWeekly;
+    if (own) { $("#rB", el).onclick = runBriefing; $("#rW", el).onclick = runWeekly; }
     const list = async () => {
       const p = new URLSearchParams();
       if (REP.dept) p.set("department", REP.dept);

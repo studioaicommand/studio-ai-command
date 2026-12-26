@@ -283,7 +283,7 @@ async function todaysPriorities(env, settings, member = false) {
   out.sort((a, b) => b.score - a.score);
   return { ok: true, today: now5.date, weekend, note: weekend ? "It's the weekend: no calling, prep only." : void 0, priorities: out.slice(0, 10).map((p, i) => ({ n: i + 1, ...p, score: void 0 })) };
 }
-async function commandSnapshot(env, { member = false } = {}) { // v506 (R48) member: a team member, not the owner
+async function commandSnapshot(env, { member = null } = {}) { // v506 (R48) member: the team member asking ({ id, role, name }), null for the owner
   const settings = await getSettings(env).catch(() => null);
   const since = new Date(Date.now() - 864e5).toISOString();
   const [mission, pending0, briefing, recentAuto0, appts] = await Promise.all([
@@ -321,7 +321,7 @@ async function commandSnapshot(env, { member = false } = {}) { // v506 (R48) mem
     autopilot_last_24h: recentAuto.map((a) => `${a.title} (${a.status})`),
     autopilot_rules: settings?.autopilot,
     shifts: settings?.shifts?.filter((s) => !cmdClientHiddenShift(env, s)).map((s) => ({ id: s.id, label: s.label, on: s.enabled, hour: s.hour, last_run: s.last_run || null })),
-    record_access: await recordsSearch(env,{limit:6},{member,ai:true}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
+    record_access: await recordsSearch(env,{limit:6},{member}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
     ai_jobs: await commandJobs(env,{},{member:member?{}:null}).then(r=>({queue_binding_present:r.queue_binding_present,recent:r.jobs.slice(0,8).map(j=>({id:j.id,title:j.title,status:j.status}))})).catch(()=>({available:false})),
     charter: charterOf(settings)
   };
@@ -511,7 +511,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   // and, v506 (red team R48), invoices and the reminders about overdue ones (ownerOnlyCard, 031)
   const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !ownerOnlyCard(a)) : rows;
   const by507 = member402 ? opts.asker || { id: null, role: opts.role, name: "A team member" } : null; // v507 (R48b)
-  if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env, { member: member402 }); return { ok: true, ...(member402 ? memStripSnapshot(s402, { role: opts.role, name: "a team member" }) : s402) }; }
+  if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env, { member: by507 }); return { ok: true, ...(member402 ? memStripSnapshot(s402, { role: opts.role, name: "a team member" }) : s402) }; }
   if (name === "list_approvals") {
     const all = mine402(await select(env, "team_actions", pendingQuery)), top = all.slice(0, Math.min(Number(args.limit) || 15, 40));
     const rows = await switchNotes(env, top).catch(() => top); // v500 (NICE 119) the line Approvals shows on a switched-off card
@@ -610,8 +610,8 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     return queueCommandJob(env,{kind:'shift',department:shift.department,request:shift.label,source:'command',params:{shift_id:shift.id,slot:brisbaneNow().slot},key:'shift|'+shift.id+'|'+brisbaneNow().slot});
   }
   if(name==='team_jobs')return commandJobs(env,args,{member:by507});
-  if(name==='search_records')return recordsSearch(env,args,{member:member402,ai:true});
-  if(name==='read_record')return recordRead(env,args.id,args,{member:member402,ai:true});
+  if(name==='search_records')return recordsSearch(env,args,{member:by507});
+  if(name==='read_record')return recordRead(env,args.id,args,{member:by507});
   if(name==='archive_history_page')return archiveBackfill(env,args);
   if(name==='retry_team_job') {
     if(!JOB_UUID.test(args.id||''))throw Error('Choose a saved job.');
@@ -624,10 +624,10 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     return queueCommandJob(env,{kind:job.kind,department:job.department,request:job.request,source:'manual_retry',params:{...job.params,retry_of:job.id,...(by507?{asked_by:by507}:{})},key:'retry|'+job.id+'|'+job.updated_at});
   }
   if (name === "read_report") {
-    let q2 = "order=created_at.desc&limit=" + (member402 ? 40 : 1) + "&select=department,kind,subkind,title,body,created_at";
+    let q2 = "order=created_at.desc&limit=" + (member402 ? 40 : 1) + "&select=department,kind,subkind,title,body,thread_id,created_at";
     if (args.kind === "briefing") q2 = "kind=eq.briefing&" + q2;
     if (args.kind === "department" && args.department) q2 = `department=eq.${enc(args.department)}&` + q2;
-    const [r] = (await select(env, "team_reports", q2)).filter((x) => !(member402 && aiReportHidden(x))); // v402 (SHOULD 70e1), v507 (R48b)
+    const rows = await select(env, "team_reports", q2), [r] = member402 ? await memberReports(env, by507, rows) : rows; // v402 (SHOULD 70e1), v507 (R48b)
     return r ? { ok: true, title: r.title, from: DEPARTMENTS[r.department]?.name || r.department, at: r.created_at, text: r.body.slice(0, 6e3) } : { ok: false, error: "No report yet." };
   }
   if (name === "recent_conversations") {

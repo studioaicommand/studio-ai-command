@@ -1955,7 +1955,7 @@ async function runSpecialist(input, ctx) {
     messages: [{ role: "user", content: `Task from the ${ctx.dept.name}:\n${String(input.task || "").slice(0, 4000)}\n\nDo it and reply with the finished result. Be specific.` }],
     depth: ctx.depth + 1, threadId: ctx.threadId, run: ctx.run, maxSteps: Math.min(ctx.maxSteps || 8, 7), specialist: sp
   });
-  await saveRecord(ctx.env, { source: "team", external_key: "specialist:" + crypto.randomUUID(), role: "assistant", actor: sp.name, department: ctx.dept.id, conversation_id: ctx.threadId, content: "Task from " + ctx.dept.name + ": " + input.task + "\n\n" + (result.reply || "") }).catch(() => {});
+  await saveRecord(ctx.env, { source: "team", external_key: "specialist:" + crypto.randomUUID(), role: "assistant", actor: sp.name, department: ctx.dept.id, conversation_id: ctx.threadId, content: "Task from " + ctx.dept.name + ": " + input.task + "\n\n" + (result.reply || ""), metadata: askedBy(ctx.run.member?.id) }).catch(() => {});
   return { specialist: sp.name, reply: result.reply };
 }
 // ── Demo watcher: the moment a business opens its concept or receptionist demo, Sales jumps on it ──
@@ -3151,8 +3151,8 @@ async function runTool(name, input, ctx) {
   // v507 (R48b) a team member is asking (their role is on the run): only their role's tools run, and what they read has no money in it
   const who507 = ctx.run && ctx.run.member || null;
   if (who507 && !memHeadToolOk(who507.role, name)) return { error: "That isn't available for this person's role. Only the owner can see or do that." };
-  if(name==='search_records')return recordsSearch(env,input||{},{member:!!who507,ai:true});
-  if(name==='read_record')return recordRead(env,input?.id,input||{},{member:!!who507,ai:true});
+  if(name==='search_records')return recordsSearch(env,input||{},{member:who507});
+  if(name==='read_record')return recordRead(env,input?.id,input||{},{member:who507});
   if(name==='team_jobs')return commandJobs(env,input||{},{member:who507});
   input = input || {};
   if (ACTION_TYPES[name]) {
@@ -3289,8 +3289,8 @@ async function runTool(name, input, ctx) {
       const n507 = clamp(input.limit, 1, 20, 5), parts = [`order=created_at.desc`, `limit=${who507 ? 60 : n507}`];
       if (input.department) parts.push(`department=eq.${enc2(input.department)}`);
       if (input.kind) parts.push(`kind=eq.${enc2(input.kind)}`);
-      parts.push(`select=id,department,kind,${who507 ? "subkind," : ""}title,created_at${input.include_body ? ",body" : ""}`);
-      if (who507) return (await select(env, "team_reports", parts.join("&"))).filter((r) => !aiReportHidden(r)).slice(0, n507);
+      parts.push(`select=id,department,kind,${who507 ? "subkind,thread_id,body," : ""}title,created_at${input.include_body && !who507 ? ",body" : ""}`);
+      if (who507) return (await memberReports(env, who507, await select(env, "team_reports", parts.join("&")))).slice(0, n507).map(({ thread_id, body, ...r }) => input.include_body ? { ...r, body } : r); // v508 (R48c) judged by its words too
       return select(env, "team_reports", parts.join("&"));
     }
     case "save_deliverable": {
@@ -3576,7 +3576,7 @@ Reply with your findings and recommendation. Be concise and specific.` }],
         run: ctx.run,
         maxSteps: Math.min(ctx.maxSteps || 8, 8)
       });
-      await saveRecord(env,{source:'team',external_key:'consult:'+crypto.randomUUID(),role:'assistant',actor:target.name,department:target.id,conversation_id:ctx.threadId,content:'Request from '+dept.name+': '+input.request+'\n\n'+result.reply,metadata:{job_id:ctx.run.job_id||null,consultation:true}});
+      await saveRecord(env,{source:'team',external_key:'consult:'+crypto.randomUUID(),role:'assistant',actor:target.name,department:target.id,conversation_id:ctx.threadId,content:'Request from '+dept.name+': '+input.request+'\n\n'+result.reply,metadata:{job_id:ctx.run.job_id||null,consultation:true,...askedBy(ctx.run.member?.id)}});
       return { department: target.name, reply: result.reply };
     }
   }

@@ -698,7 +698,7 @@ async function commandRoute(request, env, ctx, url) {
       const cl = await voiceClaim(e, { key: VOICE_LIVE_KEY }).catch(() => ({ ok: false, why: "busy" }));
       if (!cl.ok) return cl.why === "busy" ? jerr("Couldn't start voice just now (the database didn't answer). Try again in a minute.", 503) : jerr("Three voice calls with Command are already on. End one first, then try again.", 429);
       const vcfg = await voiceCfg(e).catch(() => VOICE_DEFAULT);
-      const snap2 = await Promise.race([commandSnapshot(e, { member: !who.key && who.role !== "owner" }).catch(() => ({})), new Promise((r2) => setTimeout(() => r2({ note: "snapshot still loading; call command_status" }), 4500))]);
+      const snap2 = await Promise.race([commandSnapshot(e, { member: memAsker(request) }).catch(() => ({})), new Promise((r2) => setTimeout(() => r2({ note: "snapshot still loading; call command_status" }), 4500))]);
       const form2 = new FormData();
       form2.set("sdp", sdp);
       form2.set("session", JSON.stringify({
@@ -740,9 +740,9 @@ async function commandRoute(request, env, ctx, url) {
     if (!message || message.length > 8e3) return jerr("Enter a message up to 8,000 characters.");
     const requestId=JOB_UUID.test(b.request_id||'')?b.request_id:crypto.randomUUID();
     const conversationId=JOB_UUID.test(b.session_id||'')?b.session_id:'command:'+requestId;
-    await saveRecord(e,{source:'command',external_key:requestId+':user',conversation_id:conversationId,role:'user',actor:who.key?'Ty':who.name,content:message});
-    if(!e.ANTHROPIC_API_KEY){const response=await operatorRoute(new Request(request.url,{method:'POST',headers:request.headers,body:raw}),env,url);const data=await response.clone().json().catch(()=>({}));if(data.reply)await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:data.reply});return response;}
-    const snap = await commandSnapshot(e, { member: !who.key && who.role !== "owner" }).catch(() => ({}));
+    await saveRecord(e,{source:'command',external_key:requestId+':user',conversation_id:conversationId,role:'user',actor:who.key?'Ty':who.name,content:message,metadata:askedBy(memAsker(request)?.id)});
+    if(!e.ANTHROPIC_API_KEY){const response=await operatorRoute(new Request(request.url,{method:'POST',headers:request.headers,body:raw}),env,url);const data=await response.clone().json().catch(()=>({}));if(data.reply)await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:data.reply,metadata:askedBy(memAsker(request)?.id)});return response;}
+    const snap = await commandSnapshot(e, { member: memAsker(request) }).catch(() => ({}));
     const own355 = await instOwnerFirst(e), note355 = memRoleNote(who, own355); // v355 (R36) the client's own owner, never Ty
     const out = await commandChat(e, {
       message: note355 ? "[" + note355 + "]\n\n" + message : message,
@@ -757,7 +757,7 @@ async function commandRoute(request, env, ctx, url) {
       allTools: OPERATOR_TOOLS.filter((t) => memToolOk(who.role, t.name)),
       runAny: (name, args) => !memToolOk(who.role, name) ? Promise.resolve({ ok: false, error: "Not available for this person's role." }) : TEAM_TOOL_NAMES.has(name) ? commandTool(e, name, args, ctx, { owner: who.role === "owner", role: who.key ? "owner" : who.role, asker: memAsker(request) }) : operatorTool(request, env, name, args)
     });
-    await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:out.reply,metadata:{tools_used:out.tools_used}});
+    await saveRecord(e,{source:'command',external_key:requestId+':assistant',conversation_id:conversationId,role:'assistant',actor:'Studio AI Command',content:out.reply,metadata:{tools_used:out.tools_used,...askedBy(memAsker(request)?.id)}});
     return Response.json({ ok: true, reply: out.reply, tools_used: out.tools_used, displays: (out.displays || []).slice(-3) }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("command:", err.message);
@@ -2157,7 +2157,7 @@ async function inboxReviewAsk(env, contactId, settings, again) {
   return { queued: true, review: true };
 }
 
-return { meterInstall, meterSettle, TEAM_CRON, meterCtx, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, ownerOnlyCard, ownerOnlyLine, recordHidden };
+return { meterInstall, meterSettle, TEAM_CRON, meterCtx, TEAM_OPERATOR_TOOLS, TEAM_TOOL_NAMES, isTeamPath, teamEnv, teamFetch, teamOperatorTool, teamScheduled, teamQueue, withTeamPanel, inboxRoute, inboxPriceBook, macLinkPublic, leakPublic, onboardPublic, locKeyFor, localTz, zoneNow, zoneDayStart, bizBriefBlock, bizUpdates, prospectMailHold, prospectMailSent, upgSettle, oaiCreditRefused, oaiCreditOut, oaiCreditOk, OAI_CREDIT_VISITOR, ownerOnlyCard, ownerOnlyLine, lineHidden };
 })();
 // ── end Executive Team ──
 

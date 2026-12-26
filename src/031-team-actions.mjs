@@ -107,12 +107,36 @@ function ownerOnlyLine(r) {
   return ownerOnlyCard(r) || r.category === "finance" || OWNER_ONLY_TYPES.has(String(r.target_type || "")) || OWNER_ONLY_TYPES.has(String((r.metadata && r.metadata.type) || "")) || [r.summary, r.fact, r.content].some(ownerOnlyText);
 }
 function ownerOnlyNo(a) { return a && a.type === "portfolio_report" ? "Only the owner can decide the portfolio report." : "Only the owner can see or decide invoice and finance cards."; }
-// v507 (R48b) what the AI may read for a team member (their Command chat and the department heads): no report that carries the
-// takings (Finance's, the morning briefing, the weekly reviews, the Monday report, the answer to a job from the
-// owner's chat), and no saved chat with the AI, as the owner's
-// own questions and answers are among them. The screens that list these are R48c.
-function aiReportHidden(r) { return !r || r.department === FINANCE_HEAD || pfrReportOwnerOnly(r) || r.kind === "briefing" || r.kind === "weekly" || ["monday_report", "weekly_reports", "morning_briefing", "command_task"].includes(String(r.subkind || "")); }
-function aiRecordHidden(r) { return recordHidden(r) || ["command", "voice", "team"].includes(r.source) || (r.source === "report" && (r.department === "chief_of_staff" || !!r.conversation_id)); }
+// v507 (R48b), v508 (R48c) what a team member never sees of the owner's, on a screen or through the AI. Reports: Finance's, the
+// morning briefing, the weekly reviews, the Monday, Value and portfolio reports, any other report whose words say who owes, what was
+// paid or what came in, and anything written in a chat (thread_id) that isn't all their own, like the answer to a job the owner gave
+// a head. `own` is the set of chats only they have asked in (memberThreads).
+var OWNER_REPORT_SUBKINDS = /* @__PURE__ */ new Set(["monday_report", "weekly_reports", "morning_briefing", "command_task"]);
+var PAY_WORDS = /\b(invoic\w*|unpaid|revenue|takings|turnover|(?<!non-)profits?|profitab\w*|stripe|mrr|cash ?flow|owes?|owed|owing(?! to\b)|bank balance|month to date)\b|\b(late|missed|failed|overdue|outstanding)\s+(payments?|bills?|accounts?|balances?)\b|\b(behind|late)\s+(on|with|in)\s+(\w+\s+){0,2}(payments?|paying|bills?|account)\b|\b(hasn[\u2019']?t|haven[\u2019']?t|has not|have not|not|never|yet to|still to)\s+(yet\s+)?(paid|pay)\b/i;
+var PAY_SUMS = /\$\s?\d[\d,.]*[^\n$]{0,25}\b(paid|overdue|outstanding|due|owing|taken|earned|banked|so far|this month|this week|last week|last month|(a|per) month)\b|\b(paid|took|taken|earned|made|banked|overdue|outstanding|balance)\b[^\n$]{0,25}\$\s?\d/i;
+function payText(s) { s = String(s || ""); return PAY_WORDS.test(s) || PAY_SUMS.test(s); }
+function reportHidden(r, own = null) {
+  if (!r || pfrReportOwnerOnly(r) || r.kind === "briefing" || r.kind === "weekly") return true;
+  if (r.thread_id) return !(own && own.has(r.thread_id)); // their own chat ran with their role, so it holds no money
+  return OWNER_REPORT_SUBKINDS.has(String(r.subkind || "")) || payText((r.title || "") + "\n" + (r.body || ""));
+}
+// a team member's own chats with the department heads: every question in them is theirs (team_messages meta.by, saved since v507).
+// Of `ids` (thread ids); a chat that can't be shown to be all theirs isn't in the answer. The owner's, and older ones, carry no name.
+async function memberThreads(env, member, ids) {
+  ids = [...new Set((ids || []).filter((x) => JOB_UUID.test(String(x || ""))))].slice(0, 100);
+  if (!member || !member.id || !ids.length) return /* @__PURE__ */ new Set();
+  const by = String(member.id), mine = new Set((await select(env, "team_messages", `thread_id=in.(${ids.join(",")})&role=eq.user&meta->>by=eq.${encodeURIComponent(by)}&select=thread_id,meta&limit=1000`)).filter((x) => x.meta && x.meta.by === by).map((x) => x.thread_id));
+  if (!mine.size) return mine;
+  const all = await select(env, "team_messages", `thread_id=in.(${[...mine].join(",")})&role=eq.user&select=thread_id,meta&limit=1000`);
+  if (all.length >= 1e3) return /* @__PURE__ */ new Set();
+  for (const x of all) if (!x.meta || x.meta.by !== by) mine.delete(x.thread_id);
+  return mine;
+}
+// the reports of a list a team member may see (rows with department, kind, subkind, title, body and thread_id)
+async function memberReports(env, member, rows) {
+  const own = await memberThreads(env, member, (rows || []).map((r) => r.thread_id));
+  return (rows || []).filter((r) => !reportHidden(r, own));
+}
 function financeNo(owner) { return "Only " + owner + " can ask the Head of Finance: revenue, invoices and what's owed are private to them."; }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)

@@ -232,7 +232,7 @@ function memStripSnapshot(snap, who, owner) {
   // member's list, nor are the lines about them in what ran by itself and the latest records (commandSnapshot leaves them out too)
   if (Array.isArray(out.approvals_waiting)) out.approvals_waiting = out.approvals_waiting.filter((a) => !ownerOnlyCard(a)).map((a, i) => ({ ...a, n: i + 1 }));
   if (Array.isArray(out.autopilot_last_24h)) out.autopilot_last_24h = out.autopilot_last_24h.filter((x) => !ownerOnlyLine(x));
-  if (Array.isArray(out.record_access?.recent)) out.record_access = { ...out.record_access, recent: out.record_access.recent.filter((r) => !recordHidden(r)) };
+  if (Array.isArray(out.record_access?.recent)) out.record_access = { ...out.record_access, recent: out.record_access.recent.filter((r) => !lineHidden(r)) };
   return out;
 }
 // Runs before everything else. A passkey session is checked here, its role enforced, then the request continues as the owner's API call.

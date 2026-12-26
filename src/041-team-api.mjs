@@ -172,15 +172,15 @@ async function route2(request, env, url, ctx) {
   if (seg[0] === "outreach") { const orr = await outreachRoute(p, m, body, env); if (orr) return orr; }
   if (seg[0] === "phone") { const pr = await phoneRoute(p, m, body, env, url); if (pr) return pr; }
   if (seg[0] === "fleet" || seg[0] === "fleet-info" || seg[0] === "fair-use-check") { const fr = await fleetRoute(p, m, body, env, url, seg); if (fr) return fr; }
-  if(p==='/records'&&m==='GET')return json(await recordsSearch(env,Object.fromEntries(url.searchParams),{member:member402}));
-  if(p==='/records/transcripts'&&m==='POST')return json(await voiceRecords(env,body));
+  if(p==='/records'&&m==='GET')return json(await recordsSearch(env,Object.fromEntries(url.searchParams),{member:memAsker(request)}));
+  if(p==='/records/transcripts'&&m==='POST')return json(await voiceRecords(env,body,memAsker(request)));
   if(p==='/records/backfill'&&m==='POST')return json(await archiveBackfill(env,body));
   if(p==='/records/import-telegram'&&m==='POST')return json(await importTelegramExport(env,body));
-  if(seg[0]==='records'&&seg[1]&&m==='GET')return json(await recordRead(env,seg[1],{full:true},{member:member402}));
+  if(seg[0]==='records'&&seg[1]&&m==='GET')return json(await recordRead(env,seg[1],{full:true},{member:memAsker(request)}));
   if(p==='/jobs'&&m==='GET')return json(await commandJobs(env,Object.fromEntries(url.searchParams),{member:memAsker(request)}));
   if (p === "/departments") return json({ ok: true, departments: publicDepartments() });
   if (p === "/health") return json(await health(env));
-  if (p === "/summary") return json(await summary(env, { member: member402 }));
+  if (p === "/summary") return json(await summary(env, { member: memAsker(request) }));
 
 
   if (p === "/offers" && m === "GET") {
@@ -208,13 +208,23 @@ async function route2(request, env, url, ctx) {
     const dept = url.searchParams.get("department");
     const q2 = [`order=updated_at.desc`, `limit=30`];
     if (dept) q2.push(`department=eq.${enc3(dept)}`);
-    const th507 = await select(env, "team_threads", q2.join("&"));
-    return json({ ok: true, threads: member402 ? th507.filter((t) => t.department !== FINANCE_HEAD) : th507 }); // v507 (R48b)
+    if (member402) { // v508 (R48c) a team member has the chats they asked something in, never the owner's or a colleague's
+      const by = memAsker(request), rows = by.id ? await select(env, "team_messages", `role=eq.user&meta->>by=eq.${enc3(by.id)}&order=created_at.desc&select=thread_id,meta&limit=1000`) : [];
+      const ids = [...new Set(rows.filter((x) => x.meta && x.meta.by === by.id).map((x) => x.thread_id))].slice(0, 100);
+      if (!ids.length) return json({ ok: true, threads: [] });
+      q2.push(`id=in.(${ids.join(",")})`);
+      return json({ ok: true, threads: (await select(env, "team_threads", q2.join("&"))).filter((t) => t.department !== FINANCE_HEAD && ids.includes(t.id)) });
+    }
+    return json({ ok: true, threads: await select(env, "team_threads", q2.join("&")) });
   }
   if (seg[0] === "threads" && seg[1] && m === "GET") {
     const [thread] = await select(env, "team_threads", `id=eq.${enc3(seg[1])}&limit=1`);
     if (!thread || member402 && thread.department === FINANCE_HEAD) return json({ ok: false, error: "Not found" }, 404);
-    const messages = await select(env, "team_messages", `thread_id=eq.${enc3(seg[1])}&order=created_at.asc&limit=200`);
+    // v508 (R48c) and in one of them, only their own questions and the answers to those (the owner may have asked more in it since)
+    const by = memAsker(request), mine = by ? `&meta->>by=eq.${enc3(by.id || "-")}` : "";
+    let messages = await select(env, "team_messages", `thread_id=eq.${enc3(seg[1])}${mine}&order=created_at.asc&limit=200`);
+    if (by) messages = messages.filter((x) => by.id && x.meta && x.meta.by === by.id);
+    if (by && !messages.length) return json({ ok: false, error: "Not found" }, 404);
     return json({ ok: true, thread, messages });
   }
   if (p === "/actions" && m === "GET") {
@@ -278,14 +288,15 @@ async function route2(request, env, url, ctx) {
     }
   }
   if (p === "/reports" && m === "GET") {
-    const q2 = ["order=created_at.desc", `limit=${Math.min(+url.searchParams.get("limit") || 30, 100)}`, "select=id,department,kind,subkind,title,created_at"];
+    const by = memAsker(request), n508 = Math.min(+url.searchParams.get("limit") || 30, 100);
+    const q2 = ["order=created_at.desc", `limit=${by ? 100 : n508}`, "select=id,department,kind,subkind,title,created_at" + (by ? ",thread_id,body" : "")];
     for (const k of ["department", "kind"]) if (url.searchParams.get(k)) q2.push(`${k}=eq.${enc3(url.searchParams.get(k))}`);
     const rep402 = await select(env, "team_reports", q2.join("&"));
-    return json({ ok: true, reports: member402 && Array.isArray(rep402) ? rep402.filter((r) => !(typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r))) : rep402, place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) });
+    return json({ ok: true, reports: by ? (await memberReports(env, by, rep402)).slice(0, n508).map(({ thread_id, body, ...r }) => r) : rep402, place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")) });
   }
   if (seg[0] === "reports" && seg[1] && m === "GET") {
     const [r] = await select(env, "team_reports", `id=eq.${enc3(seg[1])}&limit=1`);
-    if (r && member402 && typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r)) return json({ ok: false, error: "Not found" }, 404); // v402 (SHOULD 70e1)
+    if (r && member402 && !(await memberReports(env, memAsker(request), [r])).length) return json({ ok: false, error: "Not found" }, 404); // v402 (SHOULD 70e1), v508 (R48c)
     return r ? json({ ok: true, report: r }) : json({ ok: false, error: "Not found" }, 404);
   }
   if (p === "/memory" && m === "GET") { const mem506 = await select(env, "team_memory", "order=created_at.desc&limit=300"); return json({ ok: true, memory: member402 && Array.isArray(mem506) ? mem506.filter((x) => !ownerOnlyLine(x)) : mem506 }); } // v506 (R48)
@@ -642,13 +653,14 @@ async function route2(request, env, url, ctx) {
     const report = await runShift(env, shift, settings, (await localNow(env)).slot);
     return json({ ok: true, report: member402 && report ? { id: report.id || report.report_id || null, title: report.title, failed: report.failed, skipped: report.skipped } : report }); // v507 a team member gets its name, not its words
   }
+  // v508 (R48c) the briefing and the weekly reviews are written for the owner, so a team member can't read one, or run one to read
+  if (member402 && m === "POST" && ["/run/briefing", "/run/report", "/run/ceo"].includes(p)) { const o = await instOwnerFirst(env); return json({ ok: false, error: `The morning briefing and weekly reviews are written for ${o}, so only ${o} can run them.` }, 403); }
   if (p === "/run/briefing" && m === "POST") {
     const { report } = await dailyBriefing(env);
     return json({ ok: true, report: { id: report.id, title: report.title } });
   }
   if (p === "/run/report" && m === "POST") {
     if (!HEADS.includes(body.department)) return json({ ok: false, error: "Unknown department" }, 400);
-    if (member402 && body.department === FINANCE_HEAD) return json({ ok: false, error: financeNo(await instOwnerFirst(env)) }, 403); // v507 (R48b)
     const row = await weeklyReportFor(env, body.department);
     return json({ ok: true, report: { id: row.id, title: row.title } });
   }
@@ -682,7 +694,7 @@ async function chat2(env, { department = "chief_of_staff", thread_id, message, m
   const { reply: reply0, run, stopped } = await runAgent(env, thread.department, { messages, threadId: thread.id, maxSteps, member, source: job_id ? "command_job" : "chat", run:job_id?{actions:[],deliverables:[],consulted:[],tools_used:[],job_id}:null });
   const ln84 = learnNote(await learnP), reply = reply0 + (ln84 ? "\n\n" + ln84 : "");
   const meta2 = { actions: run.actions, deliverables: run.deliverables, consulted: [...new Set(run.consulted)] };
-  await insert(env, "team_messages", [{ thread_id: thread.id, role: "assistant", content: reply, meta: meta2 }]);
+  await insert(env, "team_messages", [{ thread_id: thread.id, role: "assistant", content: reply, meta: member ? { ...meta2, by: member.id, name: member.name } : meta2 }]);
   await update(env, "team_threads", `id=eq.${thread.id}`, { updated_at: now4() });
   return { ok: true, thread_id: thread.id, department: thread.department, reply, stopped, ...meta2 };
 }
@@ -922,15 +934,15 @@ async function runDueShifts(env, when = /* @__PURE__ */ new Date()) {
   }
   return { slot: t.slot, ran: results };
 }
-async function summary(env, { member = false } = {}) {
+async function summary(env, { member = null } = {}) {
   const [pending0, reports0, briefing, autoToday] = await Promise.all([
     select(env, "team_actions", "status=eq.pending&type=neq.owner_task&select=id,department,type,title,params,created_at&order=created_at.desc&limit=100"),
-    select(env, "team_reports", "select=department,kind,subkind,title,created_at&order=created_at.desc&limit=100"),
-    select(env, "team_reports", "kind=eq.briefing&order=created_at.desc&limit=1"),
+    select(env, "team_reports", "select=department,kind,subkind,title,created_at" + (member ? ",thread_id,body" : "") + "&order=created_at.desc&limit=100"),
+    member ? [] : select(env, "team_reports", "kind=eq.briefing&order=created_at.desc&limit=1"), // v508 (R48c) the briefing is written for the owner
     select(env, "team_actions", `auto=is.true&created_at=gte.${enc3(hoursAgo3(24))}&select=id`).catch(() => [])
   ]);
   // v506 (R48) a team member's counts and last reports leave out the owner's money cards and reports
-  const pending = member ? pending0.filter((a) => !ownerOnlyCard(a)) : pending0, reports = member ? reports0.filter((r) => !(typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(r))) : reports0;
+  const pending = member ? pending0.filter((a) => !ownerOnlyCard(a)) : pending0, reports = member ? await memberReports(env, member, reports0) : reports0;
   const departments = publicDepartments().map((d) => {
     const last = reports.find((r) => r.department === d.id);
     return { ...d, pending_approvals: pending.filter((a) => a.department === d.id).length, last_report: last ? { title: last.title, at: last.created_at } : null };
@@ -941,6 +953,7 @@ async function summary(env, { member = false } = {}) {
     pending_approvals: pending.length,
     autopilot_24h: autoToday.length,
     latest_briefing: b ? { id: b.id, title: b.title, at: b.created_at, preview: b.body.slice(0, 600) } : null,
+    ...member ? { briefing_for: await instOwnerFirst(env) } : {},
     // v266 the place whose clock the brief and shifts run on (the client's own; Brisbane on Studio's own)
     place: tzPlace(await localTz(env).catch(() => "Australia/Brisbane")),
     departments
