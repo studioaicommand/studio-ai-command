@@ -92,19 +92,28 @@ function insteadSaid(a) {
 // report, and a suggestion from Claude about any of these. A manager, staff member or support never sees or decides them, in
 // Approvals, the chat, the counts, the activity record, Records or what Command has learned. ownerOnlyCard reads a card;
 // ownerOnlyLine reads a saved line about one (an activity, record, memory or example row), which only carries the card's title.
+// v507 (R48b) so is anything the Head of Finance made (its cards, records and notes), and a fact saved as finance.
+var FINANCE_HEAD = "head_of_finance";
 var OWNER_ONLY_TYPES = /* @__PURE__ */ new Set(["portfolio_report", "ghl_invoice", "stripe_draft_invoice"]);
 var OWNER_ONLY_WORDS = /Invoice reminder: |Payment reminder \d of \d to |Invoice [^\n]{1,160} for [A-Z][a-z]+ \d{4}: \$|Email the [A-Z][a-z]+ \d{4} portfolio report|(Value|Portfolio) report \u00B7 /;
 function ownerOnlyText(s) { return typeof s === "string" && OWNER_ONLY_WORDS.test(s); }
 function ownerOnlyCard(a) {
   if (!a || typeof a !== "object") return false;
   const p = a.params && typeof a.params === "object" ? a.params : {};
-  return OWNER_ONLY_TYPES.has(String(a.type || "")) || p.source === "invoice_reminders" || p.kind === "billing_chase" || OWNER_ONLY_TYPES.has(String(p.target_type || "")) || ownerOnlyText(p.target_title) || ownerOnlyText(a.title);
+  return a.department === FINANCE_HEAD || OWNER_ONLY_TYPES.has(String(a.type || "")) || p.source === "invoice_reminders" || p.kind === "billing_chase" || OWNER_ONLY_TYPES.has(String(p.target_type || "")) || ownerOnlyText(p.target_title) || ownerOnlyText(a.title);
 }
 function ownerOnlyLine(r) {
   if (!r || typeof r !== "object") return ownerOnlyText(r);
-  return ownerOnlyCard(r) || OWNER_ONLY_TYPES.has(String(r.target_type || "")) || OWNER_ONLY_TYPES.has(String((r.metadata && r.metadata.type) || "")) || [r.summary, r.fact, r.content].some(ownerOnlyText);
+  return ownerOnlyCard(r) || r.category === "finance" || OWNER_ONLY_TYPES.has(String(r.target_type || "")) || OWNER_ONLY_TYPES.has(String((r.metadata && r.metadata.type) || "")) || [r.summary, r.fact, r.content].some(ownerOnlyText);
 }
-function ownerOnlyNo(a) { return a && a.type === "portfolio_report" ? "Only the owner can decide the portfolio report." : "Only the owner can see or decide invoice cards."; }
+function ownerOnlyNo(a) { return a && a.type === "portfolio_report" ? "Only the owner can decide the portfolio report." : "Only the owner can see or decide invoice and finance cards."; }
+// v507 (R48b) what the AI may read for a team member (their Command chat and the department heads): no report that carries the
+// takings (Finance's, the morning briefing, the weekly reviews, the Monday report, the answer to a job from the
+// owner's chat), and no saved chat with the AI, as the owner's
+// own questions and answers are among them. The screens that list these are R48c.
+function aiReportHidden(r) { return !r || r.department === FINANCE_HEAD || pfrReportOwnerOnly(r) || r.kind === "briefing" || r.kind === "weekly" || ["monday_report", "weekly_reports", "morning_briefing", "command_task"].includes(String(r.subkind || "")); }
+function aiRecordHidden(r) { return recordHidden(r) || ["command", "voice", "team"].includes(r.source) || (r.source === "report" && (r.department === "chief_of_staff" || !!r.conversation_id)); }
+function financeNo(owner) { return "Only " + owner + " can ask the Head of Finance: revenue, invoices and what's owed are private to them."; }
 async function execute(env, type, p) {
   // v193 warm the client profile first, so every email it sends is in the client's brand (never Studio's signature)
   if (typeof instGet === "function") await instGet(env).catch(() => null);

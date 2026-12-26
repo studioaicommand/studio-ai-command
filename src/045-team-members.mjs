@@ -189,13 +189,27 @@ function memAllowed(role, p, m) {
   return team != null && /^\/(website-demos|demos\/build|analyse|scan|rescan|business|chat|threads)(\/|$)/.test(team);
 }
 // Studio AI for the team: everyone gets it, but each role only gets the tools (and figures) their role allows.
-var MEM_MONEY_TOOL = /stripe|revenue|invoice|money|profit|cost|price|billing|payment|subscription|balance|clients_overview|autopilot|offer|value_report|privacy_wording/i;
+var MEM_MONEY_TOOL = /stripe|revenue|invoice|money|profit|cost|price|billing|payment|subscription|balance|clients_overview|autopilot|mission_progress|offer|value_report|privacy_wording/i;
 var MEM_STAFF_TOOLS = new Set(["ghl_search_contacts", "ghl_get_contact", "ghl_create_contact", "ghl_update_contact", "ghl_list_calendars", "ghl_free_slots", "ghl_list_appointments", "propose_ghl_appointment_book", "phone_calls", "team_jobs", "list_approvals", "recent_conversations", "conversation_messages", "show_on_screen", "send_telegram_to_ty", "find_website_leads", "build_website_demo", "adjust_website_demo", "query_prospects", "analyse_website", "leak_scan", "build_demo", "call_list", "list_saved_conversations", "read_saved_conversation"]);
 function memToolOk(role, name) {
   if (!role || role === "owner") return true;
   if (role === "manager") return !MEM_MONEY_TOOL.test(String(name || "")) && name !== "team_control";
   if (role === "support") return !MEM_MONEY_TOOL.test(String(name || "")) && !/decide_approval|clear_approvals|update_client|propose_|send_|set_autopilot|team_control|remember_for_team|ghl_create|ghl_update|ghl_move/.test(String(name || ""));
   return MEM_STAFF_TOOLS.has(String(name || ""));
+}
+// v507 (R48b) the same rule for the department heads (036 runAgent, 034 runTool): a team member's chat with one is offered, and may
+// run, only what that person's own Command chat may, plus these, which read nothing about money or are cut down for them first
+var MEM_HEAD_TOOLS = new Set(["get_business_snapshot", "read_memory", "get_recent_reports", "save_deliverable", "query_leads", "get_lead_conversation", "ask_department", "assign_specialist", "google_rank_check", "web_search"]);
+function memHeadToolOk(role, name) {
+  if (!role || role === "owner") return true;
+  name = String(name || "");
+  if (name === "save_memory") return role === "manager"; // like remember_for_team
+  return MEM_HEAD_TOOLS.has(name) || memToolOk(role, name);
+}
+// who is asking, for a team member (null for the owner and the Studio key): { id, role, name }
+function memAsker(request) {
+  const who = memCaller(request);
+  return who.key || who.role === "owner" ? null : { id: who.id, role: who.role, name: who.name };
 }
 // v355 (red team R36) on a client copy the note names the client's own owner (Tess), never Studio's founder. Callers pass the
 // owner's first name (instOwnerFirst); without it, the last brand read is used (Ty only on Studio's own Command).

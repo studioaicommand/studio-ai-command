@@ -90,8 +90,8 @@ async function exSave(env, ex) {
   await memIndex(env, [{ id: "x:" + row.id, text: (row.title || "") + " " + (row.after || row.text || "") }]).catch(() => {});
   return row;
 }
-async function exPick(env, { scopes = [], dept = "", query = "", n = 3 } = {}) {
-  const items = await exLoad(env);
+async function exPick(env, { scopes = [], dept = "", query = "", n = 3, member = null } = {}) {
+  const items = (await exLoad(env)).filter((x) => !(member && ownerOnlyLine(x)));
   const want = new Set(scopes.filter(Boolean));
   let pool = items.filter((x) => want.has(x.scope) || (dept && x.dept === dept));
   if (!pool.length) return [];
@@ -235,9 +235,10 @@ async function brainLibrarian(env, exam = null) {
   if (sent?.message_id && today.length) await tgPromptMap(env, { [sent.message_id]: { mode: "learn", list: today.slice(0, 12).map((r) => r.id), at: new Date().toISOString() } }).catch(() => {});
   return { removed, merged, today: today.length };
 }
-async function memoryBlock(env, scope = "", query = "") {
+async function memoryBlock(env, scope = "", query = "", member = null) {
   try {
-    const [rows, rl] = await Promise.all([select(env, "team_memory", "category=neq.feedback&order=created_at.desc&limit=1500&select=id,category,fact"), brainRules(env).catch(() => [])]);
+    const [rows0, rl] = await Promise.all([select(env, "team_memory", "category=neq.feedback&order=created_at.desc&limit=1500&select=id,category,fact" + (member ? ",department" : "")), brainRules(env).catch(() => [])]);
+    const rows = member ? rows0.filter((r) => !ownerOnlyLine(r)) : rows0; // v507 (R48b)
     const rel = query ? learnRank(rows, query, 15) : [];
     for (const id of query ? await memSearch(env, query, 15).catch(() => []) : []) { if (!id.startsWith("m:")) continue; const hit = rows.find((r) => "m:" + r.id === id); if (hit && !rel.includes(hit)) rel.push(hit); }
     const recent = rows.slice(0, 30).filter((r) => !rel.includes(r)), line = (r) => `- [${r.category}] ${r.fact}`;
@@ -284,10 +285,17 @@ Now: ${today} (${tz === "Australia/Brisbane" ? "Brisbane" : tzPlace(tz) + " time
     { type: "text", text: dynamic }
   ];
 }
-async function runAgent(env, deptId, { messages, depth = 0, threadId = null, run = null, maxSteps = MAX_STEPS, source = "chat", prospects = [], specialist = null }) {
+// v507 (R48b) a team member's department head can't pass the question to Finance
+function noFinanceAsk(t) { const p = t.input_schema.properties, d = p.department; return { ...t, input_schema: { ...t.input_schema, properties: { ...p, department: { ...d, enum: d.enum.filter((x) => x !== FINANCE_HEAD) } } } }; }
+async function runAgent(env, deptId, { messages, depth = 0, threadId = null, run = null, maxSteps = MAX_STEPS, source = "chat", prospects = [], specialist = null, member = null }) {
   const dept = DEPARTMENTS[deptId];
   if (!dept) throw new Error(`Unknown department ${deptId}`);
   run = run || { actions: [], deliverables: [], consulted: [], tools_used: [] };
+  // v507 (R48b) a team member is asking ({ id, role, name }): it stays on the run, so a head or specialist consulted along the way
+  // works under the same role. The owner, the shifts and every other caller have none.
+  if (member && !run.member) run.member = member;
+  const who507 = run.member || null;
+  if (who507 && deptId === FINANCE_HEAD) throw reqErr(financeNo(await instOwnerFirst(env)), 403);
   run.usage ||= emptyUsage();
   run.prospects ||= [];
   run.errors ||= [];
@@ -297,10 +305,11 @@ async function runAgent(env, deptId, { messages, depth = 0, threadId = null, run
   if (!run.settings) run.settings = await getSettings(env);
   const res86 = ["head_of_marketing", "head_of_sales", "chief_of_staff"].includes(deptId) ? dmResultsText(dmResults((await dmLoad(env).catch(() => ({ items: [] }))).items)) : "";
   const exQ84 = (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })();
-  const system = systemFor(dept, res86 + (await examplesBlock(env, { dept: deptId, scopes: BRAIN_SCOPE_MAP[deptId] || [], query: exQ84 })) + (await memoryBlock(env, deptId, (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })())) + await missionBlock(env).catch(() => "") + await perfBlock(env, deptId).catch(() => "") + specialistBlock(deptId, specialist), depth, charterOf(run.settings), await localTz(env));
+  const system = systemFor(dept, res86 + (await examplesBlock(env, { dept: deptId, scopes: BRAIN_SCOPE_MAP[deptId] || [], query: exQ84, member: who507 })) + (await memoryBlock(env, deptId, (() => { const u = [...messages].reverse().find((m) => m.role === "user"); return u ? (typeof u.content === "string" ? u.content : JSON.stringify(u.content)).slice(0, 2000) : ""; })(), who507)) + await missionBlock(env).catch(() => "") + await perfBlock(env, deptId).catch(() => "") + specialistBlock(deptId, specialist), depth, who507 ? "(The owner's charter is private to them.)" : charterOf(run.settings), await localTz(env));
+  if (who507) system[system.length - 1].text += "\n\n=== WHO IS ASKING ===\n" + memRoleNote(who507, await instOwnerFirst(env)) + " Don't look for money another way either (reports, records, memory or another department).";
   if (!run.tier) run.tier = await planTier(env).catch(() => "core");
   if ((await instGet(env).catch(() => ({}))).custom) instSpecSwap();
-  const tools = toolsFor(env, dept, depth).concat(specialist ? [] : specTool(dept, depth, run.tier));
+  const tools = toolsFor(env, dept, depth).concat(specialist ? [] : specTool(dept, depth, run.tier)).filter((t) => !who507 || memHeadToolOk(who507.role, t.name)).map((t) => who507 && t.name === "ask_department" ? noFinanceAsk(t) : t);
   const convo = messages.map((m) => ({ role: m.role, content: m.content }));
   const ctx = { env, dept, depth, threadId, run, runAgent, maxSteps, settings: run.settings };
   let finalText = "";

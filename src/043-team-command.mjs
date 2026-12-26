@@ -316,13 +316,13 @@ async function commandSnapshot(env, { member = false } = {}) { // v506 (R48) mem
     } : "Stripe not connected",
     approvals_waiting: (await switchNotes(env, pending).catch(() => pending)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, needs_spoken_yes: needsSpokenYes(a), ...offSaid(a) })),
     calls_next_48h: appts?.appointments?.map((x) => ({ calendar: x.calendar, title: x.title, start: x.start, status: x.status })) || "calendar unavailable",
-    latest_briefing: b ? { title: b.title, at: b.created_at, headline: (b.body.match(/\*\*Headline:?\*\*:?\s*([^\n]+)/i)?.[1] || b.body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "").slice(0, 400) } : null,
+    latest_briefing: member ? undefined /* v507 (R48b) it can carry the takings */ : b ? { title: b.title, at: b.created_at, headline: (b.body.match(/\*\*Headline:?\*\*:?\s*([^\n]+)/i)?.[1] || b.body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "").slice(0, 400) } : null,
     growth: { ...(cl357 ? {} : { top_prospects_to_contact: prospects }), latest_brand_radar: radar[0] || "not run yet: start the brand_radar shift" },
     autopilot_last_24h: recentAuto.map((a) => `${a.title} (${a.status})`),
     autopilot_rules: settings?.autopilot,
     shifts: settings?.shifts?.filter((s) => !cmdClientHiddenShift(env, s)).map((s) => ({ id: s.id, label: s.label, on: s.enabled, hour: s.hour, last_run: s.last_run || null })),
-    record_access: await recordsSearch(env,{limit:6},{member}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
-    ai_jobs: await commandJobs(env).then(r=>({queue_binding_present:r.queue_binding_present,recent:r.jobs.slice(0,8).map(j=>({id:j.id,title:j.title,status:j.status}))})).catch(()=>({available:false})),
+    record_access: await recordsSearch(env,{limit:6},{member,ai:true}).then(r=>({available:true,recent:r.records.map(x=>({id:x.id,source:x.source,at:x.occurred_at,content:x.content.slice(0,500)}))})).catch(()=>({available:false,note:'Archive unavailable; check Supabase migration.'})),
+    ai_jobs: await commandJobs(env,{},{member:member?{}:null}).then(r=>({queue_binding_present:r.queue_binding_present,recent:r.jobs.slice(0,8).map(j=>({id:j.id,title:j.title,status:j.status}))})).catch(()=>({available:false})),
     charter: charterOf(settings)
   };
 }
@@ -501,6 +501,7 @@ async function teamControl(env, args = {}) {
 async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (cmdClientHiddenTool(env, name)) return { ok: false, error: CLIENT_NOT_HERE };
   const settings = await getSettings(env).catch(() => null);
+  if (name === "system_check" && args.page === "ai_costs" && opts.role && opts.role !== "owner") return { ok: false, error: "Only the owner can see what the AI costs." }; // v507 (R48b)
   if (name === "system_check") return systemCheck(env, String(args.page || ""));
   if (name === "fix_demo_photos") return wsdPhotoFixAll(env, { force: true });
   if (name === "outreach_plan") return outreachPlan(env);
@@ -509,6 +510,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   // v402 (SHOULD 70e1) a team member (opts.role, not the owner) never sees or decides the owner's own cards: the portfolio report
   // and, v506 (red team R48), invoices and the reminders about overdue ones (ownerOnlyCard, 031)
   const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !ownerOnlyCard(a)) : rows;
+  const by507 = member402 ? opts.asker || { id: null, role: opts.role, name: "A team member" } : null; // v507 (R48b)
   if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env, { member: member402 }); return { ok: true, ...(member402 ? memStripSnapshot(s402, { role: opts.role, name: "a team member" }) : s402) }; }
   if (name === "list_approvals") {
     const all = mine402(await select(env, "team_actions", pendingQuery)), top = all.slice(0, Math.min(Number(args.limit) || 15, 40));
@@ -596,31 +598,36 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   }
   if (name === "ask_department_head") {
     if(!env.ANTHROPIC_API_KEY)throw Error('The AI team needs ANTHROPIC_API_KEY.');
+    if(by507&&args.department===FINANCE_HEAD)return {ok:false,error:financeNo(await instOwnerFirst(env))};
+    // v507 (R48b) a team member's job carries who asked, so it runs with their role, and never lands on the owner's own of the same words
+    if(by507)return queueCommandJob(env,{department:args.department,request:args.request,source:'command',params:{asked_by:by507},key:['member',by507.id||by507.role,args.department,brisbaneNow().date,String(args.request||'').trim().toLowerCase().replace(/\s+/g,' ')].join('|')});
     return queueCommandJob(env,{department:args.department,request:args.request,source:'command'});
   }
   if(name==='run_team_shift') {
     const shift=settings?.shifts?.find(x=>x.id===args.shift_id);if(!shift)throw Error('Unknown shift.');
     if(cmdClientHiddenShift(env,shift))return {ok:false,error:CLIENT_NOT_HERE};
+    if(by507&&shift.department===FINANCE_HEAD)return {ok:false,error:financeNo(await instOwnerFirst(env))};
     return queueCommandJob(env,{kind:'shift',department:shift.department,request:shift.label,source:'command',params:{shift_id:shift.id,slot:brisbaneNow().slot},key:'shift|'+shift.id+'|'+brisbaneNow().slot});
   }
-  if(name==='team_jobs')return commandJobs(env,args);
-  if(name==='search_records')return recordsSearch(env,args,{member:member402});
-  if(name==='read_record')return recordRead(env,args.id,args,{member:member402});
+  if(name==='team_jobs')return commandJobs(env,args,{member:by507});
+  if(name==='search_records')return recordsSearch(env,args,{member:member402,ai:true});
+  if(name==='read_record')return recordRead(env,args.id,args,{member:member402,ai:true});
   if(name==='archive_history_page')return archiveBackfill(env,args);
   if(name==='retry_team_job') {
     if(!JOB_UUID.test(args.id||''))throw Error('Choose a saved job.');
     const [job]=await select(env,'studio_command_jobs','id=eq.'+args.id+'&limit=1');
     if(!job||!['needs_review','failed','completed'].includes(job.status))throw Error('Only a completed, failed or needs-review job can be repeated after confirmation.');
+    if(by507&&!jobForMember(job,by507))return {ok:false,error:'Only the owner can repeat that job.'}; // v507 (R48b)
     if(job.kind==='telegram')throw Error('Do not replay Telegram approvals or chat commands. Inspect the saved record and give a fresh instruction.');
     const intent={id:job.id,updated_at:job.updated_at};
     if(!await codeOk(env,'retry_job',intent,args.confirm_code))return {ok:true,needs_confirmation:true,confirm_code:await changeCode(env,'retry_job',intent),read_back:job.title+'. Some work may already exist. Check its thread, reports and approvals before repeating.',say:'Ask '+await instOwnerFirst(env)+' to approve a new attempt only after reviewing the partial work.'}; // v405 (SHOULD 83) the client's own owner, never Ty
-    return queueCommandJob(env,{kind:job.kind,department:job.department,request:job.request,source:'manual_retry',params:{...job.params,retry_of:job.id},key:'retry|'+job.id+'|'+job.updated_at});
+    return queueCommandJob(env,{kind:job.kind,department:job.department,request:job.request,source:'manual_retry',params:{...job.params,retry_of:job.id,...(by507?{asked_by:by507}:{})},key:'retry|'+job.id+'|'+job.updated_at});
   }
   if (name === "read_report") {
-    let q2 = "order=created_at.desc&limit=" + (member402 ? 10 : 1) + "&select=department,kind,subkind,title,body,created_at";
+    let q2 = "order=created_at.desc&limit=" + (member402 ? 40 : 1) + "&select=department,kind,subkind,title,body,created_at";
     if (args.kind === "briefing") q2 = "kind=eq.briefing&" + q2;
     if (args.kind === "department" && args.department) q2 = `department=eq.${enc(args.department)}&` + q2;
-    const [r] = (await select(env, "team_reports", q2)).filter((x) => !(member402 && typeof pfrReportOwnerOnly === "function" && pfrReportOwnerOnly(x))); // v402 (SHOULD 70e1)
+    const [r] = (await select(env, "team_reports", q2)).filter((x) => !(member402 && aiReportHidden(x))); // v402 (SHOULD 70e1), v507 (R48b)
     return r ? { ok: true, title: r.title, from: DEPARTMENTS[r.department]?.name || r.department, at: r.created_at, text: r.body.slice(0, 6e3) } : { ok: false, error: "No report yet." };
   }
   if (name === "recent_conversations") {
@@ -754,6 +761,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   }
   if (SHARED.includes(name)) {
     const c = cmdCtx(env, settings);
+    if (by507) c.run.member = by507; // v507 (R48b) a head it asks works under the same role
     const out = await runTool(name, args, c);
     if (out && out.queued_for_approval) return { ...out, note: "Queued in Approvals. Read it back to Ty and use decide_approval to send it once he says yes." };
     return out;

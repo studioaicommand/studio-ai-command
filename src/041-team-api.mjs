@@ -177,7 +177,7 @@ async function route2(request, env, url, ctx) {
   if(p==='/records/backfill'&&m==='POST')return json(await archiveBackfill(env,body));
   if(p==='/records/import-telegram'&&m==='POST')return json(await importTelegramExport(env,body));
   if(seg[0]==='records'&&seg[1]&&m==='GET')return json(await recordRead(env,seg[1],{full:true},{member:member402}));
-  if(p==='/jobs'&&m==='GET')return json(await commandJobs(env,Object.fromEntries(url.searchParams)));
+  if(p==='/jobs'&&m==='GET')return json(await commandJobs(env,Object.fromEntries(url.searchParams),{member:memAsker(request)}));
   if (p === "/departments") return json({ ok: true, departments: publicDepartments() });
   if (p === "/health") return json(await health(env));
   if (p === "/summary") return json(await summary(env, { member: member402 }));
@@ -203,16 +203,17 @@ async function route2(request, env, url, ctx) {
     try {return json(await workflowFinish(env,seg[1],seg[3],body.cancel===true));}catch(e){return json({ok:false,error:e.message},400);}
   }
 
-  if (p === "/chat" && m === "POST") { const mh = request.headers.get("x-sf-member") || ""; return json(await chat2(env, { ...body, learn: !mh || mh.split("|")[1] === "owner" })); }
+  if (p === "/chat" && m === "POST") { const by = memAsker(request); return json(await chat2(env, { ...body, learn: !by, member: by })); } // v507 (R48b) the head is told who is asking
   if (p === "/threads" && m === "GET") {
     const dept = url.searchParams.get("department");
     const q2 = [`order=updated_at.desc`, `limit=30`];
     if (dept) q2.push(`department=eq.${enc3(dept)}`);
-    return json({ ok: true, threads: await select(env, "team_threads", q2.join("&")) });
+    const th507 = await select(env, "team_threads", q2.join("&"));
+    return json({ ok: true, threads: member402 ? th507.filter((t) => t.department !== FINANCE_HEAD) : th507 }); // v507 (R48b)
   }
   if (seg[0] === "threads" && seg[1] && m === "GET") {
     const [thread] = await select(env, "team_threads", `id=eq.${enc3(seg[1])}&limit=1`);
-    if (!thread) return json({ ok: false, error: "Not found" }, 404);
+    if (!thread || member402 && thread.department === FINANCE_HEAD) return json({ ok: false, error: "Not found" }, 404);
     const messages = await select(env, "team_messages", `thread_id=eq.${enc3(seg[1])}&order=created_at.asc&limit=200`);
     return json({ ok: true, thread, messages });
   }
@@ -226,7 +227,7 @@ async function route2(request, env, url, ctx) {
   }
   if (member402 && seg[0] === "actions" && seg[1] && (seg[2] === "approve" || seg[2] === "reject" || seg[2] === "put-back") && m === "POST") {
     let c402;
-    try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type,title,params&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
+    try { c402 = await select(env, "team_actions", "id=eq." + enc3(seg[1]) + "&select=id,type,department,title,params&limit=1"); if (!Array.isArray(c402)) throw new Error("bad read"); } catch { return json({ ok: false, error: "Couldn't check that card just now, so nothing was done. Try again in a minute." }, 503); }
     const no402 = c402.find(ownerOnlyCard);
     if (no402) return json({ ok: false, error: ownerOnlyNo(no402) }, 403);
   }
@@ -637,8 +638,9 @@ async function route2(request, env, url, ctx) {
     const settings = await getSettings(env);
     const shift = settings.shifts.find((s) => s.id === seg[1]);
     if (!shift) return json({ ok: false, error: "Unknown shift" }, 404);
+    if (member402 && shift.department === FINANCE_HEAD) return json({ ok: false, error: financeNo(await instOwnerFirst(env)) }, 403); // v507 (R48b)
     const report = await runShift(env, shift, settings, (await localNow(env)).slot);
-    return json({ ok: true, report });
+    return json({ ok: true, report: member402 && report ? { id: report.id || report.report_id || null, title: report.title, failed: report.failed, skipped: report.skipped } : report }); // v507 a team member gets its name, not its words
   }
   if (p === "/run/briefing" && m === "POST") {
     const { report } = await dailyBriefing(env);
@@ -646,6 +648,7 @@ async function route2(request, env, url, ctx) {
   }
   if (p === "/run/report" && m === "POST") {
     if (!HEADS.includes(body.department)) return json({ ok: false, error: "Unknown department" }, 400);
+    if (member402 && body.department === FINANCE_HEAD) return json({ ok: false, error: financeNo(await instOwnerFirst(env)) }, 403); // v507 (R48b)
     const row = await weeklyReportFor(env, body.department);
     return json({ ok: true, report: { id: row.id, title: row.title } });
   }
@@ -655,21 +658,28 @@ async function route2(request, env, url, ctx) {
   }
   return json({ ok: false, error: "Not found" }, 404);
 }
-async function chat2(env, { department = "chief_of_staff", thread_id, message, maxSteps, job_id, learn = true }) {
+async function chat2(env, { department = "chief_of_staff", thread_id, message, maxSteps, job_id, learn = true, member = null }) {
   if (!DEPARTMENTS[department]) return { ok: false, error: "Unknown department" };
+  if (member && department === FINANCE_HEAD) throw reqErr(financeNo(await instOwnerFirst(env)), 403); // v507 (R48b)
   message = String(message || "").trim().slice(0, 8e3);
   if (!message) return { ok: false, error: "Empty message" };
   let thread;
   if (thread_id) [thread] = await select(env, "team_threads", `id=eq.${enc3(thread_id)}&limit=1`);
+  // v507 (R48b) a team member carries on only a chat that is all their own: the head reads the whole chat back, and the owner's has
+  // the owner's answers in it. Anything else starts a new one.
+  if (thread && member) {
+    const asks = await select(env, "team_messages", `thread_id=eq.${thread.id}&role=eq.user&order=created_at.asc&limit=1000&select=meta`);
+    if (thread.department === FINANCE_HEAD || !asks.length || asks.length >= 1e3 || asks.some((x) => !member.id || !x.meta || x.meta.by !== member.id)) thread = null;
+  }
   if (!thread) {
     [thread] = await insert(env, "team_threads", [{ department, title: message.slice(0, 80) }]);
   }
-  await insert(env, "team_messages", [{ thread_id: thread.id, role: "user", content: message }]);
+  await insert(env, "team_messages", [{ thread_id: thread.id, role: "user", content: message, ...(member ? { meta: { by: member.id, name: member.name } } : {}) }]);
   const history = await select(env, "team_messages", `thread_id=eq.${thread.id}&order=created_at.desc&limit=30&select=role,content`);
   const messages = normalise(history.reverse());
   const prevA = history.slice().reverse().filter((h) => h.role === "assistant").pop();
   const learnP = !learn ? Promise.resolve(null) : learnFromTy(env, message, { source: "chat", dept: thread.department, asked: prevA && /\?\s*$/.test(String(prevA.content || "").trim()) ? "The " + (DEPARTMENTS[thread.department]?.name || "team") + " had just asked: " + String(prevA.content).slice(-300) : "" }).catch(() => null);
-  const { reply: reply0, run, stopped } = await runAgent(env, thread.department, { messages, threadId: thread.id, maxSteps, source: job_id ? "command_job" : "chat", run:job_id?{actions:[],deliverables:[],consulted:[],tools_used:[],job_id}:null });
+  const { reply: reply0, run, stopped } = await runAgent(env, thread.department, { messages, threadId: thread.id, maxSteps, member, source: job_id ? "command_job" : "chat", run:job_id?{actions:[],deliverables:[],consulted:[],tools_used:[],job_id}:null });
   const ln84 = learnNote(await learnP), reply = reply0 + (ln84 ? "\n\n" + ln84 : "");
   const meta2 = { actions: run.actions, deliverables: run.deliverables, consulted: [...new Set(run.consulted)] };
   await insert(env, "team_messages", [{ thread_id: thread.id, role: "assistant", content: reply, meta: meta2 }]);

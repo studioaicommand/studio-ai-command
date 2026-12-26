@@ -3148,9 +3148,12 @@ function toolsFor(env, dept, depth) {
 async function runTool(name, input, ctx) {
   const { env, dept } = ctx;
   if (STUDIO_ONLY_TOOLS.has(name) && typeof calIsClient === "function" && calIsClient(env)) return { error: "That isn't part of this Command." };
-  if(name==='search_records')return recordsSearch(env,input||{});
-  if(name==='read_record')return recordRead(env,input?.id,input||{});
-  if(name==='team_jobs')return commandJobs(env,input||{});
+  // v507 (R48b) a team member is asking (their role is on the run): only their role's tools run, and what they read has no money in it
+  const who507 = ctx.run && ctx.run.member || null;
+  if (who507 && !memHeadToolOk(who507.role, name)) return { error: "That isn't available for this person's role. Only the owner can see or do that." };
+  if(name==='search_records')return recordsSearch(env,input||{},{member:!!who507,ai:true});
+  if(name==='read_record')return recordRead(env,input?.id,input||{},{member:!!who507,ai:true});
+  if(name==='team_jobs')return commandJobs(env,input||{},{member:who507});
   input = input || {};
   if (ACTION_TYPES[name]) {
     const type = ACTION_TYPES[name];
@@ -3261,11 +3264,17 @@ async function runTool(name, input, ctx) {
     case "leak_inside_scan":
       return leakInsideScan(env, { days: Math.max(7, Math.min(90, +input.days || 30)) });
     case "get_business_snapshot":
+      if (who507) {
+        const s507 = await snapshot(env), t507 = (await phoneList(env, { days: 7, limit: 200 }).catch(() => null))?.totals || null;
+        if (t507) delete t507.cost_aud;
+        delete s507.waiting_on_owner.approvals; // counts the owner's money cards too
+        return { ...s507, phone_ai_last_7_days: t507 };
+      }
       return { ...await snapshot(env), phone_ai_last_7_days: (await phoneList(env, { days: 7, limit: 200 }).catch(() => null))?.totals || null };
     case "get_mission_progress":
       return computeMission(env, ctx.settings);
     case "read_memory": {
-      const rows = await select(env, "team_memory", "order=created_at.desc&limit=1500&select=id,category,fact,department,created_at");
+      const rows = (await select(env, "team_memory", "order=created_at.desc&limit=1500&select=id,category,fact,department,created_at")).filter((r) => !(who507 && ownerOnlyLine(r)));
       const s = String(input.search || "").trim();
       if (!s) return { rulebook: (await brainRules(env).catch(() => [])).map((r) => r.rule), memory: rows.slice(0, 200) };
       const hits = rows.filter((r) => r.fact.toLowerCase().includes(s.toLowerCase()));
@@ -3277,10 +3286,11 @@ async function runTool(name, input, ctx) {
       return { saved: true, id: row.id };
     }
     case "get_recent_reports": {
-      const parts = [`order=created_at.desc`, `limit=${clamp(input.limit, 1, 20, 5)}`];
+      const n507 = clamp(input.limit, 1, 20, 5), parts = [`order=created_at.desc`, `limit=${who507 ? 60 : n507}`];
       if (input.department) parts.push(`department=eq.${enc2(input.department)}`);
       if (input.kind) parts.push(`kind=eq.${enc2(input.kind)}`);
-      parts.push(`select=id,department,kind,title,created_at${input.include_body ? ",body" : ""}`);
+      parts.push(`select=id,department,kind,${who507 ? "subkind," : ""}title,created_at${input.include_body ? ",body" : ""}`);
+      if (who507) return (await select(env, "team_reports", parts.join("&"))).filter((r) => !aiReportHidden(r)).slice(0, n507);
       return select(env, "team_reports", parts.join("&"));
     }
     case "save_deliverable": {
@@ -3318,6 +3328,7 @@ async function runTool(name, input, ctx) {
       return select(env, "agent_prospects", parts.join("&"));
     }
     case "query_table":
+      if (who507 && /^team_/.test(String(input.table || ""))) return { error: "Only the owner can read that table." };
       return queryTable(env, input);
     case "campaign_status": {
       const [setup, stats] = await Promise.all([campaignSetup(env, ctx.settings, { fresh: true }), campaignStats(env, ctx.settings).catch((e) => ({ error: e.message }))]);
@@ -3371,6 +3382,7 @@ async function runTool(name, input, ctx) {
     case "system_check":
       return systemCheck(env, clamp(input.days, 1, 60, 7));
     case "audit_log":
+      if (who507) return ((await listAudit(env, clamp(input.limit, 1, 200, 60))) || []).filter((r) => !ownerOnlyLine(r));
       return await listAudit(env, clamp(input.limit, 1, 200, 60)) || { note: "The audit table isn't set up yet: run supabase/006_audit.sql." };
     case "tidy_prospects":
       return reconcileProspects(env, { ghl: ghl_exports });
@@ -3552,6 +3564,7 @@ async function runTool(name, input, ctx) {
     case "ask_department": {
       const target = DEPARTMENTS[input.department];
       if (!target || target.id === dept.id) return { error: "Unknown department" };
+      if (who507 && target.id === FINANCE_HEAD) return { error: financeNo(await instOwnerFirst(env)) };
       ctx.run.consulted.push(target.id);
       const result = await ctx.runAgent(env, target.id, {
         messages: [{ role: "user", content: `Request from the ${dept.name}:
