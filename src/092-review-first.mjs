@@ -33,6 +33,8 @@
 //   next sweep looks again (rfHold), like any message that couldn't be handled. A long answer or a question still gets its reply.
 // - v494 (SHOULD 116) review requests that couldn't be made are told to the owner in ONE note a day at most, at 5pm there,
 //   with everyone named and why (rvNoteText below).
+// - v495 (SHOULD 117) a link (or, on Approve first, the review tag's card) that can't be made because GoHighLevel can't read
+//   the contact is tried for 2 days like a refused tag, then its customer is in that same note (rfWait below).
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -72,9 +74,9 @@ const reviewCanReach = (ct) => !!((ct.phone && wbCanContact(ct, "sms")) || (ct.e
 // The card. why(name) is what happened; retry: an unreadable contact is an error (the caller tries again) rather than a
 // card with no name on it (approving checks the contact again either way).
 async function reviewTagAsk(env, { cid, settings, why, retry = false, msgId = null, again = false }) {
-  let ct = null;
-  try { ct = (await getContact(env, cid))?.contact || null; } catch { ct = null; }
-  if (!ct && retry) return { error: "couldn't read the contact" };
+  let ct = null, said = "";
+  try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { ct = null; if (retry && ghlGone(e)) return { skipped: "that contact isn't in GoHighLevel any more" }; said = rvWhy(e); }
+  if (!ct && retry) return { error: "couldn't read the contact", said };
   if (ct) {
     const tags = reviewTags(ct);
     if (tags.includes(REVIEW_TAG) || tags.includes(REVIEW_LEFT)) return { skipped: "already asked for a review" };
@@ -113,7 +115,7 @@ async function rfState(env) {
 }
 async function rfSave(env, s) {
   const cut = Date.now() - 90 * 864e5;
-  for (const [k, v] of Object.entries(s.people)) if (!v || (Date.parse(v.asked || v.linked || "") || 0) < cut) delete s.people[k];
+  for (const [k, v] of Object.entries(s.people)) if (!v || (Date.parse(v.asked || v.linked || v.tag_first || v.wait_first || "") || 0) < cut) delete s.people[k];
   await upsert(env, "team_settings", [{ key: RF_KEY, value: s, updated_at: new Date().toISOString() }], "key");
 }
 function rfWho(inst) {
@@ -335,10 +337,12 @@ const RV_WHY = {
   down: "GoHighLevel wasn't answering.",
   db: "Command's own database wasn't answering."
 };
-// late: people whose job was marked done and couldn't be asked about; tags: people whose review tag was refused
+// late: people whose job was marked done and couldn't be asked about; tags: people whose review tag was refused, or (link)
+// whose review link couldn't be made
 function rvNoteText(env, late, tags) {
-  const all = [...tags.map((p) => ({ ...p, tag: true })), ...late], one = all.length === 1, says = late.map((p) => p.said || "");
+  const all = [...tags.map((p) => ({ ...p, tag: !p.link })), ...late], one = all.length === 1, says = late.map((p) => p.said || "");
   const what = late.length && tags.length ? "These customers were due a Google review request or a \"how did we go?\", but it couldn't be made."
+    : tags.some((p) => p.link) ? (one ? "This customer was" : "These customers were") + (tags.some((p) => p.instead) ? " due a Google review request, but it" : " asked how it went, but the Google review request that follows") + " couldn't be made."
     : tags.length ? (one ? "This customer was" : "These customers were") + (tags.some((p) => p.instead) ? " due a Google review request" : " asked how it went") + ", but GoHighLevel wouldn't take the " + REVIEW_TAG + " tag that starts your Google review request."
     : (one ? "A job was" : "Jobs were") + " marked done, but " + (says.every((x) => x === "perm" || x === "key") ? "GoHighLevel wouldn't let Command ask how it went." : "GoHighLevel or Command's database didn't answer when it was time to ask how it went.");
   const by = new Map(); for (const p of all) { const k = RV_WHY[p.said] ? p.said : ""; by.set(k, [...(by.get(k) || []), p]); }
@@ -348,7 +352,7 @@ function rvNoteText(env, late, tags) {
     return (k ? "<b>Why:</b> " + RV_WHY[k] + "\n" : by.size > 1 ? "<b>No reason given:</b>\n" : "") + [...shown.map((p) => reviewWho(env, p)), ...(rest.length ? ["\u2022 " + (shown.length ? "and " + rest.length + " more: " : "") + esc2(rest.map((p) => String(p.name || "a customer").slice(0, 30)).join(", "))] : [])].join("\n");
   }).join("\n\n");
   return "\u2B50 <b>" + (one ? "A review request" : all.length + " review requests") + " couldn't be made</b>\n" + what + " Command tried for 2 days and has stopped.\n\n" + list + "\n\n" +
-    (all.some((p) => p.tag) ? RV_LOOK + "them yourself." : "Nothing was sent. If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.");
+    (all.some((p) => p.tag) ? RV_LOOK + "them yourself." : (tags.length ? "No review request was sent." : "Nothing was sent.") + " If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.");
 }
 // open: no note has gone today. ends(first): the 2 days that began then are over now (at 5pm; or a day later at any working
 // hour, when that run was missed). Can't be read: nothing ends this hour.
@@ -432,28 +436,36 @@ async function rlTold(env, people, ok) {
   for (const { name, ...v } of people) if (ok) await rlDrop(env, v); else await update(env, "team_settings", rlRow(v.cid), { value: { ...v, over: v.over || new Date().toISOString() }, updated_at: new Date().toISOString() }).catch(() => {});
 }
 // The thank-you with the review link (or, with the GoHighLevel review workflow, the review tag). Once per person.
+// v495 (SHOULD 117) A review link that couldn't be made just now because the contact (or Command's database) couldn't be read
+// used to be tried hourly until the question was 14 days old, then dropped with nobody told. Now it goes the way of a refused
+// tag: wait_first is when its 2 days began, wait_try the last try, wait_why what GoHighLevel said, and tag_over that it's over.
+function rfWait(s, cid, error, said) {
+  const me = s.people[cid] || {}, at = new Date().toISOString();
+  s.people[cid] = { ...me, wait_first: me.wait_first || at, wait_try: at, wait_why: rvKeep(me.wait_why, said) };
+  return { error, wait: true };
+}
 async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s, again = false }) {
   const instead = !answered && !!(s.people[cid] || {}).instead; // v492 (SHOULD 114) in place of a question that was never sent
   let links;
-  try { links = await rfLinkCards(env, cid); } catch (e) { return { error: String(e.message || e), wait: true }; }
+  try { links = await rfLinkCards(env, cid); } catch (e) { return rfWait(s, cid, String(e.message || e), "db"); }
   // v490 a card whose save landed without answering: the owner hasn't seen it yet
   const lost = async () => {
     const r = await reviewLost(env, { type: "ghl_followup", id: await reviewCardId("review_link", cid), settings });
     if (r && !r.error) s.people[cid] = { ...(s.people[cid] || {}), linked: s.people[cid]?.linked || new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
-    return r && r.error ? { ...r, wait: true } : r;
+    return r && r.error ? { ...r, ...rfWait(s, cid, r.error, "db") } : r;
   };
   if (links.length) { const r = await lost(); if (r) return r; }
   if (msgId && links.some((a) => a.params && a.params.message_id === msgId)) return { duplicate: true };
   if (links.length) { s.people[cid] = { ...(s.people[cid] || {}), linked: s.people[cid]?.linked || new Date().toISOString() }; return { skipped: "already sent the review link" }; }
+  if ((s.people[cid] || {}).tag_over) return { error: "the review request couldn't be made for 2 days", later: true }; // v489 stopped: the owner is being told
   if (cfg.review_flow !== "command" && cfg.reviews !== "auto") {
     const r = await reviewTagAsk(env, { cid, settings, msgId, retry: true, again, why: (nm) => instead ? rfInsteadWhy(nm) : answered ? nm + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"." : ".") : nm + " didn't answer how did we go in " + RF_WAIT_DAYS + " days." });
-    if (r.error) return { ...r, wait: true };
+    if (r.error) return { ...r, ...rfWait(s, cid, r.error, r.said || (r.why === "db" ? "db" : "")) };
     s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: r.queued ? "tag_card" : "skipped", ...(msgId ? { msg: msgId } : {}) };
     return r;
   }
   if (cfg.review_flow !== "command") {
     const me = s.people[cid] || {}, over = (how, skipped) => { s.people[cid] = { ...me, linked: new Date().toISOString(), how, ...(msgId ? { msg: msgId } : {}) }; return { skipped }; };
-    if (me.tag_over) return { error: "the review tag was refused for 2 days", later: true }; // v489 stopped: the owner is being told
     // v487 (SHOULD 110) an earlier try wasn't confirmed: it may have been taken, so look before putting it on again
     if (me.tag_try) {
       let ct = null, said = "";
@@ -476,11 +488,11 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
   if (!cfg.review_link) return { skipped: "no review link set" };
   let ct = null;
   try { ct = (await getContact(env, cid))?.contact || null; } catch (e) {
-    if (!ghlGone(e)) return { error: "couldn't read the contact", wait: true };
+    if (!ghlGone(e)) return rfWait(s, cid, "couldn't read the contact", rvWhy(e));
     s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "gone" };
     return { skipped: "that contact isn't in GoHighLevel any more" };
   }
-  if (!ct) return { error: "couldn't read the contact", wait: true };
+  if (!ct) return rfWait(s, cid, "couldn't read the contact", "");
   if (instead && (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT))) return { skipped: "already asked for a review" };
   const channel = rfChannel(ct, cfg);
   if (!channel) { s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "unreachable" }; return { skipped: "can't be contacted" }; }
@@ -490,7 +502,7 @@ async function rfLink(env, { cid, cfg, inst, settings, answered, text, msgId, s,
   const reason = ((instead ? rfInsteadWhy(name) : answered ? name + " answered how did we go" + (text ? ": \"" + String(text).slice(0, 200) + "\"" : ".") : name + " didn't answer how did we go in " + RF_WAIT_DAYS + " days.") + " Everyone gets the Google review link once, whatever they said." + (cfg.reviews === "auto" ? "" : "\n\nNothing is sent until you approve it.")).slice(0, 600);
   let made;
   try { made = await insertIgnore(env, "team_actions", [{ id: await reviewCardId("review_link", cid), department: "head_of_sales", type: "ghl_followup", title: ("Review link to " + name).slice(0, 200), reason, params: { kind: "review_link", answered: !!answered, contact_id: cid, contact_name: name, channel, send_type: INBOX_CHANNELS[channel].send, subject, message, ...(msgId ? { message_id: msgId } : {}), ...(answered ? { inbound: String(text || "").slice(0, 1000) } : {}) }, status: "pending" }], "id"); }
-  catch { return { error: "could not save", wait: true }; } // it may have landed: the hourly run looks before it makes another
+  catch { return rfWait(s, cid, "could not save", "db"); } // it may have landed: the hourly run looks before it makes another
   const row = Array.isArray(made) && made[0];
   if (!row) return (await lost()) || { skipped: "already sent the review link" };
   s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how: "card", ...(msgId ? { msg: msgId } : {}) };
@@ -643,6 +655,20 @@ const rfTold = async (env, cid) => {
   if (!Array.isArray(rows)) throw new Error("couldn't read whether the owner was told");
   return rows.length > 0;
 };
+// v495 (SHOULD 117) and a review link that couldn't be made: the same 2 days, the same note.
+const rfFirstTry = (me) => me.tag_first || me.wait_first || "";
+const rfLastTry = (me) => [me.tag_try || "", me.wait_try || ""].sort()[1];
+// Someone whose link couldn't be made, just before the owner is told: a card that was made after all (its save never
+// answered) is shown to the owner instead. "" none was made; null: can't tell just now.
+async function rfWaitCard(env, { cid, settings }) {
+  try {
+    const id = await reviewTagId(cid), links = await rfLinkCards(env, cid), tag = await select(env, "team_actions", "id=eq." + id + "&select=id&limit=1");
+    if (!Array.isArray(tag)) return null;
+    if (!links.length && !tag.length) return "";
+    const r = await reviewLost(env, { settings, ...(links.length ? { type: "ghl_followup", id: await reviewCardId("review_link", cid) } : { type: "ghl_tags", id }) });
+    return r && r.retry ? null : links.length ? "card" : "tag_card";
+  } catch { return null; }
+}
 async function rfTagTell(env, { cids, names = {}, s, settings, day }) {
   const end = (cid, how) => { s.people[cid] = { ...(s.people[cid] || {}), linked: new Date().toISOString(), how }; };
   const unclaim = (cid) => remove(env, "team_settings", "key=eq." + encodeURIComponent(rfToldKey(cid))).catch((e) => console.error("review note not cleared:", String((e && e.message) || e).slice(0, 150)));
@@ -651,14 +677,18 @@ async function rfTagTell(env, { cids, names = {}, s, settings, day }) {
   let named = true;
   for (const cid of cids) {
     if (late.length + tell.length >= RV_NOTE_MAX) break; // still over: in the next day's note
+    const me = s.people[cid] || {}, link = !me.tag_first && !me.tag_try; // a tag that was tried may have been taken
+    if (link) { const c = await rfWaitCard(env, { cid, settings }); if (c === null) continue; if (c) { end(cid, c); continue; } }
     let ct = null;
     if (named) { try { ct = (await getContact(env, cid))?.contact || null; } catch (e) { if (ghlGone(e)) { end(cid, "gone"); continue; } named = false; } }
     if (ct && (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT))) { end(cid, "tag"); continue; } // it was taken after all
     if (ct && !reviewCanReach(ct)) { end(cid, "unreachable"); continue; }
+    // v495 readable again before the owner was told: one more go at the link instead of the note
+    if (link && ct && !me.wait_back) { const { tag_over, ...rest } = me; s.people[cid] = { ...rest, wait_back: new Date().toISOString() }; continue; }
     let won = null;
     try { won = await insertIgnore(env, "team_settings", [{ key: rfToldKey(cid), value: { cid, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], "key"); } catch { await unclaim(cid); continue; }
     if (!Array.isArray(won) || !won.length) { end(cid, "told"); continue; }
-    tell.push({ cid, name: ct && rfName(ct) !== "them" ? rfName(ct) : names[cid] || "", said: (s.people[cid] || {}).tag_why || "", instead: !!(s.people[cid] || {}).instead });
+    tell.push({ cid, name: ct && rfName(ct) !== "them" ? rfName(ct) : names[cid] || "", said: (link ? me.wait_why : me.tag_why || me.wait_why) || "", instead: !!me.instead, link });
   }
   if (!tell.length && !late.length) return 0;
   const ok = await rvNoteSend(env, { day, late, tags: tell, settings });
@@ -685,28 +715,28 @@ async function reviewFirstTick(env, { force = false } = {}) {
   const s = await rfState(env), of = (a) => s.people[String(a.params.contact_id)] || {};
   // v489 a refused tag is followed to its end also when the question itself is over 14 days old by then
   const known = new Set(mine.map((a) => String(a.params.contact_id)));
-  for (const [cid, p] of Object.entries(s.people)) if (p && p.tag_first && !p.linked && !known.has(cid)) mine.push({ id: null, params: { contact_id: cid }, decided_at: p.asked || p.tag_first });
+  for (const [cid, p] of Object.entries(s.people)) if (p && rfFirstTry(p) && !p.linked && !known.has(cid)) mine.push({ id: null, params: { contact_id: cid }, decided_at: p.asked || rfFirstTry(p) });
   const day = await rvNoteDay(env), names = {}; // v494 has today's note gone, and whose 2 days are over?
   for (const a of mine) if (a.params.contact_name && a.params.contact_name !== "them") names[String(a.params.contact_id)] = String(a.params.contact_name);
   if (!mine.length) { const n = day.open ? await rfTagTell(env, { cids: [], s, settings, day }) : 0; return { ok: true, due: 0, linked: 0, ...(n ? { told: n } : {}) }; }
   // v489 alerts and notes still owed first, then those not tried yet, then the ones tried longest ago, so a few refused tags never hold up the rest
-  const rank = (a) => (of(a).linked ? "2" : of(a).tag_over || (of(a).low && !of(a).low.alerted) ? "0" : "1" + (of(a).tag_try || ""));
+  const rank = (a) => (of(a).linked ? "2" : of(a).tag_over || (of(a).low && !of(a).low.alerted) ? "0" : "1" + rfLastTry(of(a)));
   mine.sort((a, b) => { const x = rank(a), y = rank(b); return x < y ? -1 : x > y ? 1 : 0; });
   const out = { ok: true, due: 0, linked: 0 }, over = [];
   for (const a of mine) {
     const cid = String(a.params.contact_id), me = s.people[cid] || {}, full = out.due >= RF_MAX_RUN;
-    if (full && !(me.tag_first && !me.linked && (me.tag_over || day.ends(me.tag_first)))) continue; // v494 past the hour's tries: only who's in today's note
+    if (full && !(rfFirstTry(me) && !me.linked && (me.tag_over || day.ends(rfFirstTry(me))))) continue; // v494 past the hour's tries: only who's in today's note
     // v445 (11b1) a low answer whose alert couldn't reach the owner is tried again (for 2 days)
     if (!full && a.id && me.low && !me.low.alerted && T - (Date.parse(me.low.at || "") || 0) < 2 * 864e5) { const m = await rfMakeRight(env, { cid, cfg, inst, settings, text: me.low.text, msgId: null, s, score: me.low.score, claim: rfClaimKey(cid, a.id) }).catch(() => null); if (m && m.alerted) out.alerted = (out.alerted || 0) + 1; }
     if (me.linked) continue;
     // v489 (SHOULD 112) refused for 2 days: one last try, then the owner is told. v494 that's at 5pm there, tried hourly until then
-    const tf = Date.parse(me.tag_first || "") || 0, late = day.ends(me.tag_first) && !!tf;
+    const tf = Date.parse(rfFirstTry(me)) || 0, late = day.ends(rfFirstTry(me)) && !!tf;
     if (me.tag_over || (!!tf && T - tf >= RL_HOURS * 36e5)) {
       const told = await rfTold(env, cid).catch(() => null);
       if (told === null) continue; // can't tell whether it was said: the next hour looks again
       if (told || T - tf > RF_ANSWER_DAYS * 864e5) { s.people[cid] = { ...me, linked: new Date().toISOString(), how: told ? "told" : "stopped" }; continue; }
       if (me.tag_over) { if (day.open) over.push(cid); continue; }
-      if (full) { if (T - (Date.parse(me.tag_try || "") || 0) < 864e5) { s.people[cid] = { ...me, tag_over: new Date().toISOString() }; over.push(cid); } continue; } // tried earlier today
+      if (full) { if (T - (Date.parse(rfLastTry(me)) || 0) < 864e5) { s.people[cid] = { ...me, tag_over: new Date().toISOString() }; over.push(cid); } continue; } // tried earlier today
     }
     const sent = Date.parse(a.decided_at || a.created_at || "") || 0;
     const ans = Date.parse(me.answered || "") || 0;
@@ -714,7 +744,7 @@ async function reviewFirstTick(env, { force = false } = {}) {
     out.due++;
     const r = await rfLink(env, { cid, cfg, inst, settings, answered: !!ans, text: "", msgId: null, s }).catch((e) => ({ error: String(e && e.message || e) }));
     if (r && (r.queued || r.sent || r.tagged)) out.linked++;
-    else if (late && r && r.later && !(s.people[cid] || {}).linked) { s.people[cid] = { ...(s.people[cid] || {}), tag_over: new Date().toISOString() }; over.push(cid); }
+    else if (late && r && (r.later || r.wait) && !(s.people[cid] || {}).linked) { s.people[cid] = { ...(s.people[cid] || {}), tag_over: new Date().toISOString() }; over.push(cid); }
   }
   if (day.open) { const n = await rfTagTell(env, { cids: over, names, s, settings, day }); if (n) out.told = n; }
   await rfSave(env, s);
