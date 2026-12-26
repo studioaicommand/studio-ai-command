@@ -587,7 +587,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
         return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: rb, say: "Read all of this back to Ty, every word, and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
       }
     }
-    const row = await approveAction(env, a.id, edits);
+    const row = await approveAction(env, a.id, edits, void 0, { checked: true });
     if (edits) await learn(env, `Ty edited "${a.title}" before approving. Changed: ${Object.keys(edits).join(", ")}. Final: ${JSON.stringify(edits).slice(0, 400)}`);
     return { ok: true, done: row.status, title: a.title, result: row.not_sent ? insteadSaid(row) : row.note || (row.status === "done" ? "Completed" : row.result) };
   }

@@ -177,7 +177,7 @@ async function tgPromptReply(env, m, ctx) {
     const field = tgTextField(a.params);
     if (!field) { await tg(env, "sendMessage", { chat_id: chat, text: "This one has no message to replace. Reply with what to change instead." }).catch(() => {}); return { handled: true }; }
     try {
-      const done = await approveAction(env, a.id, { [field]: words, ...(["ghl_reply", "ghl_followup"].includes(a.type) ? { handoff: false } : {}) });
+      const done = await approveAction(env, a.id, { [field]: words, ...(["ghl_reply", "ghl_followup"].includes(a.type) ? { handoff: false } : {}) }, void 0, { checked: true });
       await audit(env, { actor: "Ty (Telegram)", action: "approved_own_words", target_type: a.type, target_id: a.id, summary: a.title }).catch(() => {});
       if (done?.not_sent) { await tg(env, "sendMessage", { chat_id: chat, text: "\u2139\uFE0F " + insteadSaid(done), disable_web_page_preview: true }).catch(() => {}); return { handled: true }; } // v492 (SHOULD 114)
       await tg(env, "sendMessage", { chat_id: chat, text: "✅ Done, in your words: " + (done?.title || a.title) + (done?.note ? "\n" + done.note : "") }).catch(() => {});

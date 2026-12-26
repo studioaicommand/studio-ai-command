@@ -945,8 +945,35 @@ async function claimCard(env, id, patch, again) {
     return { row, at };
   }
 }
-async function approveAction(env, id, editedParams, again) {
+// v505 (red team R47) what whoever approves a card may change on it: its words, nothing else. Who it goes to, what it's for
+// (kind, source) and how it goes decide the checks made before it's sent, so a change to any of them stops the approval: nothing
+// is done and the card keeps waiting as it was. A type that isn't listed takes no changes, so one added later is safe until its
+// words are named here. The portfolio report's recipients are checked against the owner's own list as it's sent (pfrSend).
+// Sending a field back with the value the card already has is not a change.
+var CARD_WORDS = {
+  ghl_reply: ["subject", "message"], ghl_followup: ["subject", "message"], support_reply: ["subject", "message"], leak_test: ["subject", "message"], winback_campaign: ["subject", "message"],
+  ghl_sms: ["message"], dm_reply: ["message"], ghl_email: ["subject", "body"], finder_email: ["subject", "body"], outreach_email: ["subject", "body"],
+  campaign_enrol: ["subject", "body", "follow_up_1", "follow_up_2"], ghl_note: ["note"], ghl_task: ["title", "details"], owner_task: ["title", "details"],
+  business_update: ["fact", "starts", "ends"], team_rule: ["rule"]
+};
+function cardOffLimits(action, edits) {
+  const p = action.params || {}, words = Object.hasOwn(CARD_WORDS, action.type) ? CARD_WORDS[action.type] : [];
+  return Object.keys(edits).filter((k) => {
+    if (action.type === "portfolio_report" && k === "recipients") return false;
+    if (Object.hasOwn(p, k) && JSON.stringify(p[k]) === JSON.stringify(edits[k])) return false;
+    return !words.includes(k) || (edits[k] != null && typeof edits[k] !== "string");
+  });
+}
+// opts.checked: Command's own code chose the fields (the owner's exact words on Telegram), or has already checked them (the chat, v480)
+async function approveAction(env, id, editedParams, again, opts = {}) {
   const { row: action, at: claim } = await claimCard(env, id, { status: "running" }, again);
+  const off = !opts.checked && action.params?.source !== "demo_followup" && editedParams && typeof editedParams === "object" ? cardOffLimits(action, editedParams) : [];
+  if (off.length) {
+    const back = await saveEnding(env, action, claim, { status: "pending", decided_at: null });
+    await audit(env, { actor: "safety check", action: "refused", target_type: action.type, target_id: id, summary: `${action.title}: approving it tried to change ${off.join(", ").slice(0, 200)}, so nothing was done` }).catch(() => {});
+    // the card couldn't be put back to waiting: its stamp goes back with the buttons, as in v484, so the next tap takes it over
+    throw Object.assign(new Error("Only the words on a card can be changed when it's approved, not who it goes to or what it's for. Nothing was sent" + (back ? ", and the card is still waiting." : ". Try again in a minute.")), { waiting: true, ...(back ? {} : { unsaved: stampKey(stampOf(claim)) }) });
+  }
   const params = action.params?.source === "demo_followup" ? action.params : editedParams && typeof editedParams === "object" ? { ...action.params, ...editedParams } : action.params;
   const edits = editedParams && typeof editedParams === "object" ? editSummary(action.params, editedParams) : [];
   if (edits.length) {
