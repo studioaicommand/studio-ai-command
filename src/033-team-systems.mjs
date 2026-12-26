@@ -54,8 +54,10 @@ async function systemCheck(env, days = 7) {
     stuck_needs_research_7d: stale("needs_research", 7),
     stuck_queued_3d: stale("queued", 3)
   };
+  // v516 a client's Command has no Studio outreach (030/029 are stubs there): no campaign set-up, hunts or prospect checks.
+  const client515 = typeof apIsClient === "function" ? await apIsClient(env).catch(() => false) : false;
   let campaign = null;
-  try {
+  if (!client515) try {
     const s = await campaignSetup(env, settings);
     campaign = { ready: s.ready, problems: s.problems, warnings: s.warnings };
   } catch (e) {
@@ -68,11 +70,11 @@ async function systemCheck(env, days = 7) {
     integrations: { browser_scanner: rendererReady(env), claude: !!env.ANTHROPIC_API_KEY, ghl: enabled(env), supabase: reports !== null, audit_table: await q2("team_audit", "limit=1&select=id") !== null, usage_table: usage !== null, web_search: env.ENABLE_WEB_SEARCH === "true" },
     shifts: { runs: R.length, failed_or_stopped: failedShifts },
     actions: { total: A.length, failed_by_reason: byReason, held_in_queue: held.slice(0, 10) },
-    hunts: { runs: hunts.length, routes, errors: huntErrors.slice(0, 15) },
+    ...(client515 ? {} : { hunts: { runs: hunts.length, routes, errors: huntErrors.slice(0, 15) },
     prospects_by_status: status,
     data_quality: quality,
     approval_flow: flow,
-    campaign,
+    campaign }),
     cost_aud: Math.round(cost * 100) / 100
   };
 }

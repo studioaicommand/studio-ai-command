@@ -383,7 +383,9 @@ function commandInstructions(snapshot2, mode = "voice", { withSnapshot = true } 
   ].filter((x, n, a) => x || n === a.length - 1).join("\n\n");
 }
 // ── v112 system_check: Command opens its own status pages instead of guessing ──
-async function systemCheck(env, page) {
+// v516 named apart from 033's systemCheck(env, days): in one worker the later of two same-named functions wins, so
+// since v112 the Head of Systems' system_check and GET /system-check got "Pages: ..." instead of their 7-day check.
+async function commandSystemPage(env, page) {
   if (page === "hourly_run") {
     const ch = (await secGet(env, "cron_health").catch(() => null)) || {};
     const five = await voiceCheckGet(env).catch(() => null); // v382 (SHOULD 76) the 5-minute voice call check too
@@ -502,7 +504,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   if (cmdClientHiddenTool(env, name)) return { ok: false, error: CLIENT_NOT_HERE };
   const settings = await getSettings(env).catch(() => null);
   if (name === "system_check" && args.page === "ai_costs" && opts.role && opts.role !== "owner") return { ok: false, error: "Only the owner can see what the AI costs." }; // v507 (R48b)
-  if (name === "system_check") return systemCheck(env, String(args.page || ""));
+  if (name === "system_check") return commandSystemPage(env, String(args.page || ""));
   if (name === "fix_demo_photos") return wsdPhotoFixAll(env, { force: true });
   if (name === "outreach_plan") return outreachPlan(env);
   if (name === "growth_pack") return args.action === "run" ? packReengage(env, { force: true }) : packStatus(env);
