@@ -108,7 +108,7 @@ async function alertEmail(env, text, why = "", now = Date.now()) {
 async function notify(env, text, opts = {}) {
   const r = await notifyTelegram(env, text, opts);
   if (r && r.sent || !opts.alert || /^(quiet hours|away)/.test(String(r && r.reason || ""))) return r;
-  const m = await alertEmail(env, text, r && r.reason).catch((e) => ({ sent: false, reason: (r && r.reason ? r.reason + "; " : "") + "alert email failed: " + String(e && e.message || e).slice(0, 160) }));
+  const m = await alertEmail(env, opts.email || text, r && r.reason).catch((e) => ({ sent: false, reason: (r && r.reason ? r.reason + "; " : "") + "alert email failed: " + String(e && e.message || e).slice(0, 160) }));
   return m.sent ? { ...m, telegram: r && r.reason } : m;
 }
 async function notifyTelegram(env, text, { buttons = null, urgent = false, settings = null } = {}) {

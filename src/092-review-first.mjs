@@ -35,6 +35,8 @@
 //   with everyone named and why (rvNoteText below).
 // - v495 (SHOULD 117) a link (or, on Approve first, the review tag's card) that can't be made because GoHighLevel can't read
 //   the contact is tried for 2 days like a refused tag, then its customer is in that same note (rfWait below).
+// - v501 (NICE 121) jobs marked done while Command's whole database is down are told in one note that people are added to
+//   (reviewUntold below).
 // - Still once per person: never a second question (the earlier review cards and the contact's review tags are
 //   checked first; if they can't be read nothing is sent), never a second link (remembered, and the cards are checked).
 // - Nobody who asked not to be contacted, or can't be reached; then it falls back to the old way.
@@ -300,15 +302,82 @@ async function reviewLater(env, cid, r, settings) {
       await dbWait(n === 1 ? 300 : 900);
     }
   }
-  await notify(env, reviewLaterText(env, { cid, tag: r.why === "tag" }), { urgent: true, alert: true, settings }).catch(() => null); // it can't even be noted: say so now
+  await reviewUntold(env, { cid, tag: r.why === "tag", settings }).catch((e) => console.error("review ask not told:", String((e && e.message) || e).slice(0, 150))); // it can't even be noted: say so now
   return false;
 }
 const reviewWho = (env, p) => "\u2022 " + esc2(String(p.name || "A customer").slice(0, 60)) + (typeof qfGhlLink === "function" && qfGhlLink(env, p.cid) ? ": " + qfGhlLink(env, p.cid) : "");
 const RV_LOOK = "GoHighLevel may still have sent its own review request, so look in Conversations before you ask ";
-// Said at once: the database is down, so nothing can be noted to try later
-function reviewLaterText(env, p) {
-  return "\u2B50 <b>A review request couldn't be made</b>\nA job was marked done, but Command's database isn't answering, so it can't ask them how it went or try again later.\n\n" + reviewWho(env, p) + "\n\n" +
-    (p.tag ? RV_LOOK + "them yourself." : "Nothing was sent. If you'd like a review from them, ask them yourself.");
+// The first `links` people with a link each, then the names of the rest on one line
+function reviewWhoAll(env, people, links) {
+  const shown = people.slice(0, Math.max(0, links)), rest = people.slice(shown.length);
+  return { shown: shown.length, text: [...shown.map((p) => reviewWho(env, p)), ...(rest.length ? ["\u2022 " + (shown.length ? "and " + rest.length + " more: " : "") + esc2(rest.map((p) => String(p.name || "a customer").slice(0, 30)).join(", "))] : [])].join("\n") };
+}
+// The database is down, so nothing can be noted to try later. adds: the note is one Command can add people to (Telegram).
+function reviewLaterText(env, people, adds) {
+  const one = people.length === 1;
+  return "\u2B50 <b>" + (one ? "A review request" : people.length + " review requests") + " couldn't be made</b>\n" + (one ? "A job was" : "Jobs were") + " marked done, but Command's database isn't answering, so it can't ask them how it went or try again later.\n\n" + reviewWhoAll(env, people, RV_NOTE_LINKS).text + "\n\n" +
+    (people.some((p) => p.tag) ? RV_LOOK + "them yourself." : "Nothing was sent. If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.") +
+    (adds ? "\n\nLook here again before you do: anyone else whose job is marked done in the next hour while it's down is added to this note, without another ping." : "");
+}
+// v501 (NICE 121) One note for everyone, not one a job. With the whole database down nothing can be kept there, and Cloudflare
+// ends a webhook's work 30 seconds after its answer, so people can't be held for minutes without risking that nobody ever
+// hears. So: each job marked done waits a few seconds (never past RL_GATHER_END_MS of its own webhook), the first to finish
+// waiting takes everyone who came in meanwhile, and they go in ONE note. For the next hour anyone else is added to that same
+// Telegram message, and the note says so. Someone already told isn't told again. When the note can't be changed (deleted, or it
+// went by email) the new ones get a note of their own; when nothing gets through they're kept and are in the next one.
+// Each webhook only uses its own timers and its own calls (Cloudflare lets no request wait on another's): what they share is
+// this list. It lives in one running copy of the Command, so jobs that land on another copy get that copy's own note.
+var RL_DOWN = {}, RL_GATHER_MS = 12e3, RL_GATHER_END_MS = 16e3, RL_ADD_MS = 36e5;
+async function reviewUntold(env, { cid, tag, settings }) {
+  const k = tgAlertKey(env), D = RL_DOWN[k] || (RL_DOWN[k] = { held: new Map(), told: new Map(), note: null, busy: null });
+  const id = String(cid), T = Date.now();
+  for (const [c, x] of D.told) if (T - x.at >= RL_ADD_MS) D.told.delete(c);
+  if (D.told.has(id) && (!tag || D.told.get(id).tag)) return;
+  const me = D.held.get(id) || { cid: id };
+  if (tag) me.tag = true;
+  D.held.set(id, me);
+  // who it is, from GoHighLevel; asked already, reviewed, can't be messaged or deleted: not in the note, as in rlOver
+  const look = (async () => {
+    let ct = null;
+    try { ct = (await getContact(env, id))?.contact || null; } catch (e) { if (ghlGone(e)) D.held.delete(id); }
+    if (!ct) return;
+    if (reviewTags(ct).includes(REVIEW_TAG) || reviewTags(ct).includes(REVIEW_LEFT) || !reviewCanReach(ct)) D.held.delete(id);
+    else if (rfName(ct) !== "them") me.name = rfName(ct);
+  })().catch(() => {});
+  await dbWait(Math.max(0, Math.min(+env.REVIEW_GATHER_MS || RL_GATHER_MS, (env.__at || T) + RL_GATHER_END_MS - T)));
+  await Promise.race([look, dbWait(1500)]);
+  for (let i = 0; D.busy && i < 40; i++) await dbWait(250); // one note at a time, so two can't change the same message out of order
+  if (D.busy) for (const p of D.busy.people) if (!D.told.has(p.cid) && !D.held.has(p.cid)) D.held.set(p.cid, p); // whoever was sending was cut off: theirs go with mine
+  while (D.held.size) {
+    const people = [...D.held.values()].slice(0, RV_NOTE_MAX), busy = D.busy = { people };
+    for (const p of people) D.held.delete(p.cid);
+    const ok = await reviewUntoldSend(env, D, people, settings).catch(() => false);
+    for (const p of people) if (ok) D.told.set(p.cid, { at: Date.now(), tag: !!p.tag }); else if (!D.held.has(p.cid)) D.held.set(p.cid, p);
+    if (D.busy === busy) D.busy = null;
+    if (!ok) return;
+  }
+}
+// true: the owner has it
+async function reviewUntoldSend(env, D, people, settings) {
+  const note = D.note && Date.now() - D.note.at < RL_ADD_MS ? D.note : null;
+  if (note) {
+    const all = [...note.people.map((o) => ({ ...o, tag: o.tag || people.some((p) => p.cid === o.cid && p.tag) })), ...people.filter((p) => !note.people.some((o) => o.cid === p.cid))];
+    if (all.length <= RV_NOTE_MAX) {
+      const text = reviewLaterText(env, all, true);
+      try {
+        if (text !== note.text) await tg(env, "editMessageText", { chat_id: note.chat, message_id: note.id, text: tgPlain(text).slice(0, 3900), parse_mode: "HTML", disable_web_page_preview: true });
+        Object.assign(note, { people: all, text });
+        return true;
+      } catch (e) { console.error("review note not added to:", String((e && e.message) || e).slice(0, 150)); }
+    }
+  }
+  D.note = null;
+  const text = reviewLaterText(env, people, true);
+  const r = await notify(env, text, { urgent: true, alert: true, settings, email: reviewLaterText(env, people) });
+  if (!r || !r.sent) return false;
+  const chat = r.message_id ? await tgAlertChat(env).catch(() => null) : null;
+  if (chat) D.note = { id: r.message_id, chat, at: Date.now(), people, text };
+  return true;
 }
 // v494 (SHOULD 116) One note a day at most. Each person's 2 days used to end at their own hour, so when GoHighLevel refused
 // everyone the owner got a note an hour, and none said why. Now both kinds (a job marked done that couldn't be asked about,
@@ -348,8 +417,8 @@ function rvNoteText(env, late, tags) {
   const by = new Map(); for (const p of all) { const k = RV_WHY[p.said] ? p.said : ""; by.set(k, [...(by.get(k) || []), p]); }
   let links = RV_NOTE_LINKS;
   const list = [...by].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1)).map(([k, people]) => {
-    const shown = people.slice(0, links), rest = people.slice(shown.length); links -= shown.length;
-    return (k ? "<b>Why:</b> " + RV_WHY[k] + "\n" : by.size > 1 ? "<b>No reason given:</b>\n" : "") + [...shown.map((p) => reviewWho(env, p)), ...(rest.length ? ["\u2022 " + (shown.length ? "and " + rest.length + " more: " : "") + esc2(rest.map((p) => String(p.name || "a customer").slice(0, 30)).join(", "))] : [])].join("\n");
+    const who = reviewWhoAll(env, people, links); links -= who.shown;
+    return (k ? "<b>Why:</b> " + RV_WHY[k] + "\n" : by.size > 1 ? "<b>No reason given:</b>\n" : "") + who.text;
   }).join("\n\n");
   return "\u2B50 <b>" + (one ? "A review request" : all.length + " review requests") + " couldn't be made</b>\n" + what + " Command tried for 2 days and has stopped.\n\n" + list + "\n\n" +
     (all.some((p) => p.tag) ? RV_LOOK + "them yourself." : (tags.length ? "No review request was sent." : "Nothing was sent.") + " If you'd like a review from " + (one ? "them" : "any of them") + ", ask them yourself.");
