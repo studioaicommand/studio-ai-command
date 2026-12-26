@@ -84,7 +84,7 @@ var COMMAND_TOOLS = [
   fn("team_control", "Run the whole AI team. overview: every department, every shift (on/off, time, days, last run), whether background AI is running, paused or held by the daily cap, lean mode, queued jobs and rulebook size. Changes (each needs Ty's yes via confirm_code): shift_on / shift_off (shift_id), shift_time (shift_id + hour 0-23 in the business's local time and/or days like ['Mon','Thu']), pause_background (hours, keeps inbox, client receptionists, billing and approvals running) / resume_background, lean_mode (on, off, auto), retire_rule (rule_id from list_rules), cancel_job (a queued job id). list_rules reads the rulebook every agent follows (optional search). To give a department work use ask_department or run_team_shift; to add a rule use remember_for_team.", { action: { type: "string", enum: ["overview", "shift_on", "shift_off", "shift_time", "pause_background", "resume_background", "lean_mode", "list_rules", "retire_rule", "cancel_job"] }, shift_id: { type: "string" }, hour: { type: "integer" }, days: { type: "array", items: { type: "string" } }, hours: { type: "integer" }, mode: { type: "string", enum: ["on", "off", "auto"] }, rule_id: { type: "string" }, search: { type: "string" }, job_id: { type: "string" }, confirm_code: { type: "string" } }, ["action"]),
   ...cmdStudioTools("growth_pack", "outreach_plan", "fix_demo_photos"),
   fn("command_status", "Everything Ty needs at a glance: $20k mission progress, approvals waiting (numbered), today's and tomorrow's calls, the latest briefing headline, what autopilot did in the last 24 hours, and which shifts ran. Call this first for 'what's going on', 'what do the heads need', or any status question."),
-  fn("list_approvals", "The approvals queue in detail: number, id, department, type, title, why, and the exact message or change that would go out.", { limit: { type: "integer" } }),
+  fn("list_approvals", "The approvals queue in detail: number, id, department, type, title, why, and the exact message or change that would go out. An item with switched_off won't go if it's approved, because its feature is switched off: say so when you mention it. With goes_instead, those are the words the customer gets in its place.", { limit: { type: "integer" } }),
   fn(
     "decide_approval",
     `Approve or reject one item in the approvals queue on Ty's say-so. For emails, SMS and invoices the first approve call returns a read-back and a confirm_code: read it to Ty, ask 'shall I send it?', and only after a clear yes call again with that confirm_code. Rejecting needs no code; pass Ty's reason so the team learns from it. Optional edits change the message before sending (e.g. {"body": "..."} or {"message": "..."}).`,
@@ -203,6 +203,8 @@ function cmdFixedEdits(a, edits) {
   const words = CMD_WORD_KEYS[a.type] || (CONFIRM_TYPES.has(a.type) ? null : a.type === "ghl_tags" && a.params?.kind !== "review_tag" ? ["add", "remove"] : []);
   return Object.keys(edits || {}).filter((k) => CMD_FIXED_KEYS.test(k) || (words && !words.includes(k)));
 }
+// v500 (NICE 119) what switchNotes (031) found about a waiting card, for the chat's lists
+function offSaid(a) { const w = insteadWords(a.goes_instead); return { ...(a.switched_off ? { switched_off: a.switched_off } : {}), ...(w ? { goes_instead: w } : {}) }; }
 // v322 (R30) a suggestion from Claude to approve a card that needs a spoken yes needs one too
 function needsSpokenYes(a) {
   // v480 (R45) a suggestion only carries its card's type, so one about a tag card says yes too (decide_approval reads the card itself)
@@ -310,7 +312,7 @@ async function commandSnapshot(env) {
       needed_per_day: mission.needed_per_remaining_day,
       open_pipeline: mission.open_pipeline
     } : "Stripe not connected",
-    approvals_waiting: pending.map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, needs_spoken_yes: needsSpokenYes(a) })),
+    approvals_waiting: (await switchNotes(env, pending).catch(() => pending)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, needs_spoken_yes: needsSpokenYes(a), ...offSaid(a) })),
     calls_next_48h: appts?.appointments?.map((x) => ({ calendar: x.calendar, title: x.title, start: x.start, status: x.status })) || "calendar unavailable",
     latest_briefing: b ? { title: b.title, at: b.created_at, headline: (b.body.match(/\*\*Headline:?\*\*:?\s*([^\n]+)/i)?.[1] || b.body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "").slice(0, 400) } : null,
     growth: { ...(cl357 ? {} : { top_prospects_to_contact: prospects }), latest_brand_radar: radar[0] || "not run yet: start the brand_radar shift" },
@@ -506,8 +508,9 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
   const member402 = !!opts.role && opts.role !== "owner", mine402 = (rows) => member402 && Array.isArray(rows) ? rows.filter((a) => !(typeof pfrOwnerOnly === "function" && pfrOwnerOnly(a))) : rows;
   if (name === "command_status" || name === "executive_team_status") { const s402 = await commandSnapshot(env); if (member402 && Array.isArray(s402.approvals_waiting)) s402.approvals_waiting = mine402(s402.approvals_waiting).map((a, i) => ({ ...a, n: i + 1 })); return { ok: true, ...s402 }; }
   if (name === "list_approvals") {
-    const rows = mine402(await select(env, "team_actions", pendingQuery));
-    return { ok: true, count: rows.length, items: rows.slice(0, Math.min(Number(args.limit) || 15, 40)).map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: needsSpokenYes(a) })) };
+    const all = mine402(await select(env, "team_actions", pendingQuery)), top = all.slice(0, Math.min(Number(args.limit) || 15, 40));
+    const rows = await switchNotes(env, top).catch(() => top); // v500 (NICE 119) the line Approvals shows on a switched-off card
+    return { ok: true, count: all.length, items: rows.map((a, i) => ({ n: i + 1, id: a.id, department: DEPARTMENTS[a.department]?.name || a.department, type: a.type, title: a.title, why: a.reason, would_do: preview(a), needs_spoken_yes: needsSpokenYes(a), ...offSaid(a) })) };
   }
   if (name === "clear_approvals") {
     const rows = mine402(await select(env, "team_actions", "status=eq.pending&order=created_at.asc&limit=200&select=id,department,type,title,created_at"));

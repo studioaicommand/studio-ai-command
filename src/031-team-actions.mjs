@@ -83,8 +83,9 @@ async function switchNotes(env, rows) {
   }));
 }
 // v496 (SHOULD 120) what the owner is told after approving a card that something else took the place of, with the words that went
+function insteadWords(w) { return w && w.message ? (w.subject ? "Subject: " + w.subject + "\n" : "") + w.message : ""; }
 function insteadSaid(a) {
-  const w = a.words, words = w && w.message ? (w.subject ? "Subject: " + w.subject + "\n" : "") + w.message : "";
+  const words = insteadWords(a.words);
   return a.note + (words ? "\n\nWhat went to them:\n" + words.slice(0, 1600) : "");
 }
 async function execute(env, type, p) {

@@ -311,7 +311,7 @@ async function handleUpdate(env, u, deps) {
   }
   if (u.callback_query) {
     const [kind, id, again] = String(u.callback_query.data || "").split(":");
-    let note = "", markup = null;
+    let note = "", markup = null, waits = null; // waits: the card, when it's still waiting after this tap
     // v449 (NICE 15e) the Telegram message that confirms a GoHighLevel change carries an Undo button. Tapping it asks
     // first (Yes, undo it / Keep it); yes puts back what Command changed, the same undo as Settings, skipping anything
     // changed since. Only the owner's linked chat gets here.
@@ -355,7 +355,7 @@ async function handleUpdate(env, u, deps) {
       } else if (kind === "pb") { // v482 (SHOULD 105) they've looked in Conversations and it isn't there: the card waits again, nothing is sent
         const a = await putBackAction(env, id);
         note = "\u21A9\uFE0F Back to waiting. Nothing has been sent again: tap Approve to send it.";
-        markup = { inline_keyboard: approvalButtons(id, a) };
+        markup = { inline_keyboard: approvalButtons(id, a) }; waits = a;
       } else if (kind === "rw" || kind === "rn") {
         const say = await tgAsk(env, chatId, id, kind);
         await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: say.slice(0, 190) }).catch(() => {});
@@ -365,12 +365,16 @@ async function handleUpdate(env, u, deps) {
       note = `\u26A0\uFE0F ${e.message}`.slice(0, 190);
       // v481 (R46) nothing was sent and the card is still waiting: the buttons come back, so "try again" can be done right here
       if (e.putBack) markup = { inline_keyboard: putBackButtons(e.putBack) }; // v482 GoHighLevel didn't take or confirm the send
-      if ((kind === "ap" || kind === "rj") && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w, e.unsaved) }; }
+      if ((kind === "ap" || kind === "rj") && e.waiting) { const [w] = await select(env, "team_actions", "id=eq." + encodeURIComponent(id) + "&select=id,type,params&limit=1").catch(() => []); markup = { inline_keyboard: approvalButtons(id, w, e.unsaved) }; waits = w; }
     }
     await tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: note.split("\n\nWhat went to them:")[0].slice(0, 190) }).catch(() => {
     });
     const m = u.callback_query.message;
-    if (m) await tg(env, "editMessageText", { chat_id: chatId, message_id: m.message_id, text: (m.text || "").slice(0, 3500) + "\n\n" + note, disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) }).catch(() => {
+    // v500 (NICE 119) decided: the "switched off" line goes. Still waiting: it's worked out again from the settings now, and left
+    // out when what the tap was told already says the same (never when it holds the words that would go instead).
+    const [w500] = m && waits ? await switchNotes(env, [waits]).catch(() => []) : [];
+    const off = w500 && (w500.goes_instead || !SWITCH_HELD.test(note)) ? tgOffNote(w500) : "";
+    if (m) await tg(env, "editMessageText", { chat_id: chatId, message_id: m.message_id, text: tgOffStrip(m.text).slice(0, Math.max(0, Math.min(3500, 4000 - note.length - off.length))) + "\n\n" + note + off, disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) }).catch(() => {
     });
     return;
   }
@@ -438,14 +442,26 @@ var chunk = (s, n) => {
   for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n));
   return out.length ? out : [""];
 };
+// v500 (NICE 119) a waiting card whose feature is switched off says so on Telegram too, right above its buttons: the same line as
+// in Approvals (switchNotes in 031), and on Auto-send the words that go in place of a switched-off 1 to 5 question. The words that
+// go each start with a bar, so they never read as part of the card's own message and the whole note can be taken off again
+// (tgOffStrip) once the card is decided.
+var TG_OFF_WORDS = 1600, TG_OFF_NOTE = /\n\n\u23F8\uFE0F? [^\n]* switched off[^\n]*(?:\nWhat they'll get instead:(?:\n\u2503[^\n]*)*)?/g;
+function tgOffNote(a) {
+  if (!a || !a.switched_off) return "";
+  const t = insteadWords(a.goes_instead), cut = t.length > TG_OFF_WORDS;
+  return "\n\n\u23F8\uFE0F " + a.switched_off + (t ? "\nWhat they'll get instead:\n" + ((cut ? t.slice(0, TG_OFF_WORDS) + "\u2026\n(the rest is in Approvals)" : t).split("\n").map((l) => ("\u2503 " + l).trim()).join("\n")) : "");
+}
+var tgOffStrip = (t) => String(t || "").replace(TG_OFF_NOTE, "");
 async function sendApprovals(env, chatId) {
-  const A = await select(env, "team_actions", "status=eq.pending&type=neq.owner_task&order=created_at.asc&limit=10").catch(() => []);
+  let A = await select(env, "team_actions", "status=eq.pending&type=neq.owner_task&order=created_at.asc&limit=10").catch(() => []);
   if (!A.length) {
     await tg(env, "sendMessage", { chat_id: chatId, text: "Nothing is waiting for your yes. \u2705" });
     return;
   }
+  A = await switchNotes(env, A).catch(() => A); // v500
   // v156 show the words that would be sent, so a yes on Telegram is never a blind yes (plain text, no formatting marks)
   const words156 = (p) => { const x = p || {}; const t = String(x.body || x.message || x.text || "").replace(/<[^>]+>/g, " ").replace(/[*_`]+/g, "").replace(/[ \t]+/g, " ").trim(); return t ? "\n\n" + (x.subject ? "Subject: " + String(x.subject).slice(0, 140) + "\n" : "") + t.slice(0, 900) + (t.length > 900 ? "…" : "") : ""; };
-  for (const a of A) await tg(env, "sendMessage", { chat_id: chatId, text: `${a.title}${a.reason ? "\n\n" + a.reason.slice(0, 400) : ""}${words156(a.params)}`.slice(0, 3900), reply_markup: { inline_keyboard: approvalButtons(a.id) }, disable_web_page_preview: true });
+  for (const a of A) { const off = tgOffNote(a); await tg(env, "sendMessage", { chat_id: chatId, text: `${a.title}${a.reason ? "\n\n" + a.reason.slice(0, 400) : ""}${words156(a.params)}`.slice(0, 3900 - off.length) + off, reply_markup: { inline_keyboard: approvalButtons(a.id) }, disable_web_page_preview: true }); }
 }
 
