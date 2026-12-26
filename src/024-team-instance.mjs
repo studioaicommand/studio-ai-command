@@ -41,6 +41,22 @@ function instShiftPrompt(shift, ic) {
   }
   return sp.replace(/www\.studioflowandsystems\.com|studioflowandsystems\.com/g, site || "the business's own website").replace(/ and our public Studio AI page/g, "").replace(/the \$20k\/month mission/g, "this month's target").replace(/Studio AI Command \(our own software\)/g, "our business").replace(/\bin Brisbane\b/g, place ? "in " + place : "in the business's own time zone").replace(/\bTy's\b/g, first + "'s").replace(/\bTy\b/g, first);
 }
+// v510 (SHOULD 140) what each head's weekly report covers on a client copy. DEPARTMENTS' own weekly text was written for Studio
+// (missed-call offer, outbound prospects, leak scans, Ty's edits), and a client's owner can now press Run weekly reports.
+function instWeekly(id, ic) {
+  const biz = (ic && ic.business_name) || "the business", first = (ic && (ic.owner_first || String(ic.owner_name || "").split(" ")[0])) || "the owner";
+  const who = (INDUSTRY_TEMPLATES[ic && ic.template] || INDUSTRY_TEMPLATES.other).customers || "customers";
+  const T = {
+    head_of_marketing: "MARKETING REPORT for " + biz + ": new enquiries and where they came from, how many became bookings (this week vs last week), where the most enquiries are lost, what worked and what didn't in content and reviews, and the plan for next week.",
+    head_of_sales: "SALES REPORT for " + biz + ": new enquiries, bookings made, kept and missed, sales won and lost with reasons, open quotes and deals by stage, the ones that have gone quiet and the plan for each, and the top follow-ups for next week.",
+    head_of_finance: "FINANCE REPORT for " + biz + ": money in this week vs last week (gross, refunds, net), month to date vs last month, repeat income if there is any, open and overdue invoices with the plan for each, a 30-day cash outlook, a suggested amount to set aside for tax (and GST if the business is registered), and finance actions.",
+    head_of_operations: "OPERATIONS REPORT for " + biz + ": bookings and jobs coming up next week, what is waiting on " + first + " (approvals, messages, conversations), what went wrong or ran late this week, the top job to automate with the hours it would save, and how much room there is for more " + who + ".",
+    head_of_client_success: "CUSTOMER CARE REPORT for " + biz + ": how " + who + " are going (happy, watch, at risk) with reasons, check-ins due next week, who might leave and why, review and referral opportunities, new " + who + " being welcomed, and the drafted messages for next week.",
+    head_of_content: "CONTENT REPORT for " + biz + ": what was planned and posted (if known), which topics and formats brought comments, messages and enquiries, lessons, and next week's content calendar (posts with topic, format, opening line, call to action and day). Save the calendar as a deliverable.",
+    head_of_systems: "SYSTEMS REPORT for " + biz + ": reliability (runs that failed or stopped early, errors), quality (" + first + "'s edits and rejections), flow (how long approvals waited, anything stuck), and your top 3 proposed changes with the risk and how to test each."
+  };
+  return "Write the WEEKLY " + (T[id] || "REPORT for " + biz + ": what your department did this week, wins, misses, and the plan for next week.");
+}
 globalThis.__SF_INST_CHARTER = (p) => instCharter(p, INDUSTRY_TEMPLATES[p.template] || INDUSTRY_TEMPLATES.other, +p.mission_target || 0);
 function instCharter(p, t, target) {
   const owner = p.owner_name || p.owner_first || "the owner", first = p.owner_first || String(owner).split(" ")[0];

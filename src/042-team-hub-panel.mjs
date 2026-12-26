@@ -797,7 +797,7 @@ var HUB_PANEL = `
     RUNNING = true;
     const prog = q("#stProg", body);
     prog.textContent = "Chief of Staff is gathering numbers and consulting the team (1\u20132 minutes)\u2026";
-    try { const r = await api("/run/briefing", { method: "POST", body: {}, long: true }); prog.textContent = "Briefing ready \u2713"; loadSummary(); await listReports(); expand(r.report.id); }
+    try { const r = await api("/run/briefing", { method: "POST", body: {}, long: true }); prog.textContent = r.stopped ? "The briefing stopped early. The report says why." : "Briefing ready \u2713"; loadSummary(); await listReports(); expand(r.report.id); }
     catch (e) { prog.textContent = e.message; }
     RUNNING = false;
   }

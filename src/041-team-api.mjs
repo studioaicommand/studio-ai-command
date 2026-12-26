@@ -656,8 +656,8 @@ async function route2(request, env, url, ctx) {
   // v508 (R48c) the briefing and the weekly reviews are written for the owner, so a team member can't read one, or run one to read
   if (member402 && m === "POST" && ["/run/briefing", "/run/report", "/run/ceo"].includes(p)) { const o = await instOwnerFirst(env); return json({ ok: false, error: `The morning briefing and weekly reviews are written for ${o}, so only ${o} can run them.` }, 403); }
   if (p === "/run/briefing" && m === "POST") {
-    const { report } = await dailyBriefing(env);
-    return json({ ok: true, report: { id: report.id, title: report.title } });
+    const { report, stopped } = await dailyBriefing(env);
+    return json({ ok: true, report: { id: report.id, title: report.title }, ...stopped ? { stopped: true } : {} }); // v510 the screen says it stopped early, not "ready"
   }
   if (p === "/run/report" && m === "POST") {
     if (!HEADS.includes(body.department)) return json({ ok: false, error: "Unknown department" }, 400);
@@ -710,9 +710,15 @@ ${r.content}`;
   while (out.length && out[0].role !== "user") out.shift();
   return out;
 }
+// v510 (SHOULD 140) the profile when this is a client's own Command (an empty one when it can't be read), nothing on Studio's
+async function reportClient(env) {
+  const ic = await instGet(env).catch(() => null);
+  return ic ? (ic.custom ? ic : null) : cmdIsClient(env) ? { custom: true } : null;
+}
 async function dailyBriefing(env) {
-  const briefClient185 = typeof instGet === "function" ? !!((await instGet(env).catch(() => null)) || {}).custom : false;
-  const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", weekday: "long", day: "numeric", month: "long" });
+  const briefClient185 = !!(await reportClient(env));
+  // v510 the date is the Command's own: a button can be pressed at any hour, when it may still be yesterday, or already tomorrow, in Brisbane
+  const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: await localTz(env), weekday: "long", day: "numeric", month: "long" });
   const { reply, run, stopped } = await runAgent(env, "chief_of_staff", {
     source: "morning_briefing",
     messages: [{
@@ -726,25 +732,25 @@ something in their area looks urgent. Queue any follow-up that clearly needs doi
   if (reply && !stopped) await voiceBriefing(env, reply).catch((e) => console.error("voice briefing:", e.message));
   return { report: row, run, stopped };
 }
-var weekEnding = () => (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", year: "numeric" });
+var weekEnding = async (env) => (/* @__PURE__ */ new Date()).toLocaleDateString("en-AU", { timeZone: await localTz(env), day: "numeric", month: "short", year: "numeric" });
 async function weeklyReportFor(env, id) {
-  const d = DEPARTMENTS[id];
-  const date = weekEnding();
-  const { reply, stopped } = await runAgent(env, id, { source: "weekly_reports", messages: [{ role: "user", content: `${d.weekly}
+  const d = DEPARTMENTS[id], ic = await reportClient(env);
+  const date = await weekEnding(env);
+  const { reply, stopped } = await runAgent(env, id, { source: "weekly_reports", messages: [{ role: "user", content: `${ic ? instWeekly(id, ic) : d.weekly}
 The week ending ${date}. Use your tools for the real numbers.` }], depth: 1 });
   const [row] = await insert(env, "team_reports", [{ department: id, kind: "weekly", title: `${d.name} \u2014 week ending ${date}`, body: reply }]);
-  if(stopped)throw Error(stopped);
+  if(stopped)throw Error(String(stopped).replace(/^Claude API error: /, "")); // v510 the owner reads this on the screen
   return row;
 }
 async function ceoReview(env) {
-  const date = weekEnding();
+  const date = await weekEnding(env);
   const { reply, stopped } = await runAgent(env, "chief_of_staff", {
     source: "weekly_reports",
     messages: [{ role: "user", content: `${DEPARTMENTS.chief_of_staff.weekly}
 The department heads have just saved their weekly reports \u2014 read them with get_recent_reports (kind weekly, include_body true) rather than re-consulting everyone.` }]
   });
   const [row] = await insert(env, "team_reports", [{ department: "chief_of_staff", kind: "weekly", title: `Weekly CEO review \u2014 week ending ${date}`, body: reply }]);
-  if(stopped)throw Error(stopped);
+  if(stopped)throw Error(String(stopped).replace(/^Claude API error: /, "")); // v510 the owner reads this on the screen
   return row;
 }
 async function weeklyReports(env) {

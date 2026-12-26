@@ -1158,7 +1158,7 @@ ${STUDIO_APP_GROWTH}  // Clinic hunt: start, then run batches of 3 from the brow
     if (REP.running) return;
     REP.running = true;
     prog("Chief of Staff is gathering numbers and consulting the team (1\u20132 minutes)\u2026");
-    try { const r = await team("/run/briefing", { method: "POST", body: {}, long: true }); prog("Briefing ready \u2713"); bust("summary"); go("reports/" + r.report.id); }
+    try { const r = await team("/run/briefing", { method: "POST", body: {}, long: true }); prog(r.stopped ? "The briefing stopped early. The report says why." : "Briefing ready \u2713"); bust("summary"); go("reports/" + r.report.id); }
     catch (e) { prog(e.message); }
     REP.running = false;
   }
