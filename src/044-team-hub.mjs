@@ -315,6 +315,7 @@ async function teamJobList(e, event) {
     // 1. Keep promises to clients and leads (fast, mostly no AI cost).
     ["AI job recovery", () => recoverCommandJobs(e)],
     ["Update announcer", () => releaseAnnounce(e)],
+    ["Stop sending to them", () => stopTagTick(e)], // v509 (SHOULD 134) before anything below sends
     ["Inbox sweep", k(() => inboxSweep(e))],
     ["Inbox follow-ups", k(() => inboxFollowups(e))],
     ["Approved messages", k(() => heldApprovedTick(e))],
@@ -845,10 +846,91 @@ async function emailStatsGet(env) {
   const v = r?.[0]?.value;
   return v && typeof v === "object" ? v : { days: {}, recent: [], seen: {} };
 }
+// v509 (SHOULD 134) "Stop sending to them" must never be lost: GoHighLevel's unsubscribed, complained and bounced events come
+// once, and so does a customer's own "stop". The tags that every sender in Command checks go on before anything else, whatever
+// the database says (they used to wait for the email numbers to be saved). Adding a tag twice does nothing, so a refused one is
+// tried again a second later. If GoHighLevel still doesn't take it, the contact is noted (stop_tag:<contact>:<tags>, no names
+// in it) and the hourly run puts the tags on before anything there sends (stopTagTick). If that can't be saved either, the
+// caller is told: { tagged } or { gone } or { noted }, or none of them.
+var ST_KEY = "stop_tag:", ST_MAX_RUN = 30, ST_DAYS = 14;
+var ST_ASKED = ["outreach-opted-out"], ST_BOUNCED = ["email-bounced", "hold-do-not-send"];
+async function stopTag(env, cid, tags) {
+  ghlQuick(env); // on a webhook the tag gets its first 14 seconds at most, so there's time left to note it
+  for (let n = 1; enabled(env); n++) { // no keys (they couldn't be read, v504): straight to the note
+    try { await addTags(env, cid, tags); return { tagged: true }; }
+    catch (e) {
+      const m = String((e && e.message) || e);
+      if (ghlGone(e)) return { gone: true };
+      console.error("stop tag not taken (try " + n + "):", m.slice(0, 150));
+      if (n >= 2 || / timed out /.test(m)) break;
+      await ghlWait(1000);
+    }
+  }
+  const at = new Date().toISOString(), key = ST_KEY + String(cid).slice(0, 80) + ":" + tags.join(",");
+  for (let n = 1; n <= 3; n++) {
+    try { await insertIgnore(env, "team_settings", [{ key, value: { cid: String(cid), tags, at }, updated_at: at }], "key"); return { noted: true }; }
+    catch (e) {
+      console.error("stop tag not noted (try " + n + "):", String((e && e.message) || e).slice(0, 150));
+      if (dbHung(env)) break; // it never answers: use the time left to tell the owner
+      if (n < 3) await dbWait(n === 1 ? 300 : 900);
+    }
+  }
+  return {};
+}
+const stopTagWho = (env, cid, name) => (typeof reviewWho === "function" ? reviewWho(env, { cid, name }) : "\u2022 " + esc2(String(name || "A contact").slice(0, 60)));
+const ST_DO = "In GoHighLevel, open their contact and switch on Do not disturb.";
+// Hourly, on every Command, ahead of every job that sends. Nothing noted: not due.
+async function stopTagTick(env) {
+  if (!enabled(env)) return CRON_NOT_DUE;
+  const rows = await select(env, "team_settings", "key=like." + ST_KEY + "*&select=key,value&order=updated_at.asc&limit=300");
+  if (!Array.isArray(rows)) throw new Error("the contacts to stop sending to couldn't be read");
+  const mine = rows.filter((r) => r && String(r.key).startsWith(ST_KEY) && r.value && r.value.cid && Array.isArray(r.value.tags) && r.value.tags.length);
+  if (!mine.length) return CRON_NOT_DUE;
+  const out = { ok: true, waiting: mine.length, tagged: 0 }, row = (r) => "key=eq." + encodeURIComponent(r.key), old = (r) => Date.now() - (Date.parse(r.value.at || "") || 0) >= ST_DAYS * 864e5, over = new Set();
+  let missed = 0, why = "";
+  for (const r of mine.slice(0, ST_MAX_RUN)) {
+    try { await addTags(env, r.value.cid, r.value.tags); out.tagged++; missed = 0; }
+    catch (e) {
+      if (!ghlGone(e)) {
+        why = String((e && e.message) || e).slice(0, 150);
+        if (old(r)) over.add(r);
+        else await update(env, "team_settings", row(r), { updated_at: new Date().toISOString() }).catch(() => {}); // to the back of the line
+        if (++missed >= 3) break; // GoHighLevel is still down: the rest wait for the next hour
+        continue;
+      }
+    }
+    r.done = true;
+    await remove(env, "team_settings", row(r)).catch((e) => console.error("stop tag's note not removed:", String((e && e.message) || e).slice(0, 150))); // done again next hour, which changes nothing
+  }
+  if (over.size) {
+    const refused = mine.filter((r) => !r.done && old(r)).slice(0, 40); // one note for everyone whose time is up
+    const people = [...new Set(refused.map((r) => r.value.cid))], one = people.length === 1;
+    const t = "\u{1F6AB} <b>" + (one ? "Someone shouldn't be sent" : people.length + " people shouldn't be sent") + " any more emails</b>\nThey unsubscribed, asked you to stop or their email bounced, but GoHighLevel hasn't taken Command's \"stop sending\" tag for " + ST_DAYS + " days, so Command has stopped trying.\n\n" + people.map((c) => stopTagWho(env, c)).join("\n") + "\n\n" + ST_DO;
+    const r = await notify(env, t, { alert: true }).catch(() => null);
+    if (r && r.sent) for (const x of refused) await remove(env, "team_settings", row(x)).catch(() => {});
+  }
+  if (why && !out.tagged) return { ...out, error: "GoHighLevel didn't take the stop-sending tag: " + why };
+  return out;
+}
 async function emailEventRecord(env, body, ev) {
   const cid = body.contact_id || body.contactId || body.contact?.id || body.customData?.contact_id || null;
+  const tags = !cid ? null : ev === "unsubscribed" || ev === "complained" ? ST_ASKED : ev === "bounced" ? ST_BOUNCED : null;
+  const stop = tags ? await stopTag(env, cid, tags) : {};
+  // Neither GoHighLevel nor the database took it, and the event won't come again: the owner is the only one left to tell
+  if (tags === ST_ASKED && !stop.tagged && !stop.gone && !stop.noted) {
+    const name = String(body.full_name || [body.first_name, body.last_name].filter(Boolean).join(" ") || body.email || "").slice(0, 60);
+    await notify(env, "\u{1F6AB} <b>Someone " + (ev === "complained" ? "marked your email as spam" : "unsubscribed from your emails") + "</b>\nGoHighLevel and Command's database aren't answering, so Command couldn't mark them as \"stop sending\", and it can't try again later.\n\n" + stopTagWho(env, cid, name) + "\n\n" + ST_DO, { urgent: true, alert: true }).catch(() => {});
+  }
+  const done = { email_event: ev, contact: cid, tagged: stop.tagged ? tags[0] : null, ...(stop.noted ? { tag_later: tags[0] } : {}), ...(tags && !stop.tagged && !stop.gone && !stop.noted ? { tag_lost: tags[0] } : {}) };
+  const n = await emailEventCount(env, body, ev, cid).catch((e) => ({ error: "this email event isn't in the email numbers: " + String((e && e.message) || e).slice(0, 150) }));
+  return { ...done, ...n };
+}
+async function emailEventCount(env, body, ev, cid) {
   const day = new Date(Date.now() + 10 * 36e5).toISOString().slice(0, 10);
-  const s = await emailStatsGet(env);
+  // v509 numbers that couldn't be read are never saved over: that wiped 60 days of them
+  const rows = await select(env, "team_settings", "key=eq.email_stats&select=value&limit=1");
+  if (!Array.isArray(rows)) throw new Error("the email numbers couldn't be read");
+  const was = rows[0] && rows[0].value, s = was && typeof was === "object" ? was : { days: {}, recent: [], seen: {} };
   s.days = s.days && typeof s.days === "object" ? s.days : {};
   s.recent = Array.isArray(s.recent) ? s.recent : [];
   s.seen = s.seen && typeof s.seen === "object" ? s.seen : {};
@@ -865,10 +947,7 @@ async function emailEventRecord(env, body, ev) {
   s.recent = [{ at: (/* @__PURE__ */ new Date()).toISOString(), event: ev, contact_id: cid, name, email: String(body.email || "").slice(0, 80), company: String(body.company_name || body.companyName || "").slice(0, 80), campaign: String(body.customData?.campaign || body.workflow?.name || "").slice(0, 80) }, ...s.recent].slice(0, 80);
   s.updated_at = (/* @__PURE__ */ new Date()).toISOString();
   await saveSetting(env, "email_stats", s);
-  let tagged = null;
-  if (cid && (ev === "unsubscribed" || ev === "complained")) { await addTags(env, cid, ["outreach-opted-out"]).catch(() => {}); tagged = "outreach-opted-out"; }
-  if (cid && ev === "bounced") { await addTags(env, cid, ["email-bounced", "hold-do-not-send"]).catch(() => {}); tagged = "email-bounced"; }
-  return { email_event: ev, contact: cid, unique, tagged };
+  return { unique };
 }
 async function emailStatsSummary(env, days = 7) {
   const s = await emailStatsGet(env);
@@ -1167,15 +1246,17 @@ function inboxIsOptOut(text) {
   return t.length <= 200 && INBOX_OPTOUT.test(t) && !/\?\s*$/.test(t.replace(/no,? thanks?\??/i, ""));
 }
 async function inboxOptOut(env, contactId, text, channel) {
-  await addTags(env, contactId, ["outreach-opted-out", "hold-do-not-send"]).catch((e) => console.error("opt-out tag:", e.message));
+  const stop = await stopTag(env, contactId, ["outreach-opted-out", "hold-do-not-send"]); // v509 not lost when GoHighLevel doesn't take it
   const prs = await select(env, "agent_prospects", "ghl_contact_id=eq." + encodeURIComponent(contactId) + "&select=id,business_name,status&limit=5").catch(() => []);
   for (const pr of prs) await update(env, "agent_prospects", "id=eq." + pr.id, { status: "do_not_contact", updated_at: new Date().toISOString() }).catch(() => {});
   const pend = await select(env, "team_actions", "status=eq.pending&type=in.(outreach_email,ghl_reply,outreach_followup)&select=id,params&limit=200").catch(() => []);
   for (const a of pend.filter((x) => x.params?.contact_id === contactId || x.params?.ghl_contact_id === contactId || (prs.length && prs.some((p) => p.id === x.params?.prospect_id)))) await update(env, "team_actions", "id=eq." + a.id, { status: "rejected", decided_at: new Date().toISOString(), result: { note: "They asked not to be contacted" } }).catch(() => {});
   const who = prs[0]?.business_name || "A contact";
   await audit(env, { actor: "system", action: "opt_out_recorded", target_type: "contact", target_id: contactId, summary: who + " opted out on " + channel + ": " + String(text).slice(0, 120) }).catch(() => {});
-  await notify(env, "\u{1F6AB} <b>" + esc2(who) + " asked not to be contacted</b> (" + esc2(channel) + "): \u201C" + esc2(String(text).slice(0, 160)) + "\u201D\nI've stopped all outreach to them and cancelled anything waiting. Nothing to do.").catch(() => {});
-  return { skipped: "opt-out", recorded: true, prospects: prs.length };
+  await notify(env, "\u{1F6AB} <b>" + esc2(who) + " asked not to be contacted</b> (" + esc2(channel) + "): \u201C" + esc2(String(text).slice(0, 160)) + "\u201D\n" + (stop.tagged || stop.gone ? "I've stopped all outreach to them and cancelled anything waiting. Nothing to do."
+    : stop.noted ? "I've cancelled anything waiting. GoHighLevel isn't taking the \"stop sending\" tag just now, so I'll keep trying every hour. To be sure in the meantime: " + ST_DO
+    : "GoHighLevel and Command's database aren't answering, so I couldn't mark them as \"stop sending\". " + ST_DO), stop.tagged || stop.gone || stop.noted ? {} : { urgent: true, alert: true }).catch(() => {});
+  return { skipped: "opt-out", recorded: !!(stop.tagged || stop.gone || stop.noted), ...(stop.noted ? { tag_later: true } : {}), prospects: prs.length };
 }
 // v471 (red team R43) one message, one reply. The webhook and the sweep (or two webhooks) can carry the same customer
 // message at the same moment, and both used to pass the "already answered?" check before either had saved its card.
@@ -1214,6 +1295,7 @@ async function inboxHandle(env, body, hold = {}) {
     if (!env.__keysUnread) return { skipped: 'ghl not connected' };
     const cid = body.contact_id || body.contactId || body.contact?.id || body.customData?.contact_id;
     if (cid && String(body.event || body.customData?.event || '').toLowerCase() === 'review') return { error: "couldn't read this business's keys", noted: await reviewLater(env, cid, { why: 'db' }, await getSettings(env).catch(() => ({}))) };
+    { const ev = emailEvName(body); if (ev) return emailEventRecord(env, body, ev); } // v509 an unsubscribe is noted too
     return { error: "couldn't read this business's keys" };
   }
   { const ev = emailEvName(body); if (ev) return emailEventRecord(env, body, ev); }
