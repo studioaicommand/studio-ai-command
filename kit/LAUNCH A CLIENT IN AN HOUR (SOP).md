@@ -47,6 +47,12 @@ Each client gets their own sealed copy: their own database, keys, web address an
     - [ ] **Invoices** (view): `invoices.readonly` (used on Growth and up; tick it anyway, so moving up needs no new key)
     - [ ] **Voice AI dashboard** (view): `voice-ai-dashboard.readonly` (used on Growth and up; tick it anyway, so moving up needs no new key)
   - [ ] Look at the GoHighLevel step again once it's connected: **This key is missing: ...** names anything not ticked (it shows on their card in Client Commands too). Edit the same key, tick it, save, then **Check again**. It can only test what the key can **view**, so make sure the edit ticks are on as well.
+  - [ ] **Instant replies:** the Customer Replied workflow in their GoHighLevel, posting to the address in the step. Text their business number once and it shows Done.
+  - [ ] **Unsubscribes, spam reports and bounces:** three small workflows in their GoHighLevel, so Command stops sending to those people. Each one: trigger **Email Events**, then the **Webhook** action (POST) to the address in the step, with one item under Custom Data, key `event`. Publish all three:
+    - [ ] Event **Unsubscribed**, value `email_unsubscribed`
+    - [ ] Event **Complained (spam)**, value `email_complained`
+    - [ ] Event **Bounced**, value `email_bounced`
+    - [ ] Add a made-up contact, run **Test Workflow** with it in each one, and check the step shows Done. Never test with a real customer: Command marks whoever you pick as someone to stop sending to. Delete the made-up contact.
   - [ ] Website: Command reads it to learn their services and FAQs.
   - [ ] Team: a sign-in link for each staff member (staff never see money).
 - [ ] **Ideal clients:** tap Suggest it for me, adjust it with them, then Find more. Read two hellos together.

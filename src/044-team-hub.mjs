@@ -841,6 +841,19 @@ function emailEvName(body) {
   const e = raw.replace(/^email[\s_-]*/, "");
   return EMAIL_EVENTS.find((x) => e.startsWith(x.slice(0, 5))) || null;
 }
+// v513 (SHOULD 147) the events that mean "stop sending to them", and when each last reached this Command with a contact on it
+// (without one nobody can be marked, so it doesn't count), for Get set up. Kept for good in email_stats.stops; numbers saved
+// before v513 only have the counts of the last 60 days.
+var STOP_EVENTS = [["unsubscribed", "unsubscribes"], ["complained", "spam reports"], ["bounced", "bounces"]];
+function stopEventsSeen(s) {
+  const kept = s && s.stops && typeof s.stops === "object" ? s.stops : {}, seen = Object.keys((s && s.seen) || {}), out = {};
+  for (const [ev] of STOP_EVENTS) {
+    const old = seen.filter((k) => k.slice(10, 12 + ev.length) === "|" + ev + "|" && k.slice(12 + ev.length) !== "?").sort().pop();
+    const at = kept[ev] || (old ? old.slice(0, 10) + "T00:00:00.000Z" : null);
+    if (at) out[ev] = at;
+  }
+  return out;
+}
 async function emailStatsGet(env) {
   const r = await select(env, "team_settings", "key=eq.email_stats&select=value&limit=1").catch(() => []);
   const v = r?.[0]?.value;
@@ -943,6 +956,7 @@ async function emailEventCount(env, body, ev, cid) {
   s.days = Object.fromEntries(keep.map((x) => [x, s.days[x]]));
   const keepSet = new Set(keep);
   s.seen = Object.fromEntries(Object.keys(s.seen).filter((x) => keepSet.has(x.slice(0, 10))).slice(-3000).map((x) => [x, 1]));
+  if (cid && STOP_EVENTS.some(([x]) => x === ev)) s.stops = { ...(s.stops && typeof s.stops === "object" ? s.stops : {}), [ev]: new Date().toISOString() };
   const name = String(body.full_name || [body.first_name, body.last_name].filter(Boolean).join(" ") || "").slice(0, 60);
   s.recent = [{ at: (/* @__PURE__ */ new Date()).toISOString(), event: ev, contact_id: cid, name, email: String(body.email || "").slice(0, 80), company: String(body.company_name || body.companyName || "").slice(0, 80), campaign: String(body.customData?.campaign || body.workflow?.name || "").slice(0, 80) }, ...s.recent].slice(0, 80);
   s.updated_at = (/* @__PURE__ */ new Date()).toISOString();
@@ -957,6 +971,21 @@ async function emailStatsSummary(env, days = 7) {
   for (const [day, v] of Object.entries(s.days || {})) if (want.has(day)) for (const e of EMAIL_EVENTS) sum[e] = (sum[e] || 0) + (v[e] || 0);
   const today = (s.days || {})[now.toISOString().slice(0, 10)] || {};
   return { connected: !!s.updated_at, last_event_at: s.updated_at || null, days, ...Object.fromEntries(EMAIL_EVENTS.map((e) => [e, sum[e] || 0])), today: Object.fromEntries(EMAIL_EVENTS.map((e) => [e, today[e] || 0])), recent: (s.recent || []).slice(0, 10), note: "From GHL email events for workflow/campaign emails: unique people per day. GHL does not send delivered events, so compare opens with the number emailed. Apple Mail can over-report opens." };
+}
+
+// v513 (SHOULD 147) Email events, finished calls and finished jobs come to the same address as customers' messages, so the
+// newest call of any kind said the Customer Replied workflow worked when it had never run. Only a message counts now, and the
+// newest message stays in the log of the last 15 however many others follow it.
+function inboxEvKind(body) {
+  if (emailEvName(body)) return "email";
+  const e = String(body.event || body.customData?.event || "").toLowerCase();
+  return /^(call|phone|voice)/.test(e) ? "call" : e === "review" ? "review" : null;
+}
+const inboxIsMsg = (x) => !!x && !x.event && !(x.result && (x.result.email_event || x.result.phone));
+const inboxHookLast = (rows) => ((Array.isArray(rows?.[0]?.value) ? rows[0].value : []).find(inboxIsMsg) || {}).at || null;
+function inboxLogKeep(list) {
+  const keep = list.slice(0, 15), msg = keep.some(inboxIsMsg) ? null : list.find(inboxIsMsg);
+  return msg ? [...keep.slice(0, 14), msg] : keep;
 }
 
 async function inboxRoute(request, rawEnv, ctx) {
@@ -985,8 +1014,8 @@ async function inboxRoute(request, rawEnv, ctx) {
       const rows = await select(env, 'team_settings', 'key=eq.inbox_log&select=value&limit=1').catch(() => []);
       const prev = Array.isArray(rows?.[0]?.value) ? rows[0].value : [];
       const m = body.message && typeof body.message === 'object' ? body.message : {};
-      const entry = { at: new Date().toISOString(), contact: String(body.full_name || body.first_name || body.contact_id || body.customData?.contact_id || '').slice(0, 60), result: r, sent_type: String(m.type ?? body.message_type ?? '').slice(0, 30), keys: Object.keys(body).slice(0, 25) };
-      await saveSetting(env, 'inbox_log', [entry, ...prev].slice(0, 15));
+      const kind = inboxEvKind(body), entry = { at: new Date().toISOString(), ...(kind ? { event: kind } : {}), contact: String(body.full_name || body.first_name || body.contact_id || body.customData?.contact_id || '').slice(0, 60), result: r, sent_type: String(m.type ?? body.message_type ?? '').slice(0, 30), keys: Object.keys(body).slice(0, 25) };
+      await saveSetting(env, 'inbox_log', inboxLogKeep([entry, ...prev]));
     } catch (e) { console.error('inbox log:', String(e.message).slice(0, 200)); }
     return r;
   });
@@ -1222,7 +1251,7 @@ async function inboxSweep(env, { force = false } = {}) {
   if (gaveUp.length) await notify(env, "\u26A0\uFE0F <b>Couldn't draft a reply to " + gaveUp.length + " message" + (gaveUp.length === 1 ? "" : "s") + "</b>\nI tried 3 times for: " + gaveUp.slice(0, 5).map((x) => esc2(String(x))).join(", ") + ". Please answer in GoHighLevel's Conversations.", { urgent: true }).catch(() => {});
   for (const [k, v] of Object.entries(st.seen)) if (v < Date.now() - 7 * 864e5) delete st.seen[k];
   const log = await select(env, "team_settings", "key=eq.inbox_log&select=value&limit=1").catch(() => []);
-  const hookLast = (Array.isArray(log?.[0]?.value) ? log[0].value : [])[0]?.at || null;
+  const hookLast = inboxHookLast(log);
   st.last_run = Date.now(); st.last = { at: new Date().toISOString(), checked, acted }; st.webhook_last = hookLast;
   await saveSetting(env, "inbox_sweep", st).catch(() => {});
   if (acted) await audit(env, { actor: "Inbox", action: "inbox_sweep", target_type: "inbox", target_id: "ghl", summary: "Safety-net sweep picked up " + acted + " message(s) the webhook missed" }).catch(() => {});
@@ -1232,10 +1261,10 @@ async function inboxSweep(env, { force = false } = {}) {
 async function inboxHealth(env) {
   const st = (await v101Get(env, "inbox_sweep").catch(() => null)) || {};
   const log = await select(env, "team_settings", "key=eq.inbox_log&select=value&limit=1").catch(() => []);
-  const hookLast = (Array.isArray(log?.[0]?.value) ? log[0].value : [])[0]?.at || null;
+  const hookLast = inboxHookLast(log);
   const age = hookLast ? Date.now() - Date.parse(hookLast) : null;
   return { ok: true, webhook_last: hookLast, webhook: !hookLast ? "never" : age < 3 * 864e5 ? "working" : "quiet", sweep_last: st.last || null,
-    note: !hookLast ? "GHL has never called Command's inbox webhook. Add the 'Customer replied' workflow in GHL (Settings > Connections shows the address). Until then the hourly sweep still catches every message." : "The webhook answers instantly; the hourly sweep catches anything it misses." };
+    note: !hookLast ? "GHL has never called Command's inbox webhook with a customer's message. Add the 'Customer replied' workflow in GHL (Settings > Connections shows the address). Until then the hourly sweep still catches every message." : "The webhook answers instantly; the hourly sweep catches anything it misses." };
 }
 
 // v127 Spam Act: an opt-out reply is recorded straight away (our cold emails invite "no thanks"), every
@@ -1508,6 +1537,8 @@ async function inboxVoiceSet(env, contactId, on, name) {
 // v339 (58b8b1) Notes about Studio's own machine (outreach, prices, senders, Ty) live in 043d-studio-release-notes, which a
 // client's build leaves out (there STUDIO_RELEASE_NOTES is []). Studio's own Command gets every note, its own after these.
 var RELEASE_NOTES = [
+  { v: 513, title: "Get set up connects unsubscribes, spam reports and bounces", rules: [
+    { rule: "Get set up has a step called Unsubscribes, spam reports and bounces: three small GoHighLevel workflows (trigger Email Events: Unsubscribed, Complained, Bounced) that post to this Command's own webhook address with custom data event = email_unsubscribed, email_complained or email_bounced. It shows Done only when all three have really arrived. Until then Command stops sending to people who write stop or are on Do not disturb, but may not hear about the others. If the owner asks how unsubscribes are handled or why someone was still emailed, point them to that step.", applies_to: ["all"] }] },
   { v: 356, title: "The yes counts only in the chat that showed the read-back", rules: [
     { rule: "A yes counts only in the conversation that showed the read-back (the app chat and Telegram are separate), and each yes uses up what was waiting. Command adds any read-back you got but didn't show to the end of your reply itself, with the question, so always read the read-back back in your own words too and never hide one behind \"Done.\"; anything not acted on in that yes needs a fresh read-back.", applies_to: ["command"] }] },
   { v: 345, title: "The yes covers exactly what was read back", rules: [

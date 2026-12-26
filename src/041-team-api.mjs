@@ -1024,6 +1024,17 @@ var SG_STEPS = [
   { id: "ghl", logos: ["ghl"], title: "Your CRM (GoHighLevel)", why: "So your AI can answer enquiries, follow up and book.", how: "In GoHighLevel: Settings › Private Integrations › Create, tick every permission below (GoHighLevel's own name is at the end of each line), then copy the token. Your Location ID is in Settings › Business Profile.", list: GHL_PERMS.map(ghlPermLine), key: "ghl" },
   // v235 (SHOULD 36a) the inbox webhook, email and Instagram are checked live from GoHighLevel, not just ticked
   { id: "inbox", logos: ["ghl"], title: "Instant replies (GoHighLevel webhook)", why: "Every new text, DM or email reaches your AI team the moment it arrives. Without it, an hourly check still catches them, just later.", how: "In GoHighLevel: Automation › Workflows › Create workflow › Start from scratch. Trigger: Customer Replied. Action: Webhook, method POST, paste the address below. Save and Publish, then text your business number once. This shows Done when that first message arrives.", hook: true, open: "https://app.gohighlevel.com/" },
+  // v513 (SHOULD 147) the workflows that hand GoHighLevel's unsubscribed, complained and bounced email events to the same
+  // address. No tick: each one shows only once it has really arrived with a contact on it (stopEventsSeen in 044)
+  { id: "stops", logos: ["ghl"], title: "Unsubscribes, spam reports and bounces", why: "When someone unsubscribes from your emails, marks one as spam or their address stops working, your AI team stops sending to them. GoHighLevel has to tell your Command about it.", how: "In GoHighLevel, make three small workflows, one for each:", list: [
+    "Automation › Workflows › Create workflow › Start from scratch. Trigger: Email Events, with the Event filter set to Unsubscribed.",
+    "Action: Webhook, method POST, paste the address below. Under Custom Data, add an item: key event, value email_unsubscribed.",
+    "Save and switch it to Publish. A test runs on a draft too, but a real unsubscribe doesn't.",
+    "Make a second one the same way: Event set to Complained (spam), value email_complained.",
+    "And a third: Event set to Bounced, value email_bounced.",
+    "Check them: add a made-up contact in Contacts, then in each workflow tap Test Workflow, pick that contact and run it. Never pick a real customer: Command marks whoever you pick as someone to stop sending to. Delete the made-up contact afterwards.",
+    "This shows Done when all three have reached your Command."
+  ], hook: true, open: "https://app.gohighlevel.com/" },
   { id: "email", title: "Your email inbox (Gmail or Outlook)", why: "So your AI team sees and drafts replies to your emails too, in the same inbox as your texts. It never sends without your OK.", how: "In GoHighLevel: Settings › My Profile › Email (2-way sync) › choose Gmail or Outlook › Connect, then accept the permissions. Your email stays in your own Google or Microsoft account. This shows Done by itself when the first email arrives, or tick it once it's linked.", manual: "It's linked", logos: ["gmail", "outlook"], open: "https://app.gohighlevel.com/" },
   { id: "instagram", title: "Instagram and Facebook messages", why: "So your AI team drafts replies to your DMs in the same inbox. It never sends without your OK.", how: "In GoHighLevel: Settings › Integrations › Facebook & Instagram › Connect, log in, then tick your Facebook page and Instagram account (Instagram must be a business account linked to that page). This shows Done by itself when the first DM arrives, or tick it once it's connected.", manual: "It's connected", logos: ["instagram", "facebook"], open: "https://app.gohighlevel.com/" },
   { id: "google", title: "Google Calendar and Google reviews", why: "Bookings land in your own calendar, and your AI team can ask happy customers for Google reviews.", how: "In GoHighLevel: Settings › My Profile › Calendar connections › Google (or Outlook) › Connect. Then Settings › Integrations › Google Business Profile › Connect, so reviews come in.", manual: "Both linked", logos: ["gcal", "gbp"], open: "https://app.gohighlevel.com/" },
@@ -1169,11 +1180,15 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
   const ch = livec.channels || {};
   const permsMissing = await sgPermsMissing(env, livec.perms);
   let hookLast = null; try { hookLast = (await inboxHealth(env)).webhook_last || null; } catch {}
+  // v513 (SHOULD 147) when each stop-sending email event last reached this Command
+  let stops = {}; try { stops = stopEventsSeen(await emailStatsGet(env)); } catch {}
+  const stopsIn = STOP_EVENTS.filter(([k]) => stops[k]), stopsOut = STOP_EVENTS.filter(([k]) => !stops[k]);
   // v236 the phone receptionist's latest real call in this Command's own records (trial calls are never saved)
   let phoneLast = null; try { phoneLast = (await select(env, "studio_command_records", "source=eq.call&external_key=like.voiceai*&select=occurred_at&order=occurred_at.desc&limit=1"))?.[0]?.occurred_at || null; } catch {}
   const day = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Sydney" }) : ""; };
   const detail = {
     inbox: hookLast ? "GoHighLevel last handed a message over on " + day(hookLast) + "." : null,
+    stops: stopsIn.length ? "GoHighLevel has told your Command about " + stopsIn.map(([k, name]) => name + (day(stops[k]) ? " (latest " + day(stops[k]) + ")" : "")).join(", ") + "." + (stopsOut.length ? " Still to come: " + stopsOut.map(([, name]) => name).join(", ") + "." : "") : null,
     email: ch.email ? "Emails are reaching your inbox" + (day(ch.email) ? " (latest " + day(ch.email) + ")" : "") + "." : null,
     instagram: ch.instagram ? "DMs are reaching your inbox" + (day(ch.instagram) ? " (latest " + day(ch.instagram) + ")" : "") + "." : null,
     phone: phoneLast ? "Your AI receptionist's calls are reaching your Command" + (day(phoneLast) ? " (latest " + day(phoneLast) + ")" : "") + "." : null,
@@ -1187,14 +1202,14 @@ async function setupGuideState(env, { live = true, origin = null } = {}) {
     telegram: !!livec.telegram && !!settings.telegram?.chat_id,
     ghl: !!livec.ghl, stripe: !!livec.stripe,
     phone: !!phoneLast || !!manual.phone, website: !!manual.website, goal, test: !!manual.test, email: !!ch.email || !!manual.email, google: !!manual.google,
-    inbox: !!hookLast, instagram: !!ch.instagram || !!manual.instagram
+    inbox: !!hookLast, stops: !stopsOut.length, instagram: !!ch.instagram || !!manual.instagram
   };
   let hook = null; if (origin) { try { hook = origin + "/api/v1/inbox/ghl/" + await inboxKey(env); } catch {} }
   // v271 (NICE 14) a step for a feature the client's plan doesn't include (the phone receptionist on Core) is shown
   // locked with the plan it needs, and doesn't count: a Core client can still finish Get set up. Unreadable plan: shown as normal.
   const SG_PLAN = { phone: "phone" }, lockedIds = new Set();
   for (const [id, f] of Object.entries(SG_PLAN)) { let on = true; try { on = await planHas(env, f); } catch {} if (!on) lockedIds.add(id); }
-  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => lockedIds.has(x.id) ? { id: x.id, title: x.title, why: x.why, logos: x.logos, done: false, locked: true, plan_needed: PLAN_FEATURES[SG_PLAN[x.id]], plan_label: PLAN_LABEL[PLAN_FEATURES[SG_PLAN[x.id]]], lock_text: planNeedMsg(SG_PLAN[x.id]) } : ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(x.id === "ghl" && permsMissing.length ? { missing: permsMissing } : {}), ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
+  const steps = SG_STEPS.map(({ hook: wantsHook, ...x }) => lockedIds.has(x.id) ? { id: x.id, title: x.title, why: x.why, logos: x.logos, done: false, locked: true, plan_needed: PLAN_FEATURES[SG_PLAN[x.id]], plan_label: PLAN_LABEL[PLAN_FEATURES[SG_PLAN[x.id]]], lock_text: planNeedMsg(SG_PLAN[x.id]) } : ({ ...x, done: !!check[x.id], checked: detail[x.id] && x.id !== "google" && check[x.id] ? "live" : manual[x.id] ? "ticked" : null, detail: detail[x.id] || null, ...(x.id === "ghl" && permsMissing.length ? { missing: permsMissing } : {}), ...(wantsHook && hook ? { hook } : {}), connected_by: x.key && st.keys_by?.[x.key] ? st.keys_by[x.key] : null }));
   const counted = steps.filter((x) => !x.locked), done = counted.filter((x) => x.done).length;
   return { ok: true, steps, done, total: counted.length, complete: done === counted.length, next: (counted.find((x) => !x.done) || {}).title || null, dismissed: !!st.dismissed, started_at: st.started_at || null, telegram_bot: settings.telegram?.bot || null, telegram_linked: !!settings.telegram?.chat_id };
 }

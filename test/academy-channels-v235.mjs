@@ -62,7 +62,7 @@ await B("/api/v1/team/instance", { business_name: "Other School", owner_name: "O
 INBOX[ACAD.loc] = [{ id: "c1", contactId: "k1", type: "TYPE_PHONE", lastMessageType: "TYPE_SMS", lastMessageDirection: "inbound", lastMessageDate: ago(2) }];
 let x = await A("/api/v1/team/setup-guide");
 const by = (j, id) => j.steps.find((s) => s.id === id);
-assert(x.j.ok && x.j.total === 15 && by(x.j, "ghl").done, "Get set up has 15 steps and GoHighLevel is connected");
+assert(x.j.ok && x.j.total === 16 && by(x.j, "ghl").done, "Get set up has 16 steps and GoHighLevel is connected");
 assert(!by(x.j, "inbox").done && !by(x.j, "email").done && !by(x.j, "instagram").done, "With only texts in GoHighLevel, the webhook, email and DM steps are not Done");
 const hookA = by(x.j, "inbox").hook || "";
 assert(hookA.startsWith(AO + "/api/v1/inbox/ghl/") && /Customer Replied/.test(by(x.j, "inbox").how), "The webhook step shows this Command's own address and how to add the Customer Replied workflow");
@@ -104,7 +104,7 @@ r = await w.fetch(new Request(OO + "/api/v1/inbox/ghl/" + hookA.split("/").pop()
 assert(r.status === 404, "Test Academy's webhook address doesn't work on Other School's Command");
 r = await w.fetch(new Request(AO + "/api/v1/fleet/status", { headers: { Authorization: "Bearer " + envA.FLEET_TOKEN } }), envA, ctx);
 const fleet = await r.json();
-assert(fleet.setup && fleet.setup.total === 15 && !JSON.stringify(fleet).includes(hookA.split("/").pop()), "Studio's console sees Test Academy's progress, never its webhook address");
+assert(fleet.setup && fleet.setup.total === 16 && !JSON.stringify(fleet).includes(hookA.split("/").pop()), "Studio's console sees Test Academy's progress, never its webhook address");
 
 // 6. GoHighLevel down: nothing shows Done that wasn't seen, and nothing breaks.
 DBS["sb-other.test"].team_settings = DBS["sb-other.test"].team_settings.filter((s) => s.key !== "setup_guide");

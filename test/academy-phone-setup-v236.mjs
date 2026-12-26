@@ -63,7 +63,7 @@ await setPlan(w, envA, AO, "growth"); await setPlan(w, envO, OO, "growth");
 // 1. Before any call: the phone step is a guided list with this Command's own webhook address, and isn't Done.
 let x = await A("/api/v1/team/setup-guide");
 const ph = by(x.j, "phone");
-assert(x.j.ok && x.j.total === 15 && ph && !ph.done, "Get set up still has 15 steps and the phone step isn't Done before any call");
+assert(x.j.ok && x.j.total === 16 && ph && !ph.done, "Get set up still has 16 steps and the phone step isn't Done before any call");
 assert(Array.isArray(ph.list) && ph.list.length >= 6 && ph.list.some((t) => /Voice AI/.test(t)) && ph.list.some((t) => /event = call/.test(t)) && /Phone script builder/.test(ph.how), "The phone step is a guided list of the GoHighLevel Voice AI steps, pointing to the Phone script builder");
 assert(ph.go === "calls" && ph.manual && (ph.hook || "").startsWith(AO + "/api/v1/inbox/ghl/") && ph.hook === by(x.j, "inbox").hook, "It opens Phone calls, keeps the manual tick, and shows this Command's own webhook address for the post-call workflow");
 assert(!JSON.stringify(ph).includes("We switch this on"), "The old 'we switch this on with you' text is gone");
@@ -116,5 +116,5 @@ x = await B("/api/v1/team/setup-guide/tick", { id: "phone" });
 assert(by(x.j, "phone").done && by(x.j, "phone").checked === "ticked", "The owner can still tick the phone step (shown as ticked, not checked live)");
 r = await w.fetch(new Request(AO + "/api/v1/fleet/status", { headers: { Authorization: "Bearer " + envA.FLEET_TOKEN } }), envA, ctx);
 const fleet = await r.json();
-assert(fleet.setup && fleet.setup.total === 15 && !JSON.stringify(fleet).includes(ph.hook.split("/").pop()), "Studio's console sees Test Academy's progress, never its webhook address");
+assert(fleet.setup && fleet.setup.total === 16 && !JSON.stringify(fleet).includes(ph.hook.split("/").pop()), "Studio's console sees Test Academy's progress, never its webhook address");
 console.log("\nacademy-phone-setup-v236 passed");

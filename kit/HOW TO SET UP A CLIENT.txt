@@ -39,9 +39,10 @@ Each new client:
      GoHighLevel) + location ID, Telegram bot token and Stripe read key.
      The last question is about optional extras (Enter for no). See "Optional extras" below.
   4. Send the owner the sign-in link it prints (privately). When they first sign in, "Get set up" opens:
-     15 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, instant
-     replies webhook, email, Instagram and Facebook DMs, Google, Stripe, phone, website chat, first goal,
-     try it). The webhook, email and DM steps tick themselves once the first message really arrives. They paste their own GoHighLevel, Stripe (read-only) and
+     16 steps, each checked live (brand, what they do, Face ID, team, Telegram, GoHighLevel, instant
+     replies webhook, unsubscribes and bounces webhook, email, Instagram and Facebook DMs, Google, Stripe, phone,
+     website chat, first goal, try it). The webhook, email and DM steps tick themselves once the first message really
+     arrives; the unsubscribes step once all three of its workflows have been tested. They paste their own GoHighLevel, Stripe (read-only) and
      Telegram keys there: each key is checked first, then stored sealed in their copy. You don't need
      their keys at setup any more. Book a 30-minute onboarding call to help with anything left.
      Their progress shows on their card in Clients > Client Commands, and you get a Telegram heads-up

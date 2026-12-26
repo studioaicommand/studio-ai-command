@@ -28,7 +28,7 @@ let x = await call("/api/v1/team/instance", { business_name: "Harbour Physio", o
 // v271 the phone step only counts on a plan with the phone receptionist (Core shows it locked): this client is on Growth
 await setPlan(w, env, O, "growth");
 x = await call("/api/v1/team/setup-guide");
-assert(x.j.ok && x.j.total === 15 && x.j.steps.find((s) => s.id === "brand").done && !x.j.steps.find((s) => s.id === "stripe").done, "The guide lists 15 steps (v235: + webhook, Instagram) and checks each one (brand done, Stripe not yet)");
+assert(x.j.ok && x.j.total === 16 && x.j.steps.find((s) => s.id === "brand").done && !x.j.steps.find((s) => s.id === "stripe").done, "The guide lists 16 steps (v235: + webhook, Instagram; v513: + unsubscribes) and checks each one (brand done, Stripe not yet)");
 assert(x.j.next === "What your business does", "It points to the next step");
 x = await call("/api/v1/team/setup-guide/key", { kind: "stripe", token: "sk_live_" + "z".repeat(30) });
 assert(x.s === 400 && /restricted key/.test(x.j.error), "A Stripe key that can move money is refused");
@@ -55,7 +55,7 @@ x = await call("/api/v1/team/setup-guide/tick", { id: "phone" });
 assert(x.j.steps.find((s) => s.id === "phone").done, "Phone step is ticked once it's working");
 const r = await w.fetch(new Request(O + "/api/v1/fleet/status", { headers: { Authorization: "Bearer " + FT } }), env, ctx);
 const st = await r.json();
-assert(st.setup && st.setup.total === 15 && st.setup.done >= 4 && Array.isArray(st.setup.stuck) && !JSON.stringify(st).includes(STRIPE_OK), "Studio's console sees progress (numbers and step names), never keys");
+assert(st.setup && st.setup.total === 16 && st.setup.done >= 4 && Array.isArray(st.setup.stuck) && !JSON.stringify(st).includes(STRIPE_OK), "Studio's console sees progress (numbers and step names), never keys");
 x = await call("/api/v1/team/setup-guide/dismiss", { dismissed: true });
 x = await call("/api/v1/team/setup-guide?fresh=0");
 assert(x.j.dismissed === true, "The owner can stop it opening at sign-in");
