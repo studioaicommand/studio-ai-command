@@ -44,6 +44,27 @@ function ghlRetryDelay(res, attempt) {
   if (ra > 0) return Math.min(ra * 1000, 2000);
   return 250 * attempt;
 }
+// v503 (SHOULD 129) Cloudflare ends a webhook's work about 30 seconds after its answer, so when GoHighLevel takes calls and
+// never answers, a job marked done can't give it 20 seconds a read, twice: the job was lost before it was noted to try later.
+// For a job marked done (ghlQuick, on the webhook's env.__quick from dbQuick in 045) a read may take 8 seconds, and once one
+// has gone unanswered the next ones get 2, with no second try, until one is answered (then 4, then 2). Putting the review tag
+// on gets what's left of the webhook's first 14 seconds, 2 at least: a tag that timed out is noted as one that may have been
+// taken, and the contact is read before it's tried again. A message to a customer keeps the full time, and so does everything
+// else in Command, a customer's own message coming in included: its conversation is needed whole, and the hourly sweep is
+// there for one that was cut off.
+var GHL_QUICK_MS = 8e3, GHL_QUICK_HUNG_MS = 2e3, GHL_QUICK_TAG_MS = 2e3, GHL_QUICK_TAG_END_MS = 14e3;
+function ghlQuick(env) { if (env.__quick) env.__quick.ghlMs = GHL_QUICK_MS; }
+function ghlLimit(env, read, tagging) {
+  const full = Math.max(1, Number(env.GHL_TIMEOUT_MS) || 2e4), Q = env.__quick;
+  if (!Q || !Q.ghlMs) return full;
+  if (read) return Math.min(full, Q.ghlHung ? GHL_QUICK_HUNG_MS : Q.ghlMs);
+  return tagging ? Math.min(full, Math.max(GHL_QUICK_TAG_MS, Q.at + GHL_QUICK_TAG_END_MS - Date.now())) : full;
+}
+function ghlHeard(env, timedOut, answered) {
+  const Q = env.__quick;
+  if (!Q || !Q.ghlMs) return;
+  if (timedOut) { if (!Q.ghlHung) Q.ghlMs = Math.max(GHL_QUICK_HUNG_MS, Q.ghlMs / 2); Q.ghlHung = true; } else if (answered) Q.ghlHung = false;
+}
 async function req(env, method, path, body, version = "2021-07-28") {
   body = tyStrip(body);
   if (path === "/conversations/messages" && body && typeof body === "object" && typeof instGet === "function") { const i128 = await instGet(env).catch(() => null);
@@ -53,7 +74,7 @@ async function req(env, method, path, body, version = "2021-07-28") {
   const where = path.split("?")[0];
   const read = method === "GET" || (method === "POST" && /^\/contacts\/search(\/|$)/.test(where));
   const key = String(env.GHL_LOCATION_ID || "") + "|" + String(env.GHL_TOKEN || "").slice(-6);
-  const limitMs = Math.max(1, Number(env.GHL_TIMEOUT_MS) || 2e4);
+  const tagging = method === "POST" && /^\/contacts\/[^/]+\/tags$/.test(where);
   const troubled = () => (GHL_TROUBLE[key] || 0) > Date.now();
   const headers = {
     Authorization: `Bearer ${env.GHL_TOKEN}`,
@@ -63,6 +84,7 @@ async function req(env, method, path, body, version = "2021-07-28") {
   };
   const payload = body ? JSON.stringify(body) : void 0;
   for (let attempt = 1; ; attempt++) {
+    const limitMs = ghlLimit(env, read, tagging), hung = !!(env.__quick && env.__quick.ghlHung);
     const ac = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ac ? setTimeout(() => ac.abort(), limitMs) : null;
     let res, err;
@@ -71,9 +93,10 @@ async function req(env, method, path, body, version = "2021-07-28") {
     } catch (x) {
       err = ac && ac.signal.aborted ? new Error(`GHL ${method} ${where} timed out after ${Math.round(limitMs / 1000)}s`) : x;
     } finally { if (timer) clearTimeout(timer); }
+    ghlHeard(env, !res && !!(ac && ac.signal.aborted), !!res);
     const busy = !!res && res.status === 429;
     const flaky = !!err || (!!res && res.status >= 500);
-    const again = !troubled() && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
+    const again = !troubled() && !(hung && err) && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
     if (again) { await ghlWait(ghlRetryDelay(res, attempt)); continue; }
     if (err) { if (read || attempt > 1) GHL_TROUBLE[key] = Date.now() + GHL_TROUBLE_MS; throw ghlSendTag(err, method, where, 0); }
     const data = await res.json().catch(() => ({}));

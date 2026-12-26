@@ -1195,7 +1195,7 @@ async function inboxHandle(env, body, hold = {}) {
   { const lt = await leakTestReply(env, contactId).catch(() => null); if (lt) return lt; }
   const settings = await getSettings(env).catch(() => ({}));
   const modes = inboxSettings(settings);
-  if (String(body.event || body.customData?.event || '').toLowerCase() === 'review') return inboxReview(env, contactId, settings);
+  if (String(body.event || body.customData?.event || '').toLowerCase() === 'review') { ghlQuick(env); return inboxReview(env, contactId, settings); } // v503 GoHighLevel is given less time too
 
   let hist = { conversationId: null, messages: [] };
   let histErr = null;
