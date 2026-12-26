@@ -49,10 +49,10 @@ async function call(env, method, path, body, prefer) {
   const table = path.split("?")[0];
   const read = method === "GET";
   const dbKey = String(env.SUPABASE_URL || "");
-  const limitMs = Math.max(1, Number(env.SUPABASE_TIMEOUT_MS) || 15e3);
   const troubled = () => (DB_TROUBLE[dbKey] || 0) > Date.now();
   const payload = body === void 0 ? void 0 : JSON.stringify(body);
   for (let attempt = 1; ; attempt++) {
+    const limitMs = dbLimit(env, !read), hung = dbHung(env); // v502 shorter once a webhook has met a database that never answers (045)
     const ac = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ac ? setTimeout(() => ac.abort(), limitMs) : null;
     let res, err;
@@ -61,9 +61,10 @@ async function call(env, method, path, body, prefer) {
     } catch (x) {
       err = ac && ac.signal.aborted ? new Error(`Supabase ${method} ${table} timed out after ${Math.round(limitMs / 1000)}s`) : x;
     } finally { if (timer) clearTimeout(timer); }
+    dbHeard(env, !!(ac && ac.signal.aborted), !!res);
     const busy = !!res && res.status === 429;
     const flaky = !!err || (!!res && res.status >= 500);
-    const again = !troubled() && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
+    const again = !troubled() && !(hung && err) && (busy ? attempt <= 2 : read && flaky && attempt <= 1);
     if (again) { await dbWait(dbRetryDelay(res, attempt)); continue; }
     if (err) { if (read || attempt > 1) DB_TROUBLE[dbKey] = Date.now() + DB_TROUBLE_MS; throw err; }
     if (!res.ok) {

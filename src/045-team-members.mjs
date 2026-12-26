@@ -436,7 +436,7 @@ async function memRoute(request, env, url) {
 async function secRest(env, method, path, bodyObj, prefer) {
   const s = secSb(env);
   if (!s.url || !s.key) return null;
-  const r = await fetch(s.url + "/rest/v1/" + path, secDbLimit(env, { method, headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) }, body: bodyObj ? JSON.stringify(bodyObj) : undefined })).catch(() => null);
+  const r = await secDbFetch(env, s.url + "/rest/v1/" + path, { method, headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) }, body: bodyObj ? JSON.stringify(bodyObj) : undefined });
   if (!r || !r.ok) return null;
   return r.status === 204 ? [] : r.json().catch(() => []);
 }
@@ -1015,12 +1015,35 @@ async function supportAdmin(env, request, who, body) {
 // v230 (SHOULD 5d): these direct Supabase fetches (security settings, the sealed security log, saved demo
 // pages) get the same time limit as the database library (SUPABASE_TIMEOUT_MS, default 15s), so a hung
 // database can't leave a sign-in or a page waiting forever. Callers already treat a failed read as "nothing saved".
-var secDbLimit = (env, init = {}) => init.signal ? init : { ...init, signal: AbortSignal.timeout(Math.max(1, Number(env && env.SUPABASE_TIMEOUT_MS) || 15e3)) };
+var secDbLimit = (env, init = {}) => init.signal ? init : { ...init, signal: AbortSignal.timeout(dbLimit(env, !!init.method && init.method !== "GET")) };
+// v502 (SHOULD 128) A GoHighLevel webhook has about 30 seconds of work before Cloudflare ends it, so a database that takes
+// calls and never answers can't be given 15 seconds a call there: a job marked done was lost before the owner could be told.
+// A webhook's env carries `__quick`: its first call may take 8 seconds (Supabase itself gives up on a query about then), and
+// once one has gone unanswered each next one gets a second, or two for a save, until one is answered. After that a call may
+// take 4 seconds, then 2, so a database that keeps coming and going can't use the time up either. Each webhook has its own;
+// nothing else in Command (the app, Telegram, the hourly run) carries one, and there the time limit is what it always was.
+var DB_QUICK_MS = 8e3, DB_QUICK_READ_MS = 1e3, DB_QUICK_SAVE_MS = 2e3;
+function dbQuick(env) { return { ...env, __quick: { at: Date.now(), ms: DB_QUICK_MS, hung: false } }; }
+function dbHung(env) { return !!(env && env.__quick && env.__quick.hung); }
+function dbLimit(env, save) {
+  const full = Math.max(1, Number(env && env.SUPABASE_TIMEOUT_MS) || 15e3), Q = env && env.__quick;
+  return Q ? Math.min(full, Q.hung ? (save ? DB_QUICK_SAVE_MS : DB_QUICK_READ_MS) : Q.ms) : full;
+}
+function dbHeard(env, timedOut, answered) {
+  const Q = env && env.__quick;
+  if (!Q) return;
+  if (timedOut) { if (!Q.hung) Q.ms = Math.max(2e3, Q.ms / 2); Q.hung = true; } else if (answered) Q.hung = false;
+}
+// A direct call to the database (not through the library in 001) with that time limit; null when it wasn't answered
+async function secDbFetch(env, url, init) {
+  try { const r = await fetch(url, secDbLimit(env, init)); dbHeard(env, false, true); return r; }
+  catch (e) { dbHeard(env, /^(TimeoutError|AbortError)$/.test(String(e && e.name)), false); return null; }
+}
 function secSb(env) { return { url: String(env.SUPABASE_URL || env.SUPABASS_URL || "").replace(/\/+$/, ""), key: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY }; }
 async function secGet(env, key) {
   const s = secSb(env);
   if (!s.url || !s.key) return null;
-  const r = await fetch(s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", secDbLimit(env, { headers: { apikey: s.key, Authorization: "Bearer " + s.key } })).catch(() => null);
+  const r = await secDbFetch(env, s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", { headers: { apikey: s.key, Authorization: "Bearer " + s.key } });
   if (!r || !r.ok) return null;
   const rows = await r.json().catch(() => []);
   return rows?.[0]?.value ?? null;
@@ -1029,7 +1052,7 @@ async function secGet(env, key) {
 async function secGetStrict(env, key) {
   const s = secSb(env);
   if (!s.url || !s.key) return { ok: true, value: null };
-  const r = await fetch(s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", secDbLimit(env, { headers: { apikey: s.key, Authorization: "Bearer " + s.key } })).catch(() => null);
+  const r = await secDbFetch(env, s.url + "/rest/v1/team_settings?key=eq." + key + "&select=key,value&limit=1", { headers: { apikey: s.key, Authorization: "Bearer " + s.key } });
   if (!r || !r.ok) return { ok: false, value: null };
   const rows = await r.json().catch(() => null);
   if (!Array.isArray(rows)) return { ok: false, value: null };
@@ -1041,7 +1064,8 @@ var SEC_GOOD = null;
 async function secPut(env, key, value) {
   const s = secSb(env);
   if (!s.url || !s.key) return;
-  const r = await fetch(s.url + "/rest/v1/team_settings?on_conflict=key", secDbLimit(env, { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) })).catch(() => null);
+  const u = s.url + "/rest/v1/team_settings?on_conflict=key", init = { method: "POST", headers: { apikey: s.key, Authorization: "Bearer " + s.key, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value }]) };
+  const r = env.__quick ? await secDbFetch(env, u, init) : await fetch(u, secDbLimit(env, init)).catch(() => null);
   SEC_CACHE = { at: 0, v: null };
   return Boolean(r && r.ok);
 }
@@ -1459,15 +1483,21 @@ function sfHarden(res, request) {
 var SF_CLIENT_KEY_NAMES = ["GHL_TOKEN", "GHL_LOCATION_ID", "STRIPE_READ_KEY", "TELEGRAM_BOT_TOKEN"];
 async function sfClientKeys(env) {
   if (!env.FLEET_TOKEN) return env; // only client copies (the setup kit always gives them a fleet link); Studio's own Command never reads a vault
-  const c = globalThis.__SF_CLIENT_KEYS;
+  const all = globalThis.__SF_CLIENT_KEYS || (globalThis.__SF_CLIENT_KEYS = {}), c = all[env.SUPABASE_URL]; // v502 by database, so never another copy's
   let keys = c && Date.now() - c.at < 6e4 ? c.v : null;
   if (!keys) {
     keys = {};
+    let read = true;
     try {
-      const raw = env.SUPABASE_URL ? await secGet(env, "client_keys") : null;
+      const rd = env.SUPABASE_URL ? await secGetStrict(env, "client_keys") : { ok: true, value: null }, raw = rd.value;
+      read = rd.ok;
       for (const k of SF_CLIENT_KEY_NAMES) if (raw && raw[k]) { const v = await unseal(env, raw[k]).catch(() => null); if (v) keys[k] = v; }
     } catch {}
-    globalThis.__SF_CLIENT_KEYS = { at: Date.now(), v: keys };
+    // v502 a database that didn't answer isn't "no keys": the last ones it gave are kept, because without them the business's
+    // GoHighLevel and Telegram were switched off for a minute (and the owner couldn't be told). None known: asked again soon.
+    if (!read && c && c.known) keys = c.v;
+    const known = read || !!(c && c.known);
+    all[env.SUPABASE_URL] = { at: known ? Date.now() : Date.now() - 5e4, v: keys, known };
   }
   return Object.keys(keys).length ? { ...env, ...keys } : env;
 }
@@ -1482,8 +1512,9 @@ export default {
     ctx = meterCtx(ctx);
     meterInstall(env);
     aigInstall(env);
+    if (request.method === "POST" && new URL(request.url).pathname.startsWith("/api/v1/inbox/ghl")) env = dbQuick(env); // v502 a webhook's work is timed
     env = await sfClientKeys(env);
-    globalThis.__sfMeterEnv = teamEnv(env);
+    globalThis.__sfMeterEnv = teamEnv(env.__quick ? { ...env, __quick: undefined } : env);
     globalThis.__SF_TRANSCRIBE = env.TRANSCRIBE_MODEL || "";
     if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
     if (await sfRateLimited(request).catch(() => false)) return sfHarden(new Response(JSON.stringify({ ok: false, error: "Too many requests. Please wait a few minutes and try again." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "600" } }), request);

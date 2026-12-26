@@ -896,7 +896,7 @@ async function inboxRoute(request, rawEnv, ctx) {
   }
   let body = {};
   try { body = await request.json(); } catch {}
-  env.__at = Date.now(); // v501 when this webhook's 30 seconds of work began (reviewUntold in 092)
+  env.__at = (env.__quick || {}).at || Date.now(); // v501 when this webhook's 30 seconds of work began (reviewUntold in 092); v502 counted from its arrival
   const job = inboxTake(env, body).catch((e) => ({ error: String(e.message).slice(0, 300) })).then(async (r) => {
     if (env.INBOX_DEBUG) console.log("inbox:", JSON.stringify(r));
     // Keep the last 15 outcomes so Ty (and Claude) can see what happened to each message.
