@@ -43,6 +43,15 @@ Command spots the moments below and writes the message for you, in your name. Yo
 
 **Value** shows what came of these: who booked again, which quotes were won and which invoices were paid.
 
+## When someone asks you to stop
+- If a customer replies "stop", "unsubscribe" or "no thanks", Command marks them in GoHighLevel, cancels any reply waiting for them and tells you on Telegram. From then on it sends them nothing, even if you tap **Approve** on a card made earlier: the card tells you why.
+- It also sends nothing to anyone on **Do not disturb** in GoHighLevel, and to people who unsubscribe from your emails, mark one as spam or whose email address stops working, once GoHighLevel has told Command about it.
+- **If GoHighLevel isn't answering,** Command tries again every hour, before it sends anything else.
+- **A 🚫 message on Telegram** is about one of these people. If it says **Nothing to do**, you're finished. Otherwise GoHighLevel hasn't taken the mark, and it needs one thing from you: open that person's contact in GoHighLevel and switch on **Do not disturb**. Until you do, don't approve anything for them, because it could still go. You'll get it when:
+  - someone **asked not to be contacted** and Command is still trying to mark them. It keeps trying, so this one is just to be sure. The message shows the words they wrote but not their name, so look for those words in **Conversations** in GoHighLevel.
+  - someone **unsubscribed from your emails** or **marked your email as spam** while GoHighLevel and Command's database were both down. Command can't try again later, so this one is yours to do.
+  - **someone shouldn't be sent any more emails**: Command has tried for 14 days and has stopped trying, so this one is yours to do too.
+
 ## Ideal clients
 - Command researches real people and organisations who fit your ideal client. For each one it shows how well they fit and why, the page it saw, and a short personal hello.
 - **Social messages** (LinkedIn, Instagram, Facebook): tap **Copy & open**, send it yourself, then tap **I sent it**.
@@ -69,9 +78,13 @@ Command spots the moments below and writes the message for you, in your name. Yo
 Command learns how you and your team write from messages you typed yourselves (never automations). Every draft follows that style. You can read and edit it in **Settings › Brand & features › How you write**.
 
 ## Your team
-- **Settings › Security** makes a sign-in link for each staff member.
-- **Staff** can use the AI and help customers. They never see money, prices or plan details.
-- **Managers** can approve messages. Only you can change settings or see money.
+- **Settings › Security › Invite someone** makes a private sign-in link for each person. Pick **Staff** or **Manager** first. **Owner** opens everything you can see, money and settings included.
+- **Staff** can use the AI and help customers. They can't approve messages, and they never see money, prices or plan details.
+- **Managers** can also approve messages to customers. They can't see or approve invoice reminders and other money cards: those wait for you. Only you can change settings or see money.
+- **Only you can open** your morning brief, the weekly and Monday reports, **Value**, any report that talks about who owes you or what came in, and your own chats with Command and its department heads, typed or spoken.
+- **The AI keeps to the same rules.** The **Head of Finance** answers only you. If anyone else asks another head, or Command itself, about takings or invoices, they don't get them.
+- **Each person has their own chats** with Command. Your team can't see each other's. You can see everyone's in **Records**.
+- An invoice reminder you send becomes part of your conversation with that customer in GoHighLevel, so anyone on your team who can open that conversation can read it.
 
 ## Connect Claude
 **Settings › Security › Connect Claude** gives you a private link so you can ask Claude about your Command. Only you (the owner) can see, make or turn off this link; staff and managers can't.
