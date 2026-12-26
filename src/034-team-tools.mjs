@@ -2015,13 +2015,13 @@ async function noShowWatch(env) {
 var BILL_STAGES = [0, 3, 7];
 var BILL_CALL_DAY = 10;
 function billMoney(inv) { const c = String(inv.currency || "aud").toUpperCase(); return (c === "AUD" ? "$" : c + " ") + ((Number(inv.amount_due) || 0) / 100).toFixed(2); }
-function billDraft(inv, stage, first) {
+function billDraft(inv, stage, first, owner) { // v515 (NICE 126) signed by the business's own owner
   const num = inv.number || inv.id, amt = billMoney(inv), what = String(inv.lines?.data?.[0]?.description || "plan").replace(/^\d+\s*[×x]\s*/, "").slice(0, 80);
   const hi = "Hi " + (first || "there") + ",";
   const bodies = [
-    [`Quick heads up on your payment`, `${hi}\n\nJust a quick heads up: the payment for your ${what} didn't go through (invoice ${num}, ${amt}). It's usually just an expired or replaced card.\n\nYou can update your card and pay securely with the button below. If anything has changed on your end, just reply and we'll sort it out.\n\nThanks so much,\nTy`],
-    [`Following up on invoice ${num}`, `${hi}\n\nJust following up on the ${amt} payment for invoice ${num}, which still hasn't gone through. The secure link below only takes a minute.\n\nIf there's a problem, reply here and we'll work it out together.\n\nThanks,\nTy`],
-    [`Your invoice ${num} is still open`, `${hi}\n\nI wanted to check in personally: invoice ${num} for ${amt} is still unpaid. Could you take care of it with the link below, or reply and let me know what's going on? Happy to help if something isn't right.\n\nThanks,\nTy`]
+    [`Quick heads up on your payment`, `${hi}\n\nJust a quick heads up: the payment for your ${what} didn't go through (invoice ${num}, ${amt}). It's usually just an expired or replaced card.\n\nYou can update your card and pay securely with the button below. If anything has changed on your end, just reply and we'll sort it out.\n\nThanks so much,\n${owner}`],
+    [`Following up on invoice ${num}`, `${hi}\n\nJust following up on the ${amt} payment for invoice ${num}, which still hasn't gone through. The secure link below only takes a minute.\n\nIf there's a problem, reply here and we'll work it out together.\n\nThanks,\n${owner}`],
+    [`Your invoice ${num} is still open`, `${hi}\n\nI wanted to check in personally: invoice ${num} for ${amt} is still unpaid. Could you take care of it with the link below, or reply and let me know what's going on? Happy to help if something isn't right.\n\nThanks,\n${owner}`]
   ];
   const [subject, message] = bodies[Math.min(stage, 2)];
   return { subject, message, cta: { k: "SECURE PAYMENT", head: "Invoice " + num, p: amt + " due. Pay securely through Stripe.", url: inv.hosted_invoice_url, btn: "Pay invoice" } };
@@ -2060,7 +2060,7 @@ async function billingDesk(env, { force = false } = {}) {
     const contactId = await upsertContact(env, { email, firstName: String(name || "").split(/\s+/)[0] || void 0, tags: ["billing-chase"], source: "Stripe billing" }).catch(() => null);
     if (!contactId) continue;
     const first = String(cust.name || inv.customer_name || "").split(/\s+/)[0] || "";
-    const m = billDraft(inv, stage, first);
+    const m = billDraft(inv, stage, first, await instOwnerFirst(env));
     const [row] = await insert(env, "team_actions", [{ department: "head_of_finance", type: "ghl_followup", title: ("Payment reminder " + (stage + 1) + " of 3 to " + name + " (" + r.amount + ")").slice(0, 200), reason: ("Invoice " + r.number + " for " + r.amount + (inv.attempt_count ? " failed to charge" : " is overdue") + ". Reminder " + (stage + 1) + " of 3 (day 0, 3 and 7). It won't send if they've paid by the time you approve.").slice(0, 500), params: { kind: "billing_chase", invoice_id: inv.id, contact_id: contactId, contact_name: name, channel: "email", send_type: "Email", subject: m.subject, message: m.message, cta: m.cta }, status: "pending" }]).catch(() => []);
     if (row) { r.sent.push(stage); out.drafted.push(name); }
   }
@@ -3236,10 +3236,11 @@ async function runTool(name, input, ctx) {
       const r = await route(env, row, { settings: ctx.settings, source: ctx.run?.source }).catch((e) => ({ error: e.message }));
       if (r.done_by_command) {
         ctx.run.actions.push({ id: row.id, type, title: row.title, department: dept.id, auto: true });
-        return { done_by_studio_ai_command: true, done_on_autopilot: true, action_id: row.id, why: r.why, note: "Studio AI Command approved this on Ty's behalf (within the charter). It's in the audit trail." };
+        return { done_by_studio_ai_command: true, done_on_autopilot: true, action_id: row.id, why: r.why, note: "Studio AI Command approved this on " + await instOwnerFirst(env) + "'s behalf (within the charter). It's in the audit trail." };
       }
       ctx.run.actions.push({ id: row.id, type, title: row.title, department: dept.id });
-      return { queued_for_approval: true, action_id: row.id, note: r.route === "task" ? "Filed as one of Ty's tasks (he sees them in his daily list)." : `Waiting for Ty's yes${r.why ? ` (${r.why})` : ""}; he gets it on Telegram.` };
+      const own515 = await instOwnerFirst(env); // v515 (NICE 126)
+      return { queued_for_approval: true, action_id: row.id, note: r.route === "task" ? `Filed as one of ${own515}'s tasks (it's in their daily list).` : `Waiting for ${own515}'s yes${r.why ? ` (${r.why})` : ""}; they get it on Telegram.` };
     }
     if (isAuto(ctx.settings, type) && !(type === "ghl_tags" && tagOptOuts(params.remove).length)) {
       try {

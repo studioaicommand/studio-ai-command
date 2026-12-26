@@ -383,7 +383,7 @@ async function runAgent(env, deptId, { messages, depth = 0, threadId = null, run
             run.errors.push({ step, where: c.name, error: String(e.message).slice(0, 300) });
           }
           run.log.push({ step, tool: c.name, ok: !isError && !(out && out.error), ms: Date.now() - t0, input: JSON.stringify(c.input || {}).slice(0, 240) });
-          let text = typeof out === "string" ? out : JSON.stringify(out);
+          let text = await instMarked(env, typeof out === "string" ? out : JSON.stringify(out)); // v515 (NICE 126)
           if (text.length > MAX_TOOL_RESULT) text = text.slice(0, MAX_TOOL_RESULT) + "\n\u2026[truncated]";
           return { type: "tool_result", tool_use_id: c.id, content: text, is_error: isError || void 0 };
         })

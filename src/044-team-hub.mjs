@@ -591,21 +591,22 @@ async function taskDoer(env, { force = false, limit = 4 } = {}) {
   const cutoff = new Date(Date.now() - 2 * 36e5).toISOString();
   const rows = await select(env, "team_actions", "type=eq.owner_task&status=eq.pending&created_at=lte." + encodeURIComponent(cutoff) + "&select=id,title,department,params,created_at&order=created_at.asc&limit=40").catch(() => []);
   const todo = rows.filter((r) => !(r.params && r.params.ai_tried)).slice(0, limit);
+  const own515 = await instOwnerFirst(env); // v515 (NICE 126)
   const out = { done: 0, needs_ty: 0, failed: 0, items: [] };
   for (const a of todo) {
     const p = a.params || {};
     const dept = DEPARTMENTS[a.department] && a.department !== "chief_of_staff" ? a.department : "head_of_sales";
     let reply = "", stopped = null;
     try {
-      ({ reply, stopped } = await runAgent(env, dept, { source: "task_doer", maxSteps: 10, messages: [{ role: "user", content: `[Task doer] This to-do was left on Ty's list on ${String(a.created_at).slice(0, 10)}:
+      ({ reply, stopped } = await runAgent(env, dept, { source: "task_doer", maxSteps: 10, messages: [{ role: "user", content: `[Task doer] This to-do was left on ${own515}'s list on ${String(a.created_at).slice(0, 10)}:
 TITLE: ${a.title}
 DETAILS: ${String(p.details || p.reason || "").slice(0, 2500)}
 
-Ty is overwhelmed. Do this yourself now with your tools (GHL contact search and history, tags, notes, prospects, websites, web search). Queue anything client-facing for approval as usual. Only hand it back if it truly needs Ty in person: a phone call he must make, a decision only he can make, a login or password, or money.
+${own515} is overwhelmed. Do this yourself now with your tools (GHL contact search and history, tags, notes, prospects, websites, web search). Queue anything client-facing for approval as usual. Only hand it back if it truly needs ${own515} in person: a phone call only they can make, a decision only they can make, a login or password, or money.
 End with exactly one final line, either
 RESULT: DONE - what you did or found, in one sentence
 or
-RESULT: NEEDS_TY - the one thing Ty must do, in one short sentence (for a call: business, phone and why now).` }] }));
+RESULT: NEEDS_TY - the one thing ${own515} must do, in one short sentence (for a call: business, phone and why now).` }] }));
     } catch (e) { stopped = String(e.message || e); }
     const m = /RESULT:\s*(DONE|NEEDS_TY)\s*[-:\u2013\u2014]?\s*(.+)/i.exec(reply || "");
     const params = { ...p, ai_tried: new Date().toISOString(), ai_reply: String(reply || "").slice(-1500) };
@@ -620,7 +621,7 @@ RESULT: NEEDS_TY - the one thing Ty must do, in one short sentence (for a call: 
       out.failed++; out.items.push({ id: a.id, error: stopped || "no clear result" });
     }
   }
-  if (out.done) await audit(env, { actor: "Task doer", action: "tasks_done", target_type: "owner_task", target_id: "batch", summary: ("Did " + out.done + " of Ty's to-dos: " + out.items.filter((x) => x.done).map((x) => x.done).join(" | ")).slice(0, 500) }).catch(() => {});
+  if (out.done) await audit(env, { actor: "Task doer", action: "tasks_done", target_type: "owner_task", target_id: "batch", summary: ("Did " + out.done + " of " + own515 + "'s to-dos: " + out.items.filter((x) => x.done).map((x) => x.done).join(" | ")).slice(0, 500) }).catch(() => {});
   if (out.done || out.needs_ty) {
     const e7 = (x) => String(x).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     const lines = ["\u2705 <b>Done for you</b>" + (out.done ? "" : ": nothing this round")];
@@ -1136,7 +1137,7 @@ async function mailRulesTool(env, a) {
       }
     }
     const list = [...found.values()];
-    if (a.dry_run !== false) return { ok: true, dry_run: true, would_delete: list.length, emails: list.slice(0, 30), note: "Nothing deleted yet. Show Ty the list; if he says yes, call again with dry_run false." };
+    if (a.dry_run !== false) return { ok: true, dry_run: true, would_delete: list.length, emails: list.slice(0, 30), note: "Nothing deleted yet. Show " + await instOwnerFirst(env) + " the list; if they say yes, call again with dry_run false." };
     let n = 0;
     for (const x of list) { try { await req(env, "DELETE", "/conversations/" + x.conversation_id, null, "2021-04-15"); await req(env, "POST", "/contacts/" + x.contact_id + "/tags", { tags: ["blocked-sender"] }, "2021-07-28").catch(() => {}); await mailLog(env, { ...x, why: "sweep: " + x.rule }); n++; } catch (e) { return { ok: false, deleted: n, error: "GHL refused: " + String(e.message).slice(0, 200) + " (check the conversations.write scope)" }; } }
     return { ok: true, deleted: n };
@@ -1638,7 +1639,8 @@ async function releaseAnnounce(env, { force = false } = {}) {
     shiftNote,
     memRetired.length ? "Cleared " + memRetired.length + " old memor" + (memRetired.length === 1 ? "y" : "ies") + " that said otherwise." : "",
     "\nEvery agent reads this before it works. Reply here to change anything."].filter(Boolean).join("\n");
-  await notify(env, msg).catch(() => {});
+  const i515 = await instGet(env).catch(() => null); // v515 (NICE 126) every word here is Command's own, so a Ty in it is the owner
+  await notify(env, i515 && i515.custom ? instRewrite(msg, i515) : msg).catch(() => {});
   return { ok: true, taught, retired, memory_cleared: memRetired.length };
 }
 function inboxTyStarted(channel, msgs, contact) {

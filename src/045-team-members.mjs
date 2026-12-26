@@ -606,7 +606,11 @@ async function instPublic(env) {
 // v128 for messages going OUT to customers: swap Studio's names and Ty's sign-offs, but never touch a customer who happens to be called Ty
 function instRewriteOut(t, i) {
   return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g, i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(STUDIO_OWNER_RE, () => i.owner_name || i.owner_first)
-    .replace(/\b(I'm|I am|from|it's|It's|Cheers,?|Thanks,?|Regards,?|— |<br>|\n)(\s*)Ty\b(?!['’]s)/g, (m, a, sp) => a + sp + i.owner_first);
+    // v515 (NICE 126) a sign-off is "I'm Ty", a Ty alone on its own line, or "Cheers, Ty" ending a line of a message that doesn't
+    // greet a Ty; "Thanks Ty!" is written to a customer called Ty and stays
+    .replace(/\b(I'm|I am|it's|It's)(\s+)Ty\b(?!['’]s| [A-Z][a-z])/g, (m, a, sp) => a + sp + i.owner_first)
+    .replace(/(\n|<br\s*\/?>|<p>|— )(\s*)Ty(?=\s*(?:$|\n|<))/g, (m, a, sp) => a + sp + i.owner_first)
+    .replace(/\b(Cheers|Thanks|Regards),([ \t]*)Ty(?=\s*(?:$|\n|<))/g, (m, a, sp, at, all) => /\b(?:Hi|Hey|Hello|Dear|G'day|Morning|Afternoon|Evening)[ ,]+Ty\b/i.test(all) ? m : a + "," + sp + i.owner_first);
 }
 // v257 a client's place for "(Brisbane)" in Studio-written prompts: the location the owner gave, else the city of
 // the client's own time zone (Australia/Sydney -> Sydney). Studio's own Command is never rewritten.
@@ -615,7 +619,9 @@ function instPlace(i) {
   if (loc) return loc.slice(0, 60);
   return String(i?.timezone || "Australia/Sydney").split("/").pop().replace(/_/g, " ");
 }
-function instRewrite(t, i) {
+// v515 (NICE 126) keepTy: leave a lone "Ty" as it is, for what the owner reads on Telegram (cards, alerts, chat answers). A Ty in
+// there is one of the business's customers; the owner is named where the message is written (instOwnerFirst), never swapped here.
+function instRewrite(t, i, keepTy) {
   const place = instPlace(i);
   // v373 (R31b) Studio's own site, its public Studio AI page and its free 30-min call (in playbooks and tool descriptions
   // written for Studio) become the client's own website and its own booking on a client copy
@@ -628,8 +634,20 @@ function instRewrite(t, i) {
     .replace(/\bthe head of his AI executive team\b/g, "the head of the AI executive team")
     // v357 (58b8b12) a client build's own identity line (CMD_TEXT_SHARED) names the business and its place
     .replace(/\bthe head of the AI executive team at this business\b/g, () => "the head of the AI executive team at " + i.business_name + (place ? " (" + place + ")" : "")).replace(/\bhis AI assistant\b/g, "the AI assistant");
-  return String(t).replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(STUDIO_OWNER_RE, () => i.owner_name || i.owner_first).replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
+  t = t.replace(/Studio Flow (&|&amp;|and) Systems/g,i.business_name).replace(/Studio AI Command/g, i.product_name).replace(/Studio AI/g, i.product_name).replace(STUDIO_OWNER_RE, () => i.owner_name || i.owner_first);
+  return keepTy ? t : t.replace(/\bTy's\b/g, i.owner_first + "'s").replace(/\bTy\b/g, i.owner_first);
 }
+// v515 (NICE 126) what the AI reads from Command's own records mixes who did it ("actor":"Ty (Telegram)", "Ty edited a reply") with
+// customers' names and words. Only the first kind becomes the owner's name; a customer called Ty stays Ty. Studio is unchanged.
+function instMarks(t, i) {
+  if (!i || !i.custom) return t;
+  const own = () => i.owner_first;
+  return String(t).replace(/(?<=\\?"(?:actor|by|approved_by|decided_by)\\?":\s?\\?")Ty(?=\\?"| \()/g, own)
+    .replace(/\bTy(?= \((?:Telegram|via|Studio key)\b)/g, own)
+    .replace(/\bTy(?= (?:edited|rejected) (?:an? [a-z ]+ from |\\?"))/g, own).replace(/\bTy(?= asked for a change:)/g, own)
+    .replace(/(?<=\b(?:Cancelled|Stopped|paused|Added|in bulk) by )Ty\b(?! [A-Z][a-z])/g, own);
+}
+async function instMarked(env, t) { return t === undefined ? t : instMarks(t, await instGet(env).catch(() => null)); }
 function instBanner(i) {
   return `THIS COMMAND BELONGS TO ${i.business_name}${i.industry ? " (" + i.industry + ")" : ""}${i.location ? ", " + i.location : ""}. Owner: ${i.owner_name || i.owner_first}. You are ${i.product_name}, working only for ${i.business_name}${i.website ? " (" + i.website + ")" : ""}. Older instructions may describe an AI agency's own sales work (selling AI receptionists, websites, audits or demos to clinics): that is NOT this business. Never offer or mention those services; apply the same skills to ${i.business_name}'s own customers, enquiries, bookings, reviews and growth. This AI system is included in ${i.business_name}'s plan: never state, estimate or report what the AI, tokens or this software cost to run, and never count AI spend as one of their business costs. If asked, say AI usage is included in their plan.${i.booking_link ? " Their booking link: " + i.booking_link + "." : ""}\n\n`;
 }

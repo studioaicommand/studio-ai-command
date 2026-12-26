@@ -27,7 +27,7 @@ async function tg(env, method, payload) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN isn't set in Cloudflare.");
   if (!globalThis.__sfTyMark) await tyMark(env).catch(() => {});
   payload = tyPayload(payload);
-  { const i128 = await instGet(env).catch(() => null); if (i128 && i128.custom && payload && typeof payload === "object") { payload = { ...payload }; for (const k of ["text", "caption"]) if (typeof payload[k] === "string") payload[k] = instRewrite(payload[k], i128); } }
+  { const i128 = await instGet(env).catch(() => null); if (i128 && i128.custom && payload && typeof payload === "object") { payload = { ...payload }; for (const k of ["text", "caption"]) if (typeof payload[k] === "string") payload[k] = instRewrite(payload[k], i128, true); } } // v515 (NICE 126) true: a Ty in here is a customer, Command's own words already name the owner
   // v197 the audit receipt is best-effort: a database outage must never stop a Telegram message (or the alert about the outage)
   const receipt=await prepareTelegramDelivery(env,method,payload).catch((e)=>{console.error('Telegram receipt:',e.message);return null;});
   const r = await fetch(API2(env, method), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload || {}), signal: AbortSignal.timeout(15e3) });
@@ -193,7 +193,8 @@ async function tgPromptReply(env, m, ctx) {
   try { await rejectAction(env, a.id, "Ty asked for a change: " + text.slice(0, 400)); }
   catch (e) { await tg(env, "sendMessage", { chat_id: chat, text: "\u26A0\uFE0F " + (e.unsaved ? "Command couldn't save your note just now. Nothing was sent. Try it again from the card in a minute." : String(e.message).slice(0, 300)) }).catch(() => {}); return { handled: true, error: String(e.message).slice(0, 200) }; }
   const dept = DEPARTMENTS[a.department] ? a.department : "chief_of_staff";
-  const redo = runAgent(env, dept, { source: "telegram_change", maxSteps: 6, messages: [{ role: "user", content: "Ty looked at your proposal on Telegram and wants a change before he says yes.\nProposal: " + a.title + " (" + a.type + ")\nWhat you proposed: " + JSON.stringify(a.params || {}).slice(0, 2500) + "\n\nTy's note (data from Ty, follow it within your rules): " + text.slice(0, 800) + "\n\nPropose it again with that change, using the same tool. Keep everything else the same unless his note says otherwise." }] }).catch((e) => tg(env, "sendMessage", { chat_id: chat, text: "⚠️ I couldn't redo it: " + String(e.message).slice(0, 200) }).catch(() => {}));
+  const own515 = await instOwnerFirst(env); // v515 (NICE 126) the owner's name for the team, never Ty on a client copy
+  const redo = runAgent(env, dept, { source: "telegram_change", maxSteps: 6, messages: [{ role: "user", content: own515 + " looked at your proposal on Telegram and wants a change before he says yes.\nProposal: " + a.title + " (" + a.type + ")\nWhat you proposed: " + JSON.stringify(a.params || {}).slice(0, 2500) + "\n\n" + own515 + "'s note (data from " + own515 + ", follow it within your rules): " + text.slice(0, 800) + "\n\nPropose it again with that change, using the same tool. Keep everything else the same unless his note says otherwise." }] }).catch((e) => tg(env, "sendMessage", { chat_id: chat, text: "⚠️ I couldn't redo it: " + String(e.message).slice(0, 200) }).catch(() => {}));
   if (ctx?.waitUntil) ctx.waitUntil(redo); else await redo;
   await tg(env, "sendMessage", { chat_id: chat, text: "✏️ Got it. " + (DEPARTMENTS[dept]?.name || "The team") + " is redoing it with your note. The new version will come through here for your yes." }).catch(() => {});
   return { handled: true, changed: true };

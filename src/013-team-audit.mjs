@@ -197,7 +197,7 @@ async function executeCommandJob(env,id,deps={}) {
     let result;
     if(job.kind==='department') {
       const by=job.params?.asked_by||null; // v507 (R48b) a team member's job runs with their role, never as the owner
-      const r=await chat2(env,{department:job.department,member:by,learn:!by,message:'[Saved Command job '+id+', requested by '+(by?by.name+', a team member, not the owner':'Ty')+']\n'+job.request+'\n\nLead with the result. Queue external client or money actions under the existing approval rules. Never claim an action happened unless its tool confirms it.',maxSteps:10,job_id:id});
+      const r=await chat2(env,{department:job.department,member:by,learn:!by,message:'[Saved Command job '+id+', requested by '+(by?by.name+', a team member, not the owner':await instOwnerFirst(env))+']\n'+job.request+'\n\nLead with the result. Queue external client or money actions under the existing approval rules. Never claim an action happened unless its tool confirms it.',maxSteps:10,job_id:id});
       if(!r.ok||r.stopped){const error=Error(r.stopped||r.error||'The AI stopped before finishing.');error.thread_id=r.thread_id;error.partial_reply=r.reply;throw error;}
       const [report]=await insert(env,'team_reports',[{department:job.department,kind:'deliverable',subkind:'command_task',title:job.title,body:r.reply,thread_id:r.thread_id}]);
       result={report_id:report.id,thread_id:r.thread_id,reply:r.reply,approvals_created:r.actions?.map(x=>({id:x.id,title:x.title}))||[]};

@@ -1027,7 +1027,7 @@ async function approveAction(env, id, editedParams, again, opts = {}) {
   const params = action.params?.source === "demo_followup" ? action.params : editedParams && typeof editedParams === "object" ? { ...action.params, ...editedParams } : action.params;
   const edits = editedParams && typeof editedParams === "object" ? editSummary(action.params, editedParams) : [];
   if (edits.length) {
-    await insert(env, "team_memory", [{ fact: `Ty edited a ${action.type.replace(/_/g, " ")} from ${action.department} before approving (${action.title.slice(0, 80)}). Changes: ${edits.join(" | ")}`.slice(0, 1e3), category: "feedback", department: "owner" }]).catch(() => {
+    await insert(env, "team_memory", [{ fact: `${await instOwnerFirst(env)} edited a ${action.type.replace(/_/g, " ")} from ${action.department} before approving (${action.title.slice(0, 80)}). Changes: ${edits.join(" | ")}`.slice(0, 1e3), category: "feedback", department: "owner" }]).catch(() => {
     });
   }
   let result;

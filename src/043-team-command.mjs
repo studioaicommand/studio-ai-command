@@ -172,7 +172,7 @@ function preview(a, full = false) {
   if (a.type === "ghl_contact_delete") return `PERMANENTLY delete ${p.contact_name || "this contact"}${p.contact_email ? " (" + p.contact_email + ")" : ""} from GHL, with its history. This can't be undone.`;
   if (a.type === "ghl_appointment_book" && to367) return `${a.title}${to367}.`;
   if (a.type === "portfolio_report") return `Email the ${p.label || ""} portfolio report to ${[].concat(p.recipients || []).join(", ") || "nobody"}. Subject: ${p.subject}. ${cut(p.body, 600)}`; // v400 (SHOULD 70d1)
-  if (a.type === "owner_task") return `To-do for Ty: ${a.title}${p.details ? ". " + cut(p.details, 300) : ""}`;
+  if (a.type === "owner_task") return `To-do for ${memOwnerName()}: ${a.title}${p.details ? ". " + cut(p.details, 300) : ""}`;
   // v480 (red team R45) every other card that reaches a customer, or changes something outside a note, reads back its own words too
   const who480 = String(p.contact_name || p.name || p.org || "").trim() || "contact", subj480 = p.subject ? ` Subject: ${p.subject}.` : "";
   const on480 = p.send_type || p.channel ? ` by ${String(p.send_type || p.channel) === "SMS" ? "text" : String(p.send_type || p.channel).toLowerCase()}` : "";
@@ -400,7 +400,7 @@ async function systemCheck(env, page) {
     const r = (st.runs || [])[0];
     return { ok: true, latest: r || null, history: (st.runs || []).slice(0, 10).map((x) => ({ day: x.day, score: x.score })), note: r ? void 0 : "The Arena hasn't run yet. It runs at 2am " + ((pl) => pl === "Brisbane" ? "Brisbane." : pl + " time.")(tzPlace(await localTz(env).catch(() => "Australia/Brisbane"))) };
   }
-  if (page === "tab_usage") { const r = await select(env, "team_settings", "key=eq.ui_usage&select=value&limit=1").catch(() => []); const st = r?.[0]?.value || {}; return { ok: true, since: st.since || null, views: Object.entries(st.views || {}).map(([view, x]) => ({ view, opens: x.n, last: x.last })).sort((a, b) => b.opens - a.opens), note: "Counts of which Command pages Ty opens (since v139). Pages never opened are candidates to hide." }; }
+  if (page === "tab_usage") { const r = await select(env, "team_settings", "key=eq.ui_usage&select=value&limit=1").catch(() => []); const st = r?.[0]?.value || {}; return { ok: true, since: st.since || null, views: Object.entries(st.views || {}).map(([view, x]) => ({ view, opens: x.n, last: x.last })).sort((a, b) => b.opens - a.opens), note: "Counts of which Command pages " + await instOwnerFirst(env) + " opens (since v139). Pages never opened are candidates to hide." }; }
   if (page === "ai_costs") { const b = await bgHeld(env).catch((e) => ({ error: e.message })); return { ok: true, ...b, rules: { haiku_for: "internal reports and reviews", skipped_while_lean: [...LEAN_SKIP_SHIFTS], fortnightly_while_lean: [...LEAN_FORTNIGHTLY] } }; }
   if (page === "inbox") return inboxHealth(env);
   if (page === "health") return health(env);
@@ -423,14 +423,14 @@ async function teamControl(env, args = {}) {
   const allShifts = settings.shifts || [];
   const shifts = allShifts.filter((s) => !cmdClientHiddenShift(env, s));
   const findShift = () => { const q = String(args.shift_id || "").trim().toLowerCase(); return shifts.find((s) => s.id === q) || shifts.find((s) => String(s.label || "").toLowerCase() === q) || shifts.find((s) => q && String(s.label || "").toLowerCase().includes(q)); };
-  const confirm = async (key, intent, readBack) => (await codeOk(env, key, intent, args.confirm_code)) ? null : { ok: true, needs_confirmation: true, confirm_code: await changeCode(env, key, intent), read_back: readBack, say: "Read this back to Ty and ask 'shall I do it?'. Only after a clear yes, call team_control again with the same details and this confirm_code." };
+  const confirm = async (key, intent, readBack) => (await codeOk(env, key, intent, args.confirm_code)) ? null : { ok: true, needs_confirmation: true, confirm_code: await changeCode(env, key, intent), read_back: readBack, say: "Read this back to " + await instOwnerFirst(env) + " and ask 'shall I do it?'. Only after a clear yes, call team_control again with the same details and this confirm_code." };
   const saveShifts = async (next) => { await saveSetting(env, "shifts", next); };
   if (action === "overview") {
     const [pause, lean, held, jobs, rules] = await Promise.all([teamPauseState(env), leanState(env).catch(() => ({})), bgHeld(env).catch(() => ({})), select(env, "studio_command_jobs", "status=in.(queued,running,waiting)&select=id,title,status,created_at&order=created_at.desc&limit=20").catch(() => []), brainRules(env).catch(() => [])]);
     return { ok: true,
       departments: Object.entries(DEPARTMENTS).map(([id, d]) => ({ id, name: d.name, shifts: shifts.filter((s) => s.department === id).map((s) => s.id) })),
       shifts: shifts.map((s) => ({ id: s.id, label: s.label, department: s.department, on: !!s.enabled, time: String(s.hour).padStart(2, "0") + ":00", days: (s.days || []).map((d) => DOW_NAMES[d % 7]).join(" "), monthly: !!s.monthly || void 0, last_run: s.last_run || null })),
-      background_ai: pause ? "paused by Ty until " + pause.until : held.held ? "held: daily cap reached" : "running",
+      background_ai: pause ? "paused by " + await instOwnerFirst(env) + " until " + pause.until : held.held ? "held: daily cap reached" : "running",
       lean_mode: lean.mode || "auto", lean_now: !!lean.lean, queued_jobs: jobs.map((j) => ({ id: j.id, title: j.title, status: j.status })), rulebook_rules: rules.length };
   }
   if (action === "shift_on" || action === "shift_off") {
@@ -492,7 +492,7 @@ async function teamControl(env, args = {}) {
     const [j] = await select(env, "studio_command_jobs", "id=eq." + encodeURIComponent(String(args.job_id || "")) + "&select=id,title,status&limit=1").catch(() => []);
     if (!j) return { ok: false, error: "No job with that id. team_control overview lists queued jobs." };
     if (j.status !== "queued") return { ok: false, error: "That job is " + j.status + ", so it can't be cancelled (only jobs still waiting in the queue can)." };
-    await update(env, "studio_command_jobs", "id=eq." + j.id + "&status=eq.queued", { status: "cancelled", error: "Cancelled by Ty", finished_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    await update(env, "studio_command_jobs", "id=eq." + j.id + "&status=eq.queued", { status: "cancelled", error: "Cancelled by " + await instOwnerFirst(env), finished_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     return { ok: true, done: "Cancelled: " + j.title };
   }
   return { ok: false, error: "Actions: overview, shift_on, shift_off, shift_time, pause_background, resume_background, lean_mode, list_rules, retire_rule, cancel_job." };
@@ -526,9 +526,9 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     if (!ids && !cut && !args.type && !args.department && !tc) return { ok: false, error: "Give at least one filter (older_than_days, type, department, title_contains or ids)." };
     if (!pick.length) return { ok: true, matched: 0, note: "Nothing waiting matches that." };
     const intent = { ids: pick.map((r) => r.id).sort() };
-    if (!await codeOk(env, "clear_approvals", intent, args.confirm_code)) return { ok: true, needs_confirmation: true, matched: pick.length, confirm_code: await changeCode(env, "clear_approvals", intent), read_back: `Reject ${pick.length} waiting item(s): ` + pick.slice(0, 12).map((r) => r.title).join("; ") + (pick.length > 12 ? `; and ${pick.length - 12} more` : ""), say: "Read the count and a few titles to Ty. Only after a clear yes, call clear_approvals again with the same filters and this confirm_code." };
+    if (!await codeOk(env, "clear_approvals", intent, args.confirm_code)) return { ok: true, needs_confirmation: true, matched: pick.length, confirm_code: await changeCode(env, "clear_approvals", intent), read_back: `Reject ${pick.length} waiting item(s): ` + pick.slice(0, 12).map((r) => r.title).join("; ") + (pick.length > 12 ? `; and ${pick.length - 12} more` : ""), say: "Read the count and a few titles to " + await instOwnerFirst(env) + ". Only after a clear yes, call clear_approvals again with the same filters and this confirm_code." };
     let done = 0;
-    for (const r of pick) { try { await rejectAction(env, r.id, args.reason || "Cleared in bulk by Ty"); done++; } catch (e) { if (e && e.unsaved) break; } } // v484 the database isn't taking anything: the rest stay waiting
+    for (const r of pick) { try { await rejectAction(env, r.id, args.reason || "Cleared in bulk by " + await instOwnerFirst(env)); done++; } catch (e) { if (e && e.unsaved) break; } } // v484 the database isn't taking anything: the rest stay waiting
     return { ok: true, done: `Rejected ${done} of ${pick.length}.` };
   }
   if (name === "decide_approval") {
@@ -538,7 +538,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     if (a.status && a.status !== "pending") return { ok: false, error: `That one is already ${a.status}.` };
     if (args.decision === "reject") {
       await rejectAction(env, a.id, args.reason);
-      if (args.reason) await learn(env, `Ty rejected "${a.title}" (${a.type}, from ${DEPARTMENTS[a.department]?.name || a.department}). His reason: ${args.reason}`);
+      if (args.reason) await learn(env, `${await instOwnerFirst(env)} rejected "${a.title}" (${a.type}, from ${DEPARTMENTS[a.department]?.name || a.department}). His reason: ${args.reason}`);
       return { ok: true, done: "rejected", title: a.title, learned: Boolean(args.reason) };
     }
     if (args.decision !== "approve") return { ok: false, error: "decision must be approve or reject" };
@@ -589,11 +589,11 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
           if (!rb.includes(t)) rb += `${/[.!?]$/.test(rb) ? "" : "."} Changed: ${k.replace(/_/g, " ")} is now ${t}.`;
         }
         if (rb.length > CMD_READBACK_MAX) return { ok: false, error: "This message is too long to read back in full here (" + rb.length + " characters), so nothing was sent. Open it in Approvals to read every word and approve it there." };
-        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: rb, say: "Read all of this back to Ty, every word, and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
+        return { ok: true, needs_confirmation: true, confirm_code: await confirmCode(env, ckey), read_back: rb, say: "Read all of this back to " + await instOwnerFirst(env) + ", every word, and ask if you should send it. Only call decide_approval again with confirm_code after a clear yes, with exactly the same edits (or none): any change needs a new read-back." };
       }
     }
     const row = await approveAction(env, a.id, edits, void 0, { checked: true });
-    if (edits) await learn(env, `Ty edited "${a.title}" before approving. Changed: ${Object.keys(edits).join(", ")}. Final: ${JSON.stringify(edits).slice(0, 400)}`);
+    if (edits) await learn(env, `${await instOwnerFirst(env)} edited "${a.title}" before approving. Changed: ${Object.keys(edits).join(", ")}. Final: ${JSON.stringify(edits).slice(0, 400)}`);
     return { ok: true, done: row.status, title: a.title, result: row.not_sent ? insteadSaid(row) : row.note || (row.status === "done" ? "Completed" : row.result) };
   }
   if (name === "ask_department_head") {
@@ -763,7 +763,7 @@ async function commandTool(env, name, args = {}, ctx, opts = {}) {
     const c = cmdCtx(env, settings);
     if (by507) c.run.member = by507; // v507 (R48b) a head it asks works under the same role
     const out = await runTool(name, args, c);
-    if (out && out.queued_for_approval) return { ...out, note: "Queued in Approvals. Read it back to Ty and use decide_approval to send it once he says yes." };
+    if (out && out.queued_for_approval) return { ...out, note: "Queued in Approvals. Read it back to " + await instOwnerFirst(env) + " and use decide_approval to send it once they say yes." };
     return out;
   }
   throw new Error("Unknown command tool");
@@ -935,9 +935,11 @@ async function voiceCodedTool(env, name, args, run, person, voice) {
   return out;
 }
 async function commandChat(env, { message, history = [], allTools, runAny, snapshot: snapshot2, learn = true, agent = false, files = null, scheduled = false, yesText = null, person = null, conv = null }) {
+  // v515 (NICE 126) on a client copy Command's own words to its AI name the owner, so its answers do too: nothing swaps "Ty" afterwards
+  const i515 = await instGet(env).catch(() => null), own515 = (t) => i515 && i515.custom ? instRewrite(t, i515) : t;
   const system = [
     { type: "text", text: await instText(env, commandInstructions(snapshot2, "text", { withSnapshot: false })), cache_control: cmdCacheCtl(true) },
-    { type: "text", text: commandSnapshotText(snapshot2) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT)) + "\n\n" + await memoryBlock(env, "command", message).catch(() => "") + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." + CMD_WORKSTYLE + (agent ? cmdAgentStyle(env) : "") }
+    { type: "text", text: await instMarked(env, commandSnapshotText(snapshot2)) + "\n\n" + ((await missionBlock(env).catch(() => "")) || "(no weekly mission set)") + await perfBlock(env, "chief_of_staff").catch(() => "") + own515(personaBlock(await voiceCfg(env).catch(() => VOICE_DEFAULT))) + "\n\n" + await instMarked(env, await memoryBlock(env, "command", message).catch(() => "")) + "\n\nLEARNING: The owner hates repeating themselves. Follow the rulebook above in everything. If something you need isn't in the rulebook or memory and a wrong guess could matter, ask ONE short question; the answer is saved for the whole team." + CMD_WORKSTYLE + (agent ? own515(cmdAgentStyle(env)) : "") }
   ];
   const lastQ = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
   const learnP = !learn ? Promise.resolve(null) : learnFromTy(env, message, { source: "studio_ai", asked: lastQ && /\?\s*$/.test(lastQ.content.trim()) ? "The assistant had just asked: " + lastQ.content.slice(-300) : "" }).catch(() => null);
@@ -1008,7 +1010,7 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
         checked = true;
         const issues = await agSelfCheck(env, reply, evidence).catch(() => null);
         if (issues) {
-          messages.push({ role: "user", content: "Before this goes to Ty: a check of your answer against the tool results found these problems:\n" + issues + "\nCheck them. If they're right, rewrite the full answer corrected (you may use tools to confirm). If the check is wrong, give the same answer again. Don't mention the check." });
+          messages.push({ role: "user", content: "Before this goes to " + await instOwnerFirst(env) + ": a check of your answer against the tool results found these problems:\n" + issues + "\nCheck them. If they're right, rewrite the full answer corrected (you may use tools to confirm). If the check is wrong, give the same answer again. Don't mention the check." });
           continue;
         }
       }
@@ -1036,9 +1038,9 @@ async function commandChat(env, { message, history = [], allTools, runAny, snaps
       }
       if (out && out.display) {
         displays.push(out.display);
-        out = { ...out, display: "shown on Ty's screen" };
+        out = { ...out, display: "shown on " + await instOwnerFirst(env) + "'s screen" };
       }
-      const txt = JSON.stringify(out).slice(0, 2e4);
+      const txt = instMarks(JSON.stringify(out), i515).slice(0, 2e4); // v515
       if (!scheduled) { // v346 (R33), v356 (R35) every code handed out in this message waits for the owner's next message, with its read-back
         for (const m of txt.matchAll(/"confirm_code":"([^"]{3,40})"/g)) { const k = m[1].trim().toLowerCase(); fresh337.add(k);
           codes346.handed.set(await cmdCodeHash(k), { read_back: String((out && out.confirm_code && String(out.confirm_code).trim().toLowerCase() === k && out.read_back) || (out && out.title) || "That change").slice(0, 1500) }); }
