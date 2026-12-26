@@ -897,7 +897,8 @@ async function inboxRoute(request, rawEnv, ctx) {
   let body = {};
   try { body = await request.json(); } catch {}
   env.__at = (env.__quick || {}).at || Date.now(); // v501 when this webhook's 30 seconds of work began (reviewUntold in 092); v502 counted from its arrival
-  const job = inboxTake(env, body).catch((e) => ({ error: String(e.message).slice(0, 300) })).then(async (r) => {
+  const late = env.__keysUnread && !(enabled(env) && env.TELEGRAM_BOT_TOKEN) ? inboxKeysWait(rawEnv) : null; // v504
+  const job = (late ? late.keys.then((e) => inboxTake(e ? { ...teamEnv(e), __at: env.__at } : env, body)) : inboxTake(env, body)).catch((e) => ({ error: String(e.message).slice(0, 300) })).then(async (r) => {
     if (env.INBOX_DEBUG) console.log("inbox:", JSON.stringify(r));
     // Keep the last 15 outcomes so Ty (and Claude) can see what happened to each message.
     try {
@@ -910,7 +911,30 @@ async function inboxRoute(request, rawEnv, ctx) {
     return r;
   });
   if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
+  if (late && !(await late.soon)) return new Response(JSON.stringify({ ok: false, error: "Command's database isn't answering, so it couldn't read this business's keys and this may not have been handled." }), { status: 503, headers: { 'Content-Type': 'application/json' } });
   return new Response(JSON.stringify({ ok: true, received: true }), { headers: { 'Content-Type': 'application/json' } });
+}
+
+// v504 (SHOULD 130) A client's Command that starts up while its database isn't answering, with no copy of the keys the client
+// pasted in (sfClientKeys in 045), used to answer GoHighLevel "received" and drop the job as "not connected". The keys are asked
+// for again instead, every second or so: soon is whether they came in time for the answer (about 6 seconds in; when not,
+// GoHighLevel is answered with an error, so its workflow shows the step failed), and keys are what came by about 12 seconds,
+// null when nothing did (a job marked done is then noted without them: inboxHandle).
+var KEYS_SOON_MS = 6e3, KEYS_LATE_MS = 12e3;
+function inboxKeysWait(rawEnv) {
+  const at = (rawEnv.__quick || {}).at || Date.now();
+  let say; const soon = new Promise((ok) => { say = ok; });
+  const keys = (async () => {
+    for (;;) {
+      const e = await sfClientKeys({ ...rawEnv, __keysUnread: undefined }, true).catch(() => null);
+      if (e && !e.__keysUnread) { say(true); return e; }
+      const gone = Date.now() - at;
+      if (gone >= KEYS_SOON_MS) say(false);
+      if (gone >= KEYS_LATE_MS) return null;
+      await dbWait(1e3);
+    }
+  })();
+  return { soon, keys };
 }
 
 async function inboxHistory(env, contactId) {
@@ -1183,7 +1207,14 @@ async function inboxTake(env, body) {
   try { return await inboxHandle(env, body, hold); } finally { await claimFree(env, hold.claim); }
 }
 async function inboxHandle(env, body, hold = {}) {
-  if (!enabled(env)) return { skipped: 'ghl not connected' };
+  if (!enabled(env)) {
+    // v504 (SHOULD 130) the keys couldn't be read: that isn't "not connected". A job marked done is noted for the hourly run, or
+    // the owner is told if even that can't be saved; a customer's message is picked up by the hourly sweep.
+    if (!env.__keysUnread) return { skipped: 'ghl not connected' };
+    const cid = body.contact_id || body.contactId || body.contact?.id || body.customData?.contact_id;
+    if (cid && String(body.event || body.customData?.event || '').toLowerCase() === 'review') return { error: "couldn't read this business's keys", noted: await reviewLater(env, cid, { why: 'db' }, await getSettings(env).catch(() => ({}))) };
+    return { error: "couldn't read this business's keys" };
+  }
   { const ev = emailEvName(body); if (ev) return emailEventRecord(env, body, ev); }
   if (/^(call|phone|voice)/i.test(String(body.event || body.customData?.event || ''))) {
     let r = await phoneSync(env);

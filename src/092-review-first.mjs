@@ -338,6 +338,7 @@ async function reviewUntold(env, { cid, tag, settings }) {
   D.held.set(id, me);
   // who it is, from GoHighLevel; asked already, reviewed, can't be messaged or deleted: not in the note, as in rlOver
   const look = (async () => {
+    if (!enabled(env)) return; // v504 the keys couldn't be read either: told without the name
     let ct = null;
     try { ct = (await getContact(env, id))?.contact || null; } catch (e) { if (ghlGone(e)) D.held.delete(id); }
     if (!ct) return;

@@ -1481,25 +1481,51 @@ function sfHarden(res, request) {
 // v132 keys a client pasted in Get set up (checked, then sealed in their own copy) are used like Cloudflare secrets.
 // Studio's own Command has none, so nothing changes there.
 var SF_CLIENT_KEY_NAMES = ["GHL_TOKEN", "GHL_LOCATION_ID", "STRIPE_READ_KEY", "TELEGRAM_BOT_TOKEN"];
-async function sfClientKeys(env) {
+// v502 kept the last keys only in the running copy that had read them, so a copy that starts while the database isn't answering
+// had none: "not connected". v504 (SHOULD 130) the same sealed values are also kept in Cloudflare's own cache (as the alert chat
+// is, 014), under this client's database, for 7 days since they were last read; they open only with this Command's seal key, and
+// they're used only when the database can't be read. keys: the sealed ones just read, null when there are none; left out: read it.
+var SF_KEYS_COPY_S = 7 * 86400;
+async function sfKeysCopy(env, keys) {
+  const store = globalThis.caches && globalThis.caches.default;
+  if (!store) return null;
+  let host = ""; try { host = new URL(env.SUPABASE_URL).hostname.toLowerCase(); } catch {}
+  if (!host) return null;
+  const at = () => new Request("https://sf-keys.internal/" + encodeURIComponent(host));
+  try {
+    if (keys === undefined) { const hit = await store.match(at()), v = hit ? await hit.json() : null; return v && typeof v === "object" ? v : null; }
+    if (keys) await store.put(at(), new Response(JSON.stringify(keys), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + SF_KEYS_COPY_S } }));
+    else await store.delete(at());
+  } catch (e) { console.error("client keys copy:", String((e && e.message) || e).slice(0, 120)); }
+  return null;
+}
+async function sfKeysOpen(env, raw) {
+  const keys = {};
+  for (const k of SF_CLIENT_KEY_NAMES) if (raw && raw[k]) { const v = await unseal(env, raw[k]).catch(() => null); if (v) keys[k] = v; }
+  return keys;
+}
+// again: ask the database now, whatever was remembered. When the keys can't be read and no copy is known, the env that comes
+// back says so (__keysUnread), so a GoHighLevel webhook isn't told "not connected" (inboxRoute in 044).
+async function sfClientKeys(env, again) {
   if (!env.FLEET_TOKEN) return env; // only client copies (the setup kit always gives them a fleet link); Studio's own Command never reads a vault
-  const all = globalThis.__SF_CLIENT_KEYS || (globalThis.__SF_CLIENT_KEYS = {}), c = all[env.SUPABASE_URL]; // v502 by database, so never another copy's
-  let keys = c && Date.now() - c.at < 6e4 ? c.v : null;
-  if (!keys) {
-    keys = {};
-    let read = true;
-    try {
-      const rd = env.SUPABASE_URL ? await secGetStrict(env, "client_keys") : { ok: true, value: null }, raw = rd.value;
-      read = rd.ok;
-      for (const k of SF_CLIENT_KEY_NAMES) if (raw && raw[k]) { const v = await unseal(env, raw[k]).catch(() => null); if (v) keys[k] = v; }
-    } catch {}
-    // v502 a database that didn't answer isn't "no keys": the last ones it gave are kept, because without them the business's
-    // GoHighLevel and Telegram were switched off for a minute (and the owner couldn't be told). None known: asked again soon.
-    if (!read && c && c.known) keys = c.v;
-    const known = read || !!(c && c.known);
-    all[env.SUPABASE_URL] = { at: known ? Date.now() : Date.now() - 5e4, v: keys, known };
+  const all = globalThis.__SF_CLIENT_KEYS || (globalThis.__SF_CLIENT_KEYS = {}); let c = all[env.SUPABASE_URL]; // v502 by database, so never another copy's
+  if (again || !c || Date.now() - c.at >= 6e4) {
+    const rd = env.SUPABASE_URL ? await secGetStrict(env, "client_keys").catch(() => ({ ok: false })) : { ok: true, value: null };
+    if (rd.ok) {
+      const sealed = Object.fromEntries(SF_CLIENT_KEY_NAMES.filter((k) => rd.value && rd.value[k]).map((k) => [k, rd.value[k]])), text = JSON.stringify(sealed);
+      let copied = c && c.copied;
+      if (!copied || copied.text !== text || Date.now() - copied.at > 36e5) { await sfKeysCopy(env, text === "{}" ? null : sealed); copied = { text, at: Date.now() }; }
+      c = { at: Date.now(), v: await sfKeysOpen(env, sealed), known: true, copied };
+    } else {
+      // v502 a database that didn't answer isn't "no keys": the last ones it gave are kept, because without them the business's
+      // GoHighLevel and Telegram were switched off for a minute (and the owner couldn't be told). None known: asked again soon.
+      const v = c && c.known ? c.v : await sfKeysOpen(env, await sfKeysCopy(env)), known = !!(c && c.known) || Object.keys(v).length > 0;
+      c = { at: known ? Date.now() : Date.now() - 5e4, v, known, copied: c && c.copied };
+    }
+    all[env.SUPABASE_URL] = c;
   }
-  return Object.keys(keys).length ? { ...env, ...keys } : env;
+  if (!c.known) return { ...env, __keysUnread: true };
+  return Object.keys(c.v).length ? { ...env, ...c.v } : env;
 }
 // v324 background work started inside a request (a cloud browser task carrying on after an approval) is kept alive past
 // the answer: every promise in globalThis.__sfBg is handed to waitUntil when the request ends
